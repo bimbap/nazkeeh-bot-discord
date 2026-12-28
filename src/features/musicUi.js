@@ -15,6 +15,19 @@ const SEARCH_PAGE_SIZE = 10;
 const MAX_SESSIONS = 200;
 const searchSessions = new Map();
 
+const SEARCH_PLATFORMS = [
+  { value: 'youtube', label: 'YouTube' },
+  { value: 'soundcloud', label: 'SoundCloud (No YT 403)' },
+  { value: 'ytmusic', label: 'YT Music' },
+  { value: 'deezer', label: 'Deezer' },
+  { value: 'apple', label: 'Apple Music' },
+];
+
+function getPlatformDisplay(platform) {
+  const found = SEARCH_PLATFORMS.find((p) => p.value === platform);
+  return found ? found.label.replace(/\s*\(.*?\)\s*$/, '') : 'YouTube';
+}
+
 function pruneSearchSessions(now = Date.now()) {
   for (const [id, session] of searchSessions.entries()) {
     if (session.expiresAt <= now) searchSessions.delete(id);
@@ -26,7 +39,7 @@ function pruneSearchSessions(now = Date.now()) {
   }
 }
 
-function createSearchSession({ ownerId, guildId, query, tracks, ephemeralPicker = false }) {
+function createSearchSession({ ownerId, guildId, query, tracks, ephemeralPicker = false, platform = 'youtube' }) {
   const now = Date.now();
   pruneSearchSessions(now);
   const id = crypto.randomBytes(5).toString('hex');
@@ -37,6 +50,7 @@ function createSearchSession({ ownerId, guildId, query, tracks, ephemeralPicker 
     query: String(query || '').trim(),
     tracks: Array.isArray(tracks) ? tracks : [],
     page: 0,
+    platform: String(platform || 'youtube'),
     ephemeralPicker: Boolean(ephemeralPicker),
     expiresAt: now + SEARCH_TTL_MS,
   });
@@ -59,6 +73,7 @@ function updateSearchSession(id, patch = {}) {
   if (typeof patch.query === 'string') session.query = patch.query.trim();
   if (Array.isArray(patch.tracks)) session.tracks = patch.tracks;
   if (Number.isFinite(patch.page)) session.page = Math.max(0, Math.floor(patch.page));
+  if (typeof patch.platform === 'string') session.platform = patch.platform;
   session.expiresAt = Date.now() + SEARCH_TTL_MS;
   return session;
 }
@@ -328,7 +343,7 @@ function paginateTracks(tracks, requestedPage = 0) {
   };
 }
 
-function buildMusicSearchContainer(query, tracks, page = 0) {
+function buildMusicSearchContainer(query, tracks, page = 0, platform = 'youtube') {
   const safeQuery = truncateText(String(query || '').replace(/`/g, "'"), 80);
   const pg = paginateTracks(tracks, page);
   const lines = pg.items.map((track, idx) => {
@@ -340,13 +355,13 @@ function buildMusicSearchContainer(query, tracks, page = 0) {
 
   return buildContainer({
     color: COLORS.BRAND,
-    header: `## Search Results\nQuery: \`${safeQuery}\``,
-    sections: [lines.length > 0 ? lines.join('\n') : 'No tracks found. Try **Search Again**.'],
+    header: `## Search Results · ${getPlatformDisplay(platform)}\nQuery: \`${safeQuery}\``,
+    sections: [lines.length > 0 ? lines.join('\n') : 'No tracks found on this platform. Switch platform or try **Search Again**.'],
     footer: `Page ${pg.page + 1}/${pg.totalPages} · ${pg.total} result(s) · Expires in 2m`,
   });
 }
 
-function buildMusicSearchComponents(sessionId, tracks, page = 0) {
+function buildMusicSearchComponents(sessionId, tracks, page = 0, platform = 'youtube') {
   const pg = paginateTracks(tracks, page);
   const rows = [];
 
@@ -366,6 +381,18 @@ function buildMusicSearchComponents(sessionId, tracks, page = 0) {
       );
     rows.push(new ActionRowBuilder().addComponents(select));
   }
+
+  const platformSelect = new StringSelectMenuBuilder()
+    .setCustomId(`music_search_platform:${sessionId}`)
+    .setPlaceholder('Switch search platform')
+    .addOptions(
+      SEARCH_PLATFORMS.map((p) => ({
+        label: p.label,
+        value: p.value,
+        default: p.value === (platform || 'youtube'),
+      }))
+    );
+  rows.push(new ActionRowBuilder().addComponents(platformSelect));
 
   const buttons = [];
   if (pg.totalPages > 1) {
@@ -448,6 +475,7 @@ function buildMusicQuickSelect(autoplayEnabled = false) {
 
 module.exports = {
   SEARCH_PAGE_SIZE,
+  SEARCH_PLATFORMS,
   buildIdleConfirmPayload,
   buildIdleExtendedPayload,
   buildLiveNowPlayingPayload,

@@ -51,7 +51,10 @@ module.exports = {
             .setDescription('Preferred search platform for keyword queries (default: YouTube).')
             .addChoices(
               { name: 'YouTube', value: 'youtube' },
-              { name: 'SoundCloud', value: 'soundcloud' }
+              { name: 'SoundCloud', value: 'soundcloud' },
+              { name: 'YT Music', value: 'ytmusic' },
+              { name: 'Deezer', value: 'deezer' },
+              { name: 'Apple Music', value: 'apple' }
             )
         )
     )
@@ -223,11 +226,12 @@ module.exports = {
           guildId: interaction.guildId,
           query: trimmed,
           tracks,
+          platform,
         });
         await interaction.editReply(
           v2Payload({
-            container: buildMusicSearchContainer(trimmed, tracks, 0),
-            actionRows: buildMusicSearchComponents(sessionId, tracks, 0),
+            container: buildMusicSearchContainer(trimmed, tracks, 0, platform),
+            actionRows: buildMusicSearchComponents(sessionId, tracks, 0, platform),
           })
         );
       } catch (error) {

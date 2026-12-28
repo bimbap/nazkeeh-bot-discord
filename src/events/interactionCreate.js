@@ -387,11 +387,12 @@ async function handleMusicSearchPage(interaction) {
     return;
   }
   const page = Number.parseInt(pageStr, 10) || 0;
+  const activePlatform = session.platform || 'youtube';
   updateSearchSession(sessionId, { page });
   await interaction.update(
     v2Payload({
-      container: buildMusicSearchContainer(session.query, session.tracks, page),
-      actionRows: buildMusicSearchComponents(sessionId, session.tracks, page),
+      container: buildMusicSearchContainer(session.query, session.tracks, page, activePlatform),
+      actionRows: buildMusicSearchComponents(sessionId, session.tracks, page, activePlatform),
     })
   );
 }
@@ -505,21 +506,22 @@ async function handleMusicSearchModal(interaction) {
     return;
   }
 
+  const activePlatform = session.platform || 'youtube';
   try {
-    const tracks = await searchTracks(newQuery, interaction.user.tag, 25);
-    updateSearchSession(sessionId, { query: newQuery, tracks, page: 0 });
+    const tracks = await searchTracks(newQuery, interaction.user.tag, 25, activePlatform);
+    updateSearchSession(sessionId, { query: newQuery, tracks, page: 0, platform: activePlatform });
     await interaction.editReply(
       v2Payload({
-        container: buildMusicSearchContainer(newQuery, tracks, 0),
-        actionRows: buildMusicSearchComponents(sessionId, tracks, 0),
+        container: buildMusicSearchContainer(newQuery, tracks, 0, activePlatform),
+        actionRows: buildMusicSearchComponents(sessionId, tracks, 0, activePlatform),
       })
     );
   } catch (error) {
-    updateSearchSession(sessionId, { query: newQuery, tracks: [], page: 0 });
+    updateSearchSession(sessionId, { query: newQuery, tracks: [], page: 0, platform: activePlatform });
     await interaction.editReply(
       v2Payload({
-        container: buildMusicSearchContainer(newQuery, [], 0),
-        actionRows: buildMusicSearchComponents(sessionId, [], 0),
+        container: buildMusicSearchContainer(newQuery, [], 0, activePlatform),
+        actionRows: buildMusicSearchComponents(sessionId, [], 0, activePlatform),
       })
     );
   }
@@ -801,6 +803,40 @@ async function handleSelectMenu(interaction) {
     else if (value === 'media') container = await buildUserMediaContainer(interaction.client, target);
     else container = await buildUserProfileContainer(interaction.guild, target);
     await interaction.reply(v2Payload({ container, ephemeral: true }));
+    return;
+  }
+
+  if (id.startsWith('music_search_platform:')) {
+    const sessionId = id.slice('music_search_platform:'.length);
+    const session = getSearchSession(sessionId);
+    if (!session) {
+      await interaction.reply({ content: 'This search has expired. Run `/music play` again.', flags: EPHEMERAL });
+      return;
+    }
+    if (interaction.user.id !== session.ownerId) {
+      await interaction.reply({ content: 'Only the requester can switch platforms.', flags: EPHEMERAL });
+      return;
+    }
+    const nextPlatform = value || 'youtube';
+    await interaction.deferUpdate();
+    try {
+      const tracks = await searchTracks(session.query, interaction.user.tag, 25, nextPlatform);
+      updateSearchSession(sessionId, { tracks, page: 0, platform: nextPlatform });
+      await interaction.editReply(
+        v2Payload({
+          container: buildMusicSearchContainer(session.query, tracks, 0, nextPlatform),
+          actionRows: buildMusicSearchComponents(sessionId, tracks, 0, nextPlatform),
+        })
+      );
+    } catch {
+      updateSearchSession(sessionId, { tracks: [], page: 0, platform: nextPlatform });
+      await interaction.editReply(
+        v2Payload({
+          container: buildMusicSearchContainer(session.query, [], 0, nextPlatform),
+          actionRows: buildMusicSearchComponents(sessionId, [], 0, nextPlatform),
+        })
+      );
+    }
     return;
   }
 

@@ -369,7 +369,10 @@ function runSmokeTest() {
   const searchCardJson = buildMusicSearchContainer('yuzutsu', [ytNorm]).toJSON();
   assert.equal(searchCardJson.type, 17);
   assert.ok(!JSON.stringify(searchCardJson).includes('───'));
-  const [pickRow, cancelRow] = buildMusicSearchComponents(sid, [ytNorm]);
+  const [pickRow, platformRow, cancelRow] = buildMusicSearchComponents(sid, [ytNorm]);
+  assert.ok(platformRow.toJSON().components[0].custom_id.startsWith('music_search_platform:'));
+  assert.ok(JSON.stringify(buildMusicSearchContainer('lofi', [ytNorm], 0, 'deezer').toJSON()).includes('Deezer'));
+  assert.equal(musicSubs.get('play').options[1].choices.length, 5, '/music play platform must expose 5 choices');
   const pickJson = pickRow.toJSON().components[0];
   assert.equal(pickJson.custom_id, `music_pick:${sid}`);
   assert.ok(pickJson.options[0].label.length <= 100);
@@ -385,7 +388,8 @@ function runSmokeTest() {
     title: `Track ${i + 1}`,
     webpageUrl: `https://www.youtube.com/watch?v=vid${String(i).padStart(8, '0')}`,
   }));
-  const [pg0Select, pg0Btns] = buildMusicSearchComponents('s25', mock25, 0);
+  const [pg0Select, pg0Platform, pg0Btns] = buildMusicSearchComponents('s25', mock25, 0);
+  assert.ok(pg0Platform.toJSON().components[0].custom_id.startsWith('music_search_platform:'));
   assert.equal(pg0Select.toJSON().components[0].options.length, 10);
   assert.equal(pg0Btns.toJSON().components.length, 5);
   assert.equal(pg0Btns.toJSON().components[1].label, '1/3');

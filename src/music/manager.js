@@ -201,6 +201,58 @@ async function fetchSearchResults(target, rawQuery, requestedBy, source, limit =
   return tracks;
 }
 
+async function searchDeezer(query, requestedBy, limit = 25) {
+  const res = await fetch(
+    `https://api.deezer.com/search?limit=${Math.min(25, limit)}&q=${encodeURIComponent(query)}`,
+    { signal: AbortSignal.timeout(8_000) }
+  );
+  if (!res.ok) throw new Error(`Deezer search HTTP ${res.status}`);
+  const data = await res.json();
+  const list = Array.isArray(data?.data) ? data.data : [];
+  const tracks = list
+    .filter((item) => item?.title && item?.artist?.name)
+    .map((item) => ({
+      title: `${item.artist.name} - ${item.title}`,
+      webpageUrl: item.link || 'https://www.deezer.com',
+      originalQuery: query,
+      searchQuery: `${item.artist.name} ${item.title}`,
+      durationSec: Number(item.duration) || 0,
+      thumbnail: item.album?.cover_medium || item.album?.cover || null,
+      uploader: item.artist.name,
+      requestedBy,
+      source: 'deezer',
+      lazyResolve: true,
+    }));
+  if (tracks.length === 0) throw new Error('No tracks found on Deezer.');
+  return tracks;
+}
+
+async function searchAppleMusic(query, requestedBy, limit = 25) {
+  const res = await fetch(
+    `https://itunes.apple.com/search?media=music&entity=song&limit=${Math.min(25, limit)}&term=${encodeURIComponent(query)}`,
+    { signal: AbortSignal.timeout(8_000) }
+  );
+  if (!res.ok) throw new Error(`Apple Music search HTTP ${res.status}`);
+  const data = await res.json();
+  const list = Array.isArray(data?.results) ? data.results : [];
+  const tracks = list
+    .filter((item) => item?.trackName && item?.artistName)
+    .map((item) => ({
+      title: `${item.artistName} - ${item.trackName}`,
+      webpageUrl: item.trackViewUrl || 'https://music.apple.com',
+      originalQuery: query,
+      searchQuery: `${item.artistName} ${item.trackName}`,
+      durationSec: Math.round((Number(item.trackTimeMillis) || 0) / 1000),
+      thumbnail: item.artworkUrl100 ? item.artworkUrl100.replace('100x100', '300x300') : null,
+      uploader: item.artistName,
+      requestedBy,
+      source: 'apple',
+      lazyResolve: true,
+    }));
+  if (tracks.length === 0) throw new Error('No tracks found on Apple Music.');
+  return tracks;
+}
+
 async function searchTracks(rawQuery, requestedBy, limit = 25, platform = 'youtube') {
   const query = String(rawQuery || '').trim();
   const count = Math.min(25, Math.max(1, Math.floor(Number(limit) || 25)));
@@ -216,6 +268,15 @@ async function searchTracks(rawQuery, requestedBy, limit = 25, platform = 'youtu
 
   if (platform === 'soundcloud') {
     return fetchSearchResults(`scsearch${count}:${query}`, query, requestedBy, 'soundcloud', count);
+  }
+  if (platform === 'ytmusic') {
+    return fetchSearchResults(`ytsearch${count}:${query} official audio`, query, requestedBy, 'ytmusic', count);
+  }
+  if (platform === 'deezer') {
+    return searchDeezer(query, requestedBy, count);
+  }
+  if (platform === 'apple') {
+    return searchAppleMusic(query, requestedBy, count);
   }
 
   try {
