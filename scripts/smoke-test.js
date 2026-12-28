@@ -228,6 +228,9 @@ function runSmokeTest() {
   assert.equal(typeof musicManager.isDirectUrl, 'function');
   assert.equal(typeof musicManager.searchTracks, 'function');
   assert.equal(typeof musicManager.enqueueResolvedTrack, 'function');
+  const ytdlpArgs = musicManager.buildYtdlpSearchArgs().join(' ');
+  assert.ok(ytdlpArgs.includes('lang=id'), 'yt-dlp must request Indonesian locale (lang=id)');
+  assert.ok(ytdlpArgs.includes('Accept-Language: id-ID'), 'yt-dlp must send Accept-Language: id-ID');
   assert.equal(musicManager.isDirectUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), true);
   assert.equal(musicManager.isDirectUrl('radwimps yuzutsu'), false);
   const ytNorm = musicManager.normalizeSearchEntry(

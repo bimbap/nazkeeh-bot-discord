@@ -41,7 +41,8 @@ function buildYtdlpSearchArgs() {
     '--no-cache-dir',
     '--force-ipv4',
     '--js-runtimes', 'node',
-    '--extractor-args', 'youtube:player_client=android,web_embedded,tv,web',
+    '--add-header', 'Accept-Language: id-ID,id;q=0.9,en-US;q=0.3',
+    '--extractor-args', 'youtube:player_client=android,web_embedded,tv,web;lang=id',
     ...buildCookieArgs(),
   ];
 }
@@ -805,6 +806,7 @@ function destroyAll() {
 }
 
 module.exports = {
+  buildYtdlpSearchArgs,
   cleanTrackTitleForSearch,
   isDirectUrl,
   normalizeSearchEntry,

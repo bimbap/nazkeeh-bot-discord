@@ -34,3 +34,5 @@ Whenever the bot version is bumped, update **all four** in the same commit:
 2. `README.md` (version badge and `**Latest Release:**` line)
 3. `src/commands/bot.js` (Changelog view)
 4. `docs/Progress.md` (Completed Releases table)
+
+Whenever commands or options change, also sync `src/commands/help.js` (`CATEGORIES` + `TEXT_COMMANDS`) and `COMMANDS.md`.

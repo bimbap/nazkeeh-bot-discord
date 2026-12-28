@@ -101,7 +101,7 @@ const TEXT_COMMANDS = {
   ],
   music: [
     ['play / p <url|query>', 'Play URL or open search picker'],
-    ['search <query>', 'Search tracks and pick from 5 results'],
+    ['search <query>', 'Search tracks and pick from up to 25 results'],
     ['pause', 'Pause or resume playback'],
     ['skip / s', 'Skip the current track'],
     ['stop', 'Stop playback and disconnect'],
