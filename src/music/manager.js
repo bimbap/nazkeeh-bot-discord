@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const {
   AudioPlayerStatus,
+  NoSubscriberBehavior,
   StreamType,
   VoiceConnectionStatus,
   createAudioPlayer,
@@ -450,23 +451,47 @@ async function resolveTrack(rawQuery, requestedBy) {
 }
 
 function killActiveProcesses(queue) {
+  try {
+    queue.activeResource?.playStream?.destroy?.();
+  } catch {
+    // Ignore stream destroy errors
+  }
+  queue.activeResource = null;
+
   for (const proc of queue.activeProcs) {
     if (!proc) continue;
     try {
       proc.stdout?.unpipe?.();
       proc.stdout?.destroy?.();
+      proc.stdin?.destroy?.();
     } catch {
       // Ignore stream cleanup errors
     }
     if (!proc.killed) {
       try {
-        proc.kill('SIGKILL');
+        if (process.platform !== 'win32' && proc.pid) {
+          process.kill(-proc.pid, 'SIGKILL');
+        } else {
+          proc.kill('SIGKILL');
+        }
       } catch {
-        // Ignore already-exited child processes
+        try {
+          proc.kill('SIGKILL');
+        } catch {
+          // Ignore already-exited child processes
+        }
       }
     }
   }
   queue.activeProcs = [];
+}
+
+function ensureSubscribed(queue) {
+  if (!queue || queue.engine !== 'local' || !queue.connection || !queue.player) return;
+  if (queue.connection.state?.status === VoiceConnectionStatus.Destroyed) return;
+  if (queue.connection.state?.subscription?.player !== queue.player) {
+    queue.subscription = queue.connection.subscribe(queue.player);
+  }
 }
 
 function purgeMessage(msg) {
@@ -752,9 +777,7 @@ function resumeIdleAfterTts(guildId) {
   const queue = queues.get(guildId);
   if (!queue || queue.destroying || queue.current) return false;
   try {
-    if (queue.engine === 'local' && queue.connection && queue.player) {
-      queue.connection.subscribe(queue.player);
-    }
+    ensureSubscribed(queue);
   } catch {
     // Ignore re-subscribe errors during teardown
   }
@@ -766,6 +789,7 @@ function destroyQueue(guildId, reason = 'Disconnected.', { purgeCard = false, ke
   const queue = queues.get(guildId);
   if (!queue) return false;
 
+  console.log(`[music:${guildId}] destroyQueue reason="${reason}" keepConn=${Boolean(keepConnection)}`);
   queue.destroying = true;
   stopProgressTicker(queue);
   const promptMsg = queue.idlePromptMessage;
@@ -796,6 +820,14 @@ function destroyQueue(guildId, reason = 'Disconnected.', { purgeCard = false, ke
     void leaveLavalinkVoice(guildId);
   } else {
     try {
+      queue.subscription?.unsubscribe?.();
+    } catch {
+      // Ignore unsubscribe errors during teardown
+    }
+    queue.subscription = null;
+
+    try {
+      queue.player?.removeAllListeners?.();
       queue.player?.stop?.(true);
     } catch {
       // Ignore stop errors during teardown
@@ -837,13 +869,15 @@ function createAudioStream(queue, track, gen = queue.streamGen) {
     config.ytdlpPath,
     [
       '-f', 'bestaudio[acodec=opus]/bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best',
-      '--retries', '3',
-      '--fragment-retries', '3',
+      '--retries', '0',
+      '--fragment-retries', '0',
+      '--no-continue',
+      '--no-part',
       '-o', '-',
       ...buildYtdlpBaseArgs(),
       track.streamUrl || track.webpageUrl,
     ],
-    { stdio: ['ignore', 'pipe', 'pipe'] }
+    { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' }
   );
 
   const ffmpeg = spawn(
@@ -858,7 +892,10 @@ function createAudioStream(queue, track, gen = queue.streamGen) {
       '-f', 's16le',
       'pipe:1',
     ],
-    { stdio: ['pipe', 'pipe', 'pipe'] }
+    { stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' }
+  );
+  console.log(
+    `[music:${queue.guildId}] [gen=${gen}] start title="${track.title}" url=${track.streamUrl || track.webpageUrl} ytdlpPid=${ytdlp.pid} ffmpegPid=${ffmpeg.pid}`
   );
 
   let ytdlpErr = '';
@@ -910,8 +947,10 @@ function createAudioStream(queue, track, gen = queue.streamGen) {
   applyLocalVolume(resource, queue.volume);
   queue.activeResource = resource;
 
-  ytdlp.on('close', (code) => {
-    if (gen !== queue.streamGen || queue.skipping || queue.destroying) return;
+  ytdlp.on('close', (code, signal) => {
+    if (gen !== queue.streamGen || queue.destroying) return;
+    console.log(`[music:${queue.guildId}] [gen=${gen}] ytdlp close code=${code} signal=${signal || 'none'}`);
+    if (queue.skipping) return;
     if (code && code !== 0) {
       const lastLine = ytdlpErr.trim().split('\n').slice(-1)[0] || `exit ${code}`;
       console.error(`[music:${queue.guildId}] [gen=${gen}] yt-dlp stream failed (${track.source}): ${lastLine}`);
@@ -998,7 +1037,7 @@ async function playNext(queue) {
         console.warn(`[music:${queue.guildId}] [gen=${gen}] Retrying alternate matched URL for "${retryTrack.title}"...`);
         queue.current = retryTrack;
         queue.lastTickElapsedSec = -1;
-        queue.connection?.subscribe?.(queue.player);
+        ensureSubscribed(queue);
         const resource = createAudioStream(queue, retryTrack, gen);
         queue.player.play(resource);
         startProgressTicker(queue);
@@ -1038,7 +1077,7 @@ async function playNext(queue) {
           scTrack.ytFailedStream = true;
           queue.current = scTrack;
           queue.lastTickElapsedSec = -1;
-          queue.connection?.subscribe?.(queue.player);
+          ensureSubscribed(queue);
           const resource = createAudioStream(queue, scTrack, gen);
           queue.player.play(resource);
           startProgressTicker(queue);
@@ -1171,7 +1210,7 @@ async function playNext(queue) {
     try {
       await resolveLazyStream(nextTrack);
       if (queue.destroying || gen !== queue.streamGen) return;
-      queue.connection?.subscribe?.(queue.player);
+      ensureSubscribed(queue);
       const resource = createAudioStream(queue, nextTrack, gen);
       queue.player.play(resource);
       startProgressTicker(queue);
@@ -1182,6 +1221,12 @@ async function playNext(queue) {
     }
   } finally {
     queue.advancing = false;
+    if (queue.pendingAdvance && !queue.destroying) {
+      queue.pendingAdvance = false;
+      setImmediate(() => {
+        if (!queue.destroying) void playNext(queue);
+      });
+    }
   }
 }
 
@@ -1193,6 +1238,9 @@ function attachLocalPlayerHandlers(queue) {
   });
 
   player.on('stateChange', (oldState, newState) => {
+    console.log(
+      `[music:${guild.id}] [gen=${queue.streamGen}] player: ${oldState.status} -> ${newState.status} (title="${queue.current?.title || 'none'}", dur=${queue.activeResource?.playbackDuration || 0}ms)`
+    );
     if (queue.destroying || queue.engine !== 'local') return;
     if (oldState.status !== AudioPlayerStatus.Idle && newState.status === AudioPlayerStatus.Idle && !queue.advancing) {
       void playNext(queue);
@@ -1399,8 +1447,10 @@ async function switchQueueToLocal(queue, voiceChannel) {
     adapterCreator: queue.guild.voiceAdapterCreator,
     selfDeaf: true,
   });
-  const player = createAudioPlayer();
-  connection.subscribe(player);
+  const player = createAudioPlayer({
+    behaviors: { noSubscriber: NoSubscriberBehavior.Stop },
+  });
+  queue.subscription = connection.subscribe(player);
 
   queue.engine = 'local';
   queue.connection = connection;
@@ -1425,10 +1475,11 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
       existing.textChannel = textChannel;
       return existing;
     }
-    if (existing.connection && existing.connection.state.status !== VoiceConnectionStatus.Destroyed) {
+    if (existing.connection && existing.connection.state.status !== VoiceConnectionStatus.Destroyed && !existing.destroying) {
       existing.textChannel = textChannel;
       return existing;
     }
+    destroyQueue(guild.id, 'Replacing stale queue.');
   }
 
   if (isLavalinkReady()) {
@@ -1460,8 +1511,10 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
       volume: 50, // 1-150 percent
       activeProcs: [],
       activeResource: null,
+      subscription: null,
       streamGen: 0,
       advancing: false,
+      pendingAdvance: false,
       idleTimer: null,
       progressTimer: null,
       lastTickElapsedSec: -1,
@@ -1487,8 +1540,10 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
         selfDeaf: true,
       });
 
-  const player = createAudioPlayer();
-  connection.subscribe(player);
+  const player = createAudioPlayer({
+    behaviors: { noSubscriber: NoSubscriberBehavior.Stop },
+  });
+  const subscription = connection.subscribe(player);
 
   const queue = {
     guildId: guild.id,
@@ -1517,8 +1572,10 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
     volume: 50, // 1-150 percent
     activeProcs: [],
     activeResource: null,
+    subscription,
     streamGen: 0,
     advancing: false,
+    pendingAdvance: false,
     idleTimer: null,
     progressTimer: null,
     lastTickElapsedSec: -1,
@@ -1589,10 +1646,11 @@ async function enqueueResolvedTrack(guild, voiceChannel, textChannel, track) {
 
   const isIdle = !queue.current && !isQueuePaused(queue);
   queue.tracks.push(track);
+  console.log(`[music:${guild.id}] enqueue source=${track.source} title="${track.title}" idle=${isIdle} qLen=${queue.tracks.length}`);
 
   if (isIdle) {
     if (queue.engine === 'local') {
-      queue.connection?.subscribe?.(queue.player);
+      ensureSubscribed(queue);
     }
     await playNext(queue);
     return { track: queue.current || track, startedImmediately: true, position: 0 };
@@ -1662,6 +1720,11 @@ function skip(guildId) {
     return skipped;
   }
   killActiveProcesses(queue);
+  if (queue.advancing) {
+    queue.pendingAdvance = true;
+    try { queue.player.stop(true); } catch { /* ignore */ }
+    return skipped;
+  }
   queue.player.stop(true);
   if (queue.player.state.status === AudioPlayerStatus.Idle && !queue.advancing) {
     void playNext(queue);

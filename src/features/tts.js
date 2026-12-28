@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const {
   AudioPlayerStatus,
+  NoSubscriberBehavior,
   StreamType,
   VoiceConnectionStatus,
   createAudioPlayer,
@@ -174,6 +175,7 @@ function pauseTtsForMusic(guildId) {
   state.onDrainComplete = null;
 
   try {
+    state.player?.removeAllListeners?.();
     state.player?.stop?.(true);
   } catch {
     // ignore
@@ -196,7 +198,9 @@ function flushPendingTts(guildId, { connection, voiceChannelId, onDone } = {}) {
   state.connection = connection;
   state.voiceChannelId = voiceChannelId || state.voiceChannelId;
 
-  const player = createAudioPlayer();
+  const player = createAudioPlayer({
+    behaviors: { noSubscriber: NoSubscriberBehavior.Stop },
+  });
   connection.subscribe(player);
   state.player = player;
   void drainTtsQueue(state);
@@ -219,6 +223,7 @@ function stopTtsSession(guildId, { keepConnection = false } = {}) {
   state.voiceChannelId = null;
 
   try {
+    state.player?.removeAllListeners?.();
     state.player?.stop?.(true);
   } catch {
     // ignore
@@ -486,7 +491,9 @@ async function speakInVoice({ guild, voiceChannel, text, voiceKey = null }) {
           adapterCreator: guild.voiceAdapterCreator,
           selfDeaf: true,
         });
-    const player = createAudioPlayer();
+    const player = createAudioPlayer({
+      behaviors: { noSubscriber: NoSubscriberBehavior.Stop },
+    });
     connection.subscribe(player);
     state.connection = connection;
     state.player = player;

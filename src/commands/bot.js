@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.25.4** **Audio Pipeline Hardening & Trace Logs:** Disabled `yt-dlp` mid-pipe retries (`--retries 0 --no-continue`), switched to **process-group kills** (cleans child `node` runtimes), enforced `NoSubscriberBehavior.Stop` + listener/subscription teardown on music & TTS players, and added full `[music]` lifecycle trace logs (`start`, `ytdlp close`, `player stateChange`, `enqueue`, `destroyQueue`).',
         '**v3.25.3** **Voice Join & Leave Commands:** Added `/music join [channel]`, `/music leave`, `/speak join [channel]`, and prefix aliases `n!join`/`n!connect`, `n!leave`/`n!dc`/`n!disconnect`, and `n!tts join` so the bot can join a VC proactively for auto-VC TTS or music.',
         '**v3.25.2** **Seamless TTS Move & Accurate Track Matching:** Move TTS from auto-VC directly to any channel via `/speak channel` or `n!tts channel #ch` without unbinding (`n!tts channel auto` returns to VC). Added `scoreTrackCandidate()` + multi-candidate alternate URL retry so Spotify/Apple/Deezer/unavailable YouTube tracks match exact duration & artist while penalizing karaoke/sped-up/1h variants.',
         '**v3.25.1** **Playlist Limit Raised (`25 → 200`):** Playlist/album imports now load up to **200 tracks** (search picker stays at 25), added native **YouTube / YT Music / SoundCloud** explicit playlist support, raised `/music move` & `remove` max position to `500`, and fixed `n!play` playlist summary display.',
-        '**v3.25.0** **Music Stream Fix & Smart TTS:** Added `streamGen` + `advancing` mutex in `music/manager.js` to stop stale Track 1 `yt-dlp` fallback streams from overlapping Track 2, aligned local default volume to `50%`, upgraded **`/speak`** to auto-bind the active VC text chat & **queue TTS until music finishes**, and switched **Recently Played** bullets to numbered sequence (`01`, `02`, ...).',
       ],
       footer: `v${BOT_VERSION}`,
     });
