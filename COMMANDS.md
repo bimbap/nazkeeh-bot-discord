@@ -37,7 +37,7 @@ Visible only to members with the required Discord permissions.
 | `/automessage` | `Manage Server` | `add`, `list`, `remove` *(repeating scheduled messages)* |
 | `/modules` | `Manage Server` | `status`, `suggest-set/disable`, `counting-set/disable`, `warn-escalation-set`, `honeypot-set/disable`, `booster-set/disable`, `birthday-set/disable`, `weekly-set/disable/run`, `voicexp-toggle`, `music-channel-set/disable` |
 | `/setup` | `Manage Server` | `status`, `prefix-set`, `music-volume-set`, `welcome-set/disable`, `goodbye-set/disable`, `auditlog-set/disable`, `autorole-set/disable`, `tempvc-set/disable`, `starboard-set/disable`, `selfrole-add/remove`, `level-reward-add/remove`, `xp-ignore/unignore`, `rolepanel`, `verify-panel`, `ticket-panel` |
-| `/chatter` | `Manage Server` | `toggle`, `ambient-toggle`, `ai-toggle`, `add`, `remove`, `list`, `tag-set`, `tag-delete` |
+| `/chatter` | `Manage Server` | `toggle`, `ambient-toggle`, `ai-toggle`, `mode`, `add`, `remove`, `list`, `tag-set`, `tag-delete` |
 | `/giveaway` | `Manage Server` | `start`, `end`, `reroll` |
 
 ## Text Prefix Commands
@@ -49,5 +49,5 @@ Default prefix: **`n!`** *(change per server via `/setup prefix-set` or `n!prefi
 | **General** | `help` (`h`), `ping`, `bot [about\|stats\|features\|changelog]`, `server [info\|icon\|roles\|emojis\|channels]`, `membercount` (`mc`) |
 | **Profile & XP** | `myinfo [overview\|level\|roles\|permissions\|warnings\|media]`, `user [@user]`, `roles`, `rank [@user]`, `lb` (`leaderboard`), `daily`, `afk [reason]`, `remind <delay> <msg>`, `tag [name]` |
 | **Fun** | `8ball <question>`, `flip` (`coinflip`), `color [hex]` |
-| **Music** | `play` (`p`) `<url\|query>`, `search <query>`, `pause`, `skip` (`s`), `stop`, `queue` (`q`), `np`, `vol` (`volume`) `[1-150]`, `shuffle`, `loop <off\|track\|queue>`, `autoplay` (`ap`) `[on\|off]`, `move` (`top`) `<pos>` |
+| **Music** | `play` (`p`) `<url\|query>`, `search <query>`, `pause`, `skip` (`s`), `stop`, `queue` (`q`), `np`, `vol` (`volume`) `[1-150]`, `shuffle`, `loop <off\|track\|queue>`, `autoplay` (`ap`) `[on\|off]`, `move` (`top`) `<pos>`, `remove` (`rm`) `<pos>` |
 | **Staff** *(permission-checked)* | `prefix [new]`, `purge` (`clear`) `<1-100>`, `warn <@user> <reason>`, `timeout <@user> <min> [reason]`, `untimeout <@user>`, `kick <@user> [reason]`, `ban <@user> [reason]`, `softban <@user> [reason]`, `tempban <@user> <dur> [reason]`, `slowmode <0-21600>`, `lock [reason]`, `unlock`, `say <msg>`, `announce <title> \| <msg>`, `nick <@user> [nick]` |

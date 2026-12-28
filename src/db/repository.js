@@ -77,7 +77,7 @@ async function setWelcomeChannel(guildId, channelId, message = null) {
 async function getGuildSettings(guildId) {
   const res = await query(
     `SELECT guild_id, welcome_channel_id, welcome_message, goodbye_channel_id, goodbye_message,
-            audit_log_channel_id, auto_role_id, chatter_enabled, ambient_chatter_enabled, ai_chatter_enabled,
+            audit_log_channel_id, auto_role_id, chatter_enabled, ambient_chatter_enabled, ai_chatter_enabled, chatter_mode,
             temp_vc_channel_id, temp_vc_category_id, command_prefix,
             starboard_channel_id, starboard_threshold,
             automod_anti_invite, automod_max_mentions, automod_bad_words,
@@ -1363,6 +1363,7 @@ const ALLOWED_GUILD_COLUMNS = new Set([
   'birthday_channel_id',
   'voice_xp_enabled',
   'ai_chatter_enabled',
+  'chatter_mode',
 ]);
 
 async function upsertGuildColumn(guildId, column, value) {
@@ -1465,6 +1466,11 @@ async function setVoiceXpEnabled(guildId, enabled) {
 
 async function setAiChatterEnabled(guildId, enabled) {
   return upsertGuildColumn(guildId, 'ai_chatter_enabled', Boolean(enabled));
+}
+
+async function setChatterMode(guildId, mode) {
+  const safeMode = mode === 'santai' ? 'santai' : 'tongkrongan';
+  return upsertGuildColumn(guildId, 'chatter_mode', safeMode);
 }
 
 async function setDefaultMusicVolume(guildId, percent) {
@@ -1744,6 +1750,7 @@ module.exports = {
   setWeeklyRecapConfig,
   setVoiceXpEnabled,
   setAiChatterEnabled,
+  setChatterMode,
   setDefaultMusicVolume,
   setMusicRequestChannel,
   createSuggestion,

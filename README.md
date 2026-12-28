@@ -5,12 +5,12 @@
 # Nazkeeh Guard
 
 <p align="left">
-  <img src="https://img.shields.io/badge/version-v3.16.0-5865F2" alt="Version v3.16.0" />
+  <img src="https://img.shields.io/badge/version-v3.16.1-5865F2" alt="Version v3.16.1" />
   <img src="https://img.shields.io/badge/discord.js-v14-5865F2" alt="discord.js v14" />
   <img src="https://img.shields.io/badge/node-20%2B-339933" alt="Node.js 20+" />
 </p>
 
-**Latest Release:** `v3.16.0`
+**Latest Release:** `v3.16.1`
 
 A community Discord bot focused on voice playback, permission-gated moderation, leveling, interactive events, and bilingual (Indonesian / English) context-aware replies.
 
@@ -20,7 +20,7 @@ A community Discord bot focused on voice playback, permission-gated moderation, 
 - **Moderation & Auto-Mod** — `24` mod subcommands (warns, escalation, purge, softban, tempban, voice mod, lock/unlock, announce, broadcast) plus opt-in auto-mod filters (invites, mentions, anti-spam flood, blocked words) and honeypot trap.
 - **Leveling & Community** — Message & opt-in voice XP, leaderboards, daily streaks, role rewards, starboard, self-assignable roles, multi join auto-roles, role persist, suggestions, birthdays, weekly recaps, and server tags.
 - **Events & Utilities** — Polls, restart-safe giveaways, personal reminders, keyword DM highlights, deleted/edited snipe, mini-games (Connect 4 & Minesweeper), AFK status, welcome/goodbye cards, verification, tickets, and temporary voice channels.
-- **Bilingual Persona** — Hybrid **Gemini AI persona** (`gemini-3.5-flash-lite`, optional via `GEMINI_API_KEY` + `/chatter ai-toggle`) reading recent channel context on mention/reply, with automatic fallback to a sharp tongkrongan-style 2020–2026 ID/EN context-index (stays silent on unmatched text).
+- **Bilingual Persona** — Hybrid **Gemini AI persona** (`gemini-3.5-flash-lite`, optional via `GEMINI_API_KEY` + `/chatter ai-toggle`) with switchable **`/chatter mode`** (`tongkrongan` / `santai`), reading recent channel context on mention/reply (including `@OFF` direct replies), with automatic fallback to the 2020–2026 ID/EN context-index (stays silent on unmatched text).
 - **Dual Interface** — Native Discord Components V2 cards, Koya-style `/help` with dual dropdowns, clickable slash pills & pagination, plus a customizable per-server text prefix (`n!` by default).
 
 ## Documentation

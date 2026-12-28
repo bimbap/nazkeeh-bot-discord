@@ -108,28 +108,38 @@ async function handleChatter(message, now, settings) {
 
     const mKey = `${message.guild.id}:${message.author.id}`;
     if (now < (mentionCooldowns.get(mKey) || 0)) return;
-    mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
-    pruneMap(mentionCooldowns, now, 5000);
 
-    await message.channel.sendTyping().catch(() => {});
-
+    const mode = settings?.chatter_mode === 'santai' ? 'santai' : 'tongkrongan';
     const stripped = String(message.content || '').replace(/<@!?\d+>/g, '').trim();
+    const willCallAi = Boolean(config.geminiApiKey && settings?.ai_chatter_enabled !== false && stripped.length > 0);
     let replyText = null;
-    let usedAi = false;
-    if (config.geminiApiKey && settings?.ai_chatter_enabled !== false && stripped.length > 0) {
-      usedAi = true;
+
+    if (willCallAi) {
+      mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
+      pruneMap(mentionCooldowns, now, 5000);
+      await message.channel.sendTyping().catch(() => {});
       replyText = await generateAiReply({
         message,
         botName: message.client.user?.username || 'Nazkeeh Guard',
+        mode,
       });
-    }
-
-    if (!replyText) {
+      if (!replyText) {
+        replyText = generateMentionReply(message.content, {
+          channelId: message.channel.id,
+          mode,
+        });
+      }
+      if (!replyText) return;
+    } else {
       replyText = generateMentionReply(message.content, {
         channelId: message.channel.id,
+        mode,
       });
       if (!replyText) return;
-      if (!usedAi) await sleep(350);
+      mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
+      pruneMap(mentionCooldowns, now, 5000);
+      await message.channel.sendTyping().catch(() => {});
+      await sleep(350);
     }
 
     await message.reply({

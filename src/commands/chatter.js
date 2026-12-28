@@ -11,6 +11,7 @@ const {
   setAiChatterEnabled,
   setAmbientChatterEnabled,
   setChatterEnabled,
+  setChatterMode,
   setTag,
 } = require('../db/repository');
 const { invalidateChatterCache } = require('../social/cache');
@@ -38,6 +39,21 @@ module.exports = {
         .setName('ai-toggle')
         .setDescription('Enable or disable Gemini AI persona replies on mention/reply.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('ON or OFF.').setRequired(true))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('mode')
+        .setDescription('Switch chatter persona tone (tongkrongan vs santai).')
+        .addStringOption((opt) =>
+          opt
+            .setName('style')
+            .setDescription('Persona style')
+            .setRequired(true)
+            .addChoices(
+              { name: 'Tongkrongan (Savage)', value: 'tongkrongan' },
+              { name: 'Santai (Friendly)', value: 'santai' }
+            )
+        )
     )
     .addSubcommand((sub) =>
       sub
@@ -107,6 +123,17 @@ module.exports = {
       return;
     }
 
+    if (sub === 'mode') {
+      const style = interaction.options.getString('style', true);
+      await setChatterMode(guildId, style);
+      invalidateChatterCache(guildId);
+      await interaction.reply({
+        content: `Chatter persona mode set to **\`${style}\`**.`,
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+
     if (sub === 'add') {
       const trigger = interaction.options.getString('trigger', true);
       const reply = interaction.options.getString('reply', true);
@@ -168,6 +195,7 @@ module.exports = {
       : aiOn
         ? `● On (\`${config.geminiModel}\`)`
         : '○ Off';
+    const personaMode = settings?.chatter_mode === 'santai' ? 'santai' : 'tongkrongan';
     const listText = replies.length > 0
       ? replies.map((r) => `• **\`${r.trigger_text}\`** → ${r.reply_text.slice(0, 80)}${r.image_url ? ' 🖼️' : ''}`).join('\n').slice(0, 3500)
       : 'No custom triggers yet. Add one with `/chatter add`.';
@@ -176,7 +204,7 @@ module.exports = {
       color: chatterOn ? COLORS.SUCCESS : COLORS.NEUTRAL,
       header: '## Chatter Config',
       sections: [
-        `**Mentions & Triggers** ${chatterOn ? '● On' : '○ Off'}\n**Ambient Greetings** ${ambientOn ? '● On' : '○ Off'}\n**AI Persona** ${aiState}`,
+        `**Mentions & Triggers** ${chatterOn ? '● On' : '○ Off'}\n**Ambient Greetings** ${ambientOn ? '● On' : '○ Off'}\n**AI Persona** ${aiState}\n**Persona Mode** \`${personaMode}\``,
         listText,
       ],
       footer: `${replies.length}/50 trigger(s)`,

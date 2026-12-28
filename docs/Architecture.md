@@ -13,7 +13,7 @@ Discord Gateway (WSS) + Voice (UDP / DAVE E2EE)
    ├── src/commands/*         25 slash command modules
    ├── src/prefix/router.js   Customizable text prefix router (default: n!)
    ├── src/music/manager.js   yt-dlp search picker + SoundCloud fallback + ffmpeg OggOpus
-   ├── src/social/*           Bilingual ID/EN context index + 30s guild cache
+   ├── src/social/*           Hybrid Gemini AI persona, bilingual ID/EN context index + legacy archive, 30s guild cache
    ├── src/features/*         Auto-mod, highlights, snipe, games, scheduler, reminders, starboard, polls, giveaways
    ├── src/ui/*               Components V2 builders & theme tokens
    └── src/db/*               pg.Pool (max: 3, SSL-safe) + repository
@@ -51,5 +51,6 @@ A single `30s` polling mutex drives delayed auto-roles (`pending_autoroles`), te
 ## Caching & Persona
 
 - `src/social/cache.js` caches `guild_settings` and `custom_replies` per guild for `30s` and exposes `invalidateChatterCache(guildId)`.
-- `src/social/contextIndex.js` scores messages across 22 weighted bilingual (ID/EN) intents plus `short_ping` (0–2 short word mentions) with per-channel anti-repeat memory.
-- Ambient greetings apply `12s` per-user and `5s` per-channel burst cooldowns.
+- `src/social/aiChatter.js` provides an optional **Hybrid Gemini AI Persona** (`gemini-3.5-flash-lite` via native `fetch`, auto-retry `gemini-flash-lite-latest` on 404) reading the last 5 channel messages + direct reply context, with `sanitizeAiOutput()` anti-mass-ping guard and automatic fallback to rule-based matching. Controlled per server via `/chatter ai-toggle` (`ai_chatter_enabled`) and `/chatter mode` (`chatter_mode`: `tongkrongan` vs `santai`).
+- `src/social/contextIndex.js` holds the active tongkrongan-style 2020–2026 bilingual (ID/EN) slang/profanity intent dictionary (incl. `dare_challenge`, `disappointed`, `short_ping`) with per-channel anti-repeat memory and strict silence on unmatched input; `src/social/archive/contextIndex.v3.15.legacy.js` keeps the classic `santai` snapshot.
+- `isBotAddressed()` in `src/events/messageCreate.js` triggers on both `@mention` and direct replies to bot messages (even with reply ping `@OFF`). Ambient greetings apply `12s` per-user and `5s` per-channel burst cooldowns.

@@ -27,7 +27,7 @@ Clean, minimalist Discord bot UI built with native **Components V2** (`Container
 ## Mobile-First (`360px`) Responsiveness
 
 - Default progress bar width is **10 blocks** (`buildProgressBar(cur, total, 10)`) so XP and poll bars do not wrap mid-bar on small phones.
-- Button labels stay compact (`Pause`, `Skip`, `Shuffle`, `Stop`) to fit cleanly on a single row.
+- Button labels stay compact (`Pause`, `Skip`, `Shuffle`, `Stop`, `+ Add Song`) to fit cleanly on a single row, paired with `Audio controls` and `Manage queue` dropdowns.
 - Music quick-select volume presets are `15%`, `25%`, `50%`, and `100%`.
 - `/help` uses Koya-style dual dropdowns (category + command), clickable `</cmd:id>` pills, a `Slash`/`Text` toggle, and `Prev` · `X/Y` · `Next` pagination (`8` items/page).
 - Select menu placeholders remain short (`Inspect details`, `Browse category`, `Audio controls`, `View`).

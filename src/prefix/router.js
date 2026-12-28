@@ -48,6 +48,7 @@ const {
   getQueue,
   isDirectUrl,
   moveTrackToTop,
+  removeTrack,
   searchTracks,
   setLoop,
   setNowPlayingMessage,
@@ -561,7 +562,7 @@ async function handlePrefixCommand(message, settings) {
     return true;
   }
 
-  if (['pause', 'skip', 's', 'stop', 'shuffle', 'vol', 'volume', 'loop', 'autoplay', 'ap', 'move', 'top'].includes(command)) {
+  if (['pause', 'skip', 's', 'stop', 'shuffle', 'vol', 'volume', 'loop', 'autoplay', 'ap', 'move', 'top', 'remove', 'rm'].includes(command)) {
     if (!canControlMusic(message)) {
       await message.reply('Join the same voice channel as the bot to control playback.').catch(() => {});
       return true;
@@ -626,6 +627,16 @@ async function handlePrefixCommand(message, settings) {
       }
       const moved = moveTrackToTop(guild.id, pos);
       await message.reply(moved ? `Moved **${moved.title}** to \`#1\`.` : `Invalid position \`#${pos}\`.`).catch(() => {});
+      return true;
+    }
+    if (command === 'remove' || command === 'rm') {
+      const pos = Number.parseInt(args[0], 10);
+      if (!Number.isFinite(pos) || pos < 1) {
+        await message.reply(`Usage: \`${prefix}remove <position>=1>\``).catch(() => {});
+        return true;
+      }
+      const removed = removeTrack(guild.id, pos);
+      await message.reply(removed ? `Removed **${removed.title}** (\`#${pos}\`).` : `Invalid position \`#${pos}\`.`).catch(() => {});
       return true;
     }
   }

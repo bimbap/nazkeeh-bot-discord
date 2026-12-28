@@ -112,6 +112,7 @@ const TEXT_COMMANDS = {
     ['loop <off|track|queue>', 'Set loop mode'],
     ['autoplay [on|off]', 'Toggle related-track autoplay'],
     ['move / top <pos>', 'Move a queued track to #1'],
+    ['remove / rm <pos>', 'Remove a queued track by position'],
   ],
   community: [
     ['rank [@user]', 'Check XP rank card'],

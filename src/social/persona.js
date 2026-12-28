@@ -6,6 +6,9 @@ const {
   generateContextReply,
   pickNonRepeating,
 } = require('./contextIndex');
+const {
+  generateContextReply: generateLegacyContextReply,
+} = require('./archive/contextIndex.v3.15.legacy');
 
 const LEVEL_UP_TEMPLATES = [
   'Gokil {user}! Naik ke **Level {level}** nih, makin aktif aja 🔥',
@@ -60,6 +63,9 @@ function escapeRegex(value) {
 }
 
 function generateMentionReply(rawText = '', options = {}) {
+  if (options?.mode === 'santai') {
+    return generateLegacyContextReply(rawText, options);
+  }
   return generateContextReply(rawText, options);
 }
 

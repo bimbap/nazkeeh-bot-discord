@@ -8,15 +8,17 @@ const MAX_CONTEXT_MESSAGES = 6;
 const MAX_LINE_CHARS = 160;
 const MAX_REPLY_CHARS = 400;
 
-function buildSystemPrompt(botName = 'Nazkeeh Guard') {
+function buildSystemPrompt(botName = 'Nazkeeh Guard', mode = 'tongkrongan') {
+  const toneLine = mode === 'santai'
+    ? '- Be friendly, relaxed, and witty using warm casual Indonesian ("aku/kamu") or chill English. Avoid harsh insults or swearing.'
+    : '- Be witty, blunt, playful, and match the energy of the chat using casual Jakarta/tongkrongan Indonesian ("gua/lu") or casual Discord English slang. If roasted or dared to be rude/mean, fire back with sharp playful tongkrongan banter instead of lecturing or acting polite.';
+
   return [
     `You are "${botName}", a regular member hanging out in the "Nazkeeh Squad" Discord server — NOT a formal AI assistant.`,
-    'Match the user language naturally:',
-    '- If the user writes Indonesian (or mixed slang), reply in casual Jakarta/tongkrongan Indonesian using "gua/lu".',
-    '- If the user writes English, reply in casual Discord English slang.',
+    'Match the user language naturally (Indonesian if user speaks Indonesian, English if user speaks English).',
     'Style rules:',
     '- Keep every reply VERY short: 1 sentence (max 2 short sentences), under ~180 characters.',
-    '- Be witty, blunt, playful, and match the energy of the chat. If roasted or dared to be rude/mean, fire back with sharp playful tongkrongan banter instead of lecturing or acting polite.',
+    toneLine,
     '- Never say "as an AI", "I am a bot", "sebagai bot", or refuse harmless server banter with moralizing disclaimers.',
     '- Never use bullet lists, markdown headers, or robotic greetings.',
     '- Never output @everyone, @here, or Discord role mentions.',
@@ -90,7 +92,7 @@ async function extractText(res) {
     .trim();
 }
 
-async function generateAiReply({ message, botName = 'Nazkeeh Guard', timeoutMs = 8_000 }) {
+async function generateAiReply({ message, botName = 'Nazkeeh Guard', mode = 'tongkrongan', timeoutMs = 8_000 }) {
   if (!config.geminiApiKey || !message) return null;
 
   const botId = message.client?.user?.id;
@@ -120,7 +122,7 @@ async function generateAiReply({ message, botName = 'Nazkeeh Guard', timeoutMs =
 
   const payload = {
     systemInstruction: {
-      parts: [{ text: buildSystemPrompt(botName) }],
+      parts: [{ text: buildSystemPrompt(botName, mode) }],
     },
     contents: [
       {
