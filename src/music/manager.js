@@ -724,6 +724,12 @@ function createAudioStream(queue, track) {
       if (typeof resource.encoder.setBitrate === 'function') resource.encoder.setBitrate(128_000);
       if (typeof resource.encoder.setFEC === 'function') resource.encoder.setFEC(true);
       if (typeof resource.encoder.setPLP === 'function') resource.encoder.setPLP(0.05);
+      const rawEnc = resource.encoder.encoder;
+      const applyCtl = rawEnc?.applyEncoderCTL || rawEnc?.encoderCTL;
+      if (typeof applyCtl === 'function') {
+        applyCtl.call(rawEnc, 4010, 10);   // OPUS_SET_COMPLEXITY = 10 (max quality)
+        applyCtl.call(rawEnc, 4024, 3002); // OPUS_SET_SIGNAL = OPUS_SIGNAL_MUSIC
+      }
     } catch {
       // Ignore encoder CTL unsupported errors
     }

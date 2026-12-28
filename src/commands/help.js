@@ -17,7 +17,7 @@ const CATEGORIES = [
   {
     key: 'info',
     label: 'Info & Profile',
-    description: 'Bot, server, member profiles, roles & birthdays',
+    description: 'Bot, server, profiles, roles, social & birthdays',
     requiredPerm: null,
     commands: [
       { name: 'bot', perm: null },
@@ -118,9 +118,9 @@ const TEXT_COMMANDS = {
     ['move / top <pos>', 'Move a queued track to #1'],
     ['remove / rm <pos>', 'Remove a queued track by position'],
     ['lyrics / ly [query]', 'Show lyrics for current or searched song'],
-    ['tts / speak <text>', 'Speak text in voice (default male ID voice)'],
-    ['tts channel', 'Bind current text channel temporarily for TTS'],
-    ['tts stop', 'Stop TTS, unbind channel, and disconnect'],
+    ['speak / tts <text>', 'Speak text in voice (default male ID voice)'],
+    ['speak / tts channel', 'Bind current text channel temporarily for TTS'],
+    ['speak / tts stop', 'Stop TTS, unbind channel, and disconnect'],
   ],
   community: [
     ['rank [@user]', 'Check XP rank card'],
@@ -333,6 +333,7 @@ function buildHelpPayload(
     } else {
       const popular = [
         `${formatSlashMention(client, 'music', 'play')} — Play music & search picker`,
+        `${formatSlashMention(client, 'speak', 'say')} — Neural TTS in voice`,
         `${formatSlashMention(client, 'myinfo')} — Personal dashboard`,
         `${formatSlashMention(client, 'level')} — Rank, leaderboard & daily XP`,
         `${formatSlashMention(client, 'game', 'connect4')} — Connect 4 pvp game`,
