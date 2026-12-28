@@ -2,12 +2,26 @@
 
 const {
   ActionRowBuilder,
+  PermissionFlagsBits,
   SlashCommandBuilder,
   StringSelectMenuBuilder,
 } = require('discord.js');
-const { getUserLevel } = require('../db/repository');
+const { getUserLevel, getWarnings } = require('../db/repository');
 const { buildProgressBar } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
+
+const KEY_PERMISSIONS = [
+  ['Administrator', PermissionFlagsBits.Administrator],
+  ['Manage Guild', PermissionFlagsBits.ManageGuild],
+  ['Manage Channels', PermissionFlagsBits.ManageChannels],
+  ['Manage Roles', PermissionFlagsBits.ManageRoles],
+  ['Manage Messages', PermissionFlagsBits.ManageMessages],
+  ['Kick Members', PermissionFlagsBits.KickMembers],
+  ['Ban Members', PermissionFlagsBits.BanMembers],
+  ['Moderate Members', PermissionFlagsBits.ModerateMembers],
+  ['Mention Everyone', PermissionFlagsBits.MentionEveryone],
+  ['Manage Webhooks', PermissionFlagsBits.ManageWebhooks],
+];
 
 function buildUserInspectMenu(userId) {
   const select = new StringSelectMenuBuilder()
@@ -17,6 +31,8 @@ function buildUserInspectMenu(userId) {
       { label: 'Profile Overview', value: 'profile', emoji: '👤' },
       { label: 'Level & XP Progress', value: 'level', emoji: '🏆' },
       { label: 'Roles List', value: 'roles', emoji: '🎭' },
+      { label: 'Key Permissions', value: 'permissions', emoji: '🔐' },
+      { label: 'Warnings (Private)', value: 'warnings', emoji: '⚠️' },
       { label: 'Avatar & Banner', value: 'media', emoji: '🖼️' },
     ]);
 
@@ -100,11 +116,80 @@ async function buildUserMediaContainer(client, user) {
   });
 }
 
+async function buildUserPermissionsContainer(guild, user) {
+  const member = await guild.members.fetch(user.id).catch(() => null);
+  if (!member) {
+    return buildContainer({
+      color: COLORS.WARNING,
+      header: `## 🔐 Permissions — ${user.tag}`,
+      sections: ['This user is not currently a member of this server.'],
+      footer: `User ID: ${user.id}`,
+    });
+  }
+
+  const matched = KEY_PERMISSIONS
+    .filter(([, bit]) => member.permissions.has(bit))
+    .map(([label]) => `\`${label}\``);
+  const highest = member.roles.highest;
+  const roleColor = member.displayHexColor && member.displayHexColor !== '#000000'
+    ? member.displayHexColor.toUpperCase()
+    : 'Default';
+  const boostText = member.premiumSinceTimestamp
+    ? `🚀 Boosting since <t:${Math.floor(member.premiumSinceTimestamp / 1000)}:R>`
+    : 'Not boosting';
+
+  return buildContainer({
+    color: member.displayColor || COLORS.BRAND,
+    header: `## 🔐 Permissions — ${member.displayName}\n**Highest Role:** ${highest} (\`${roleColor}\`)`,
+    thumbnailUrl: user.displayAvatarURL({ size: 256 }),
+    sections: [
+      `**Key Permissions (${matched.length})**\n${matched.length > 0 ? matched.join(' • ') : 'Standard member permissions'}`,
+      `**Server Boost:** ${boostText}`,
+    ],
+    footer: `User ID: ${user.id}`,
+  });
+}
+
+async function buildUserWarningsContainer(guildId, user, viewerIsSelfOrMod) {
+  if (!viewerIsSelfOrMod) {
+    return buildContainer({
+      color: COLORS.DANGER,
+      header: `## ⚠️ Warnings — Restricted`,
+      sections: ['Warning history is private. Only the member themselves or moderators (**Moderate Members**) can view it.'],
+      footer: `User ID: ${user.id}`,
+    });
+  }
+
+  const warnings = await getWarnings(guildId, user.id, 10);
+  if (warnings.length === 0) {
+    return buildContainer({
+      color: COLORS.SUCCESS,
+      header: `## ⚠️ Warnings — ${user.tag}`,
+      sections: ['✨ Clean record! No active warnings found.'],
+      footer: `User ID: ${user.id} • Private view`,
+    });
+  }
+
+  const lines = warnings.map((w, idx) => {
+    const ts = Math.floor(new Date(w.created_at).getTime() / 1000);
+    return `**#${idx + 1}** (<t:${ts}:R>) — ${w.reason}\n> Moderator: <@${w.moderator_id}> • Case \`${w.id}\``;
+  });
+
+  return buildContainer({
+    color: COLORS.WARNING,
+    header: `## ⚠️ Warnings — ${user.tag} (${warnings.length})`,
+    sections: [lines.join('\n').slice(0, 3800)],
+    footer: `User ID: ${user.id} • Showing latest ${warnings.length} case(s)`,
+  });
+}
+
 module.exports = {
   buildUserInspectMenu,
   buildUserProfileContainer,
   buildUserLevelContainer,
   buildUserRolesContainer,
+  buildUserPermissionsContainer,
+  buildUserWarningsContainer,
   buildUserMediaContainer,
   data: new SlashCommandBuilder()
     .setName('user')

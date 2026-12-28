@@ -8,8 +8,9 @@ const {
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const GROUPS = [
+  { key: 'bot', emoji: '🤖', label: 'About Bot', summary: '`/bot [menu]` — About, Stats, Features, Changelog' },
   { key: 'server', emoji: '🏠', label: 'Server & Status', summary: '`/server [menu]` — Info, Status, Icon, Roles, Emojis' },
-  { key: 'user', emoji: '👤', label: 'Member & Profile', summary: '`/myinfo` & `/user [menu]` — Info, Rank, Avatar, Banner' },
+  { key: 'user', emoji: '👤', label: 'Member & Profile', summary: '`/myinfo [menu]` & `/user [menu]` — Info, Rank, Roles, Perms, Warnings, Media' },
   { key: 'music', emoji: '🎧', label: 'Music Player', summary: '`/music [action]` — Play, Pause, Skip, Stop, Volume, Queue, Loop, Shuffle, Remove' },
   { key: 'level', emoji: '🏆', label: 'Leveling & XP', summary: '`/level [menu]` — Rank, Leaderboard, Daily, Rewards' },
   { key: 'mod', emoji: '🛡️', label: 'Moderation', summary: '`/mod warn-*`, `purge`, `timeout`, `kick`, `ban`, `addemoji`, `embed`' },

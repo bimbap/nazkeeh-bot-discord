@@ -1,9 +1,10 @@
 'use strict';
 
-const { Events } = require('discord.js');
+const { Events, PermissionFlagsBits } = require('discord.js');
 const { toggleGiveawayEntry, togglePollVote } = require('../db/repository');
 const { buildGiveawayContainer, buildGiveawayRow } = require('../features/giveaway');
 const { buildPollButtons, buildPollContainer } = require('../features/poll');
+const { buildBotContainer, buildBotLinksRow, buildBotMenu } = require('../commands/bot');
 const { buildHelpContainer, buildHelpMenu } = require('../commands/help');
 const {
   buildChannelsContainer,
@@ -13,8 +14,10 @@ const {
 const {
   buildUserLevelContainer,
   buildUserMediaContainer,
+  buildUserPermissionsContainer,
   buildUserProfileContainer,
   buildUserRolesContainer,
+  buildUserWarningsContainer,
 } = require('../commands/user');
 const { buildLeaderboardContainer, buildLeaderboardMenu } = require('../commands/level');
 const { setLoop, setVolume, shuffle, skip, stop, togglePause } = require('../music/manager');
@@ -133,6 +136,18 @@ async function handleSelectMenu(interaction) {
   const id = interaction.customId;
   const value = interaction.values[0];
 
+  if (id === 'bot_inspect') {
+    const view = value || 'about';
+    const container = await buildBotContainer(interaction.client, interaction.guild, view);
+    await interaction.update(
+      v2Payload({
+        container,
+        actionRows: [buildBotMenu(view), buildBotLinksRow()],
+      })
+    );
+    return;
+  }
+
   if (id === 'help_category') {
     await interaction.update(
       v2Payload({
@@ -165,9 +180,14 @@ async function handleSelectMenu(interaction) {
   if (id.startsWith('user_inspect:')) {
     const userId = id.slice('user_inspect:'.length);
     const target = await interaction.client.users.fetch(userId).catch(() => interaction.user);
+    const viewerIsSelfOrMod =
+      interaction.user.id === target.id ||
+      Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers));
     let container;
     if (value === 'level') container = await buildUserLevelContainer(interaction.guildId, target);
     else if (value === 'roles') container = await buildUserRolesContainer(interaction.guild, target);
+    else if (value === 'permissions') container = await buildUserPermissionsContainer(interaction.guild, target);
+    else if (value === 'warnings') container = await buildUserWarningsContainer(interaction.guildId, target, viewerIsSelfOrMod);
     else if (value === 'media') container = await buildUserMediaContainer(interaction.client, target);
     else container = await buildUserProfileContainer(interaction.guild, target);
     await interaction.reply(v2Payload({ container, ephemeral: true }));

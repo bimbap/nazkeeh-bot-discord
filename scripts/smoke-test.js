@@ -29,7 +29,7 @@ const { COLORS, buildContainer } = require('../src/ui/v2');
 
 function runSmokeTest() {
   const commands = loadCommands();
-  assert.equal(commands.length, 11, `Expected 11 top-level commands, got ${commands.length}`);
+  assert.equal(commands.length, 12, `Expected 12 top-level commands, got ${commands.length}`);
 
   const seenNames = new Set();
   for (const cmd of commands) {
@@ -46,7 +46,7 @@ function runSmokeTest() {
 
   // Single-row required choice picker check for user-facing categorized commands
   const cmdMap = new Map(commands.map((c) => [c.data.name, c.data.toJSON()]));
-  for (const name of ['server', 'user', 'music', 'level', 'fun']) {
+  for (const name of ['bot', 'server', 'user', 'music', 'level', 'fun']) {
     const json = cmdMap.get(name);
     assert.ok(json, `Missing command /${name}`);
     const picker = (json.options || []).find(
@@ -54,6 +54,14 @@ function runSmokeTest() {
     );
     assert.ok(picker, `/${name} must expose a required choice picker option`);
   }
+
+  // Optional tab picker check for /myinfo
+  const myinfoJson = cmdMap.get('myinfo');
+  assert.ok(myinfoJson, 'Missing command /myinfo');
+  const myinfoPicker = (myinfoJson.options || []).find(
+    (o) => o.name === 'menu' && o.type === 3 && !o.required && Array.isArray(o.choices) && o.choices.length === 6
+  );
+  assert.ok(myinfoPicker, '/myinfo must expose optional menu choice picker with 6 choices');
 
   // Music manager exports & stdout regression check
   assert.equal(typeof musicManager.shuffle, 'function');

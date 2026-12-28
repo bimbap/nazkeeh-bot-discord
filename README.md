@@ -1,4 +1,4 @@
-# Nazkeeh Guard (`v3.0.0`)
+# Nazkeeh Guard (`v3.3.0`)
 
 Modern community Discord bot built with **`discord.js` v14 (Components V2)**, **Node.js 20+**, **PostgreSQL**, and **`@discordjs/voice` v0.19** (DAVE E2EE + `libsodium` + native `OggOpus`).
 
@@ -7,19 +7,20 @@ Inspired by the original [`Ikkaru/Nazkeeh-Bot-v13`](https://github.com/Ikkaru/Na
 ## Highlights
 
 - **Native Components V2 UI**: Clean Dyno-style `ContainerBuilder` + `SeparatorBuilder` dividers + `SectionBuilder` thumbnails + muted `-#` footers (zero `─────` ASCII dashes).
-- **11 Clean Categorized Command Groups**: Neat `/category subcommand` structure (plus `/myinfo` shortcut).
+- **12 Clean Categorized Command Groups**: Neat `/category [menu]` single-row choice pickers & subcommands (plus `/myinfo [menu]` shortcut).
 - **Interactive Dropdowns & Buttons**: Inspect menus for `/server info`, `/user info`, `/myinfo`, `/level leaderboard`, `/help`, and `/music` transport buttons + quick volume/loop select menu.
 - **Bilingual Weighted Context-Index Persona**: Understands **Indonesian & English** intents (roasts/banter, campus/thesis, gaming, sleep, food/coffee, mood, questions, `A atau B` choices, greetings) with anti-repeat memory per channel — plus optional **ambient replies** to plain greetings (`Halo`, `Hi`, `Hello`, `Assalamualaikum`) and custom image triggers.
 - **Modern Voice Streaming**: `@discordjs/voice` `0.19.2` + `@snazzah/davey` (DAVE E2EE) + `libsodium-wrappers` + `yt-dlp` (`--js-runtimes node`) + automatic **SoundCloud fallback** + live `/music volume` (`1–150%`) + playful kick/mute/unmute/move reactions.
 - **Restart-Safe PostgreSQL Storage**: All 10 tables live inside an isolated `discord_bot` schema with a strict `pg.Pool({ max: 3 })` footprint.
 
-## Command Groups (11 Top-Level Slash Commands)
+## Command Groups (12 Top-Level Slash Commands)
 
 | Command | Subcommands & Description |
 |---|---|
+| **`/bot [menu]`** | Single-row choice picker: `About`, `Stats`, `Features`, `Changelog` (with explorer dropdown & GitHub link) |
 | **`/server [menu]`** | Single-row choice picker: `Info`, `Status`, `Icon`, `Roles`, `Emojis` (with inspect dropdown) |
-| **`/user [menu]`** | Single-row choice picker: `Info`, `Rank`, `Avatar`, `Banner` (+ optional `target`) |
-| **`/myinfo`** | Standalone personal dashboard (rank, XP bar, daily streak, warnings, AFK status & roles) |
+| **`/user [menu]`** | Single-row choice picker: `Info`, `Rank`, `Avatar`, `Banner` (+ optional `target` & 6-tab inspect dropdown) |
+| **`/myinfo [menu]`** | Personal self-inspection dashboard: `Overview`, `Level`, `Roles`, `Permissions`, `Warnings` (private), `Media` |
 | **`/music [action]`** | Single-row choice picker: `Play`, `Pause`, `Skip`, `Stop`, `Queue`, `Now Playing`, `Shuffle`, `Volume`, `Loop`, `Remove` |
 | **`/level [menu]`** | Single-row choice picker: `Rank`, `Leaderboard`, `Daily`, `Rewards` |
 | **`/mod`** | `warn-add`, `warn-list`, `warn-clear`, `purge`, `timeout`, `kick`, `ban`, `addemoji`, `embed` |

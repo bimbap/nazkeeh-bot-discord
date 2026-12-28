@@ -4,15 +4,56 @@ const { SlashCommandBuilder } = require('discord.js');
 const { getAfkStatus, getUserLevel, getWarningCount } = require('../db/repository');
 const { buildProgressBar } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
-const { buildUserInspectMenu } = require('./user');
+const {
+  buildUserInspectMenu,
+  buildUserLevelContainer,
+  buildUserMediaContainer,
+  buildUserPermissionsContainer,
+  buildUserRolesContainer,
+  buildUserWarningsContainer,
+} = require('./user');
 
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('myinfo')
-    .setDescription('View your complete personal card (profile, XP, streak, warnings & AFK).'),
+    .setDescription('View and explore your personal profile, XP, roles, permissions, warnings & media.')
+    .addStringOption((opt) =>
+      opt
+        .setName('menu')
+        .setDescription('Jump directly to a specific personal tab')
+        .setRequired(false)
+        .addChoices(
+          { name: 'Overview — Complete personal card', value: 'overview' },
+          { name: 'Level — Rank, XP & daily streak', value: 'level' },
+          { name: 'Roles — Your server roles', value: 'roles' },
+          { name: 'Permissions — Key perms & boost', value: 'permissions' },
+          { name: 'Warnings — Private warning history', value: 'warnings' },
+          { name: 'Media — Avatar & banner', value: 'media' }
+        )
+    ),
 
   async execute(interaction) {
-    const { guild, user, member } = interaction;
+    const { guild, user, member, client } = interaction;
+    const view = interaction.options.getString('menu') || 'overview';
+
+    if (view !== 'overview') {
+      let container;
+      if (view === 'level') container = await buildUserLevelContainer(guild.id, user);
+      else if (view === 'roles') container = await buildUserRolesContainer(guild, user);
+      else if (view === 'permissions') container = await buildUserPermissionsContainer(guild, user);
+      else if (view === 'warnings') container = await buildUserWarningsContainer(guild.id, user, true);
+      else container = await buildUserMediaContainer(client, user);
+
+      await interaction.reply(
+        v2Payload({
+          container,
+          actionRows: [buildUserInspectMenu(user.id)],
+          ephemeral: view === 'warnings',
+        })
+      );
+      return;
+    }
+
     const [stats, warnCount, afk] = await Promise.all([
       getUserLevel(guild.id, user.id),
       getWarningCount(guild.id, user.id),
