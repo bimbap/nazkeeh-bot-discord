@@ -5,12 +5,12 @@
 # Nazkeeh Guard
 
 <p align="left">
-  <img src="https://img.shields.io/badge/version-v3.15.0-5865F2" alt="Version v3.15.0" />
+  <img src="https://img.shields.io/badge/version-v3.15.1-5865F2" alt="Version v3.15.1" />
   <img src="https://img.shields.io/badge/discord.js-v14-5865F2" alt="discord.js v14" />
   <img src="https://img.shields.io/badge/node-20%2B-339933" alt="Node.js 20+" />
 </p>
 
-**Latest Release:** `v3.15.0`
+**Latest Release:** `v3.15.1`
 
 A community Discord bot focused on voice playback, permission-gated moderation, leveling, interactive events, and bilingual (Indonesian / English) context-aware replies.
 

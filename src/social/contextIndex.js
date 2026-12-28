@@ -25,6 +25,7 @@ const EN_HINTS = new Set([
   'skibidi', 'bussin', 'deadass', 'slay', 'peak', 'cinema', 'glazing', 'glaze', 'based',
   'sus', 'sussy', 'sheesh', 'lowkey', 'highkey', 'nonchalant', 'performative', 'mog',
   'mogging', 'looksmaxxing', 'icl', 'pmo', 'unc', 'twin', 'delulu', 'situationship',
+  'roast', 'insult', 'curse', 'swear', 'disappointed', 'weak', 'mean', 'rude', 'toxic',
 ]);
 
 const ID_HINTS = new Set([
@@ -55,6 +56,7 @@ const ID_HINTS = new Set([
   'bengek', 'salting', 'gemoy', 'sabi', 'kane', 'goks', 'riil', 'rill', 'valid', 'fakta',
   'halu', 'baper', 'caper', 'pansos', 'alay', 'norak', 'katro', 'jamet', 'bocil', 'badut',
   'gaje', 'anomali', 'skizo', 'lebay', 'julid', 'nyinyir', 'cepu', 'carmuk', 'zonk',
+  'coba', 'kasar', 'kecewa', 'payah', 'dih', 'ngegas', 'maki', 'hina', 'jorok', 'toksik',
 ]);
 
 const CASUAL_PING_WORDS = new Set([
@@ -551,6 +553,66 @@ const INTENTS = [
         'Honestly? Send it. You got this 🔥',
         'Hmm... maybe sleep on it first and grab a coffee ☕',
         '50/50 — drop a `/poll` and let the server decide! 😄',
+      ],
+    },
+  },
+  {
+    id: 'dare_challenge',
+    phrases: [
+      'coba ngomong kasar', 'ngomong kasar', 'kata kasar', 'coba maki', 'maki aku',
+      'maki gue', 'maki gw', 'roast aku', 'roast gue', 'roast gw', 'roast dong',
+      'coba roast', 'coba bilang', 'ngomong jorok', 'coba toksik', 'coba toxic',
+      'coba marah', 'coba ngegas', 'ngegas dong', 'kasar dong', 'toxic dong',
+      'toksik dong', 'hina aku', 'hina gue', 'coba hina', 'gombalin aku', 'gombalin gue',
+      'say something mean', 'roast me', 'insult me', 'curse at me', 'swear at me',
+      'say a bad word', 'say a swear', 'be toxic', 'be rude', 'trash talk me',
+    ],
+    strong: ['roast', 'roasting', 'ngegas', 'gombalin', 'kasarin'],
+    weak: ['coba', 'kasar', 'jorok', 'maki', 'hina', 'suruh', 'bilang', 'swear', 'curse', 'insult', 'mean', 'toxic', 'toksik'],
+    replies: {
+      id: [
+        'Waduh disuruh ngomong kasar? Aku kan bot sopan, tapi kalau disuruh roasting tipis-tipis sih bisa: tidur dulu sana biar nggak halu 😭',
+        'Nggak mau ah, nanti aku di-ban sama moderator sendiri. Tapi jujur, kamu yang paling nekat nantangin bot jam segini 😏',
+        'Kata kasar? "Duh... revisi lagi ya?" — tuh udah paling menyakitkan di dunia mahasiswa 💀',
+        'Nantangin nih ceritanya? Santai, aku tuh Nazkeeh Guard, bukan bot yang gampang kepancing emosi (tapi bisa sih kalau dipaksa ☕)',
+        'Ngomong kasar? Mending aku bilang: "Saldo kamu aman nggak?" Nah kan lebih pedih daripada makian 💸',
+        'Eh nggak usah mancing-mancing deh, nanti kalau aku beneran ngegas malah nangis di pojokan 😭',
+        'Disuruh toxic padahal aku lagi kalem-kalemnya jagain server. Coba tantang yang lebih seru dikit dong! ⚡',
+        'Oke aku coba... *tapi boong*, hatiku terlalu lembut buat ngomong kasar sama member favorit 😊',
+      ],
+      en: [
+        'Asking me to swear? Best I can do is: "your sleep schedule is cooked." Hurt enough? 💀',
+        'Nice try, I am not getting myself banned by my own mod team today 😏',
+        'Want a roast? Look at your screen time and reflect quietly 😭',
+        'I am a polite guard bot — but keep poking me and I might drop a mild reality check ☕',
+        'Bold move daring a 24/7 bot to be rude. I choose peace (and light sarcasm) ⚡',
+      ],
+    },
+  },
+  {
+    id: 'disappointed',
+    phrases: [
+      'gitu doang', 'cuma gitu', 'cuman gitu', 'yah kecewa', 'ga seru', 'gak seru',
+      'nggak seru', 'ga asik', 'gak asik', 'nggak asik', 'kurang greget', 'zonk banget',
+      'payah banget', 'lemah banget', 'lemah lu', 'payah lu', 'ah elah', 'alah gitu',
+      'thats it', 'that is it', 'so lame', 'not funny', 'weak reply', 'mid reply',
+    ],
+    strong: ['kecewa', 'payah', 'dih', 'yah', 'yailah', 'alah', 'cih', 'meh', 'disappointed', 'disappointing', 'underwhelming'],
+    weak: ['doang', 'seru', 'asik', 'greget', 'lemah', 'weak'],
+    replies: {
+      id: [
+        'Yah jangan kecewa gitu dong, aku lagi pemanasan ini! 😭',
+        'Dih ngambek nih ceritanya? Sini aku hibur pakai `/music play` biar adem 🎧',
+        'Maaf deh kalau kurang greget, namaku juga Nazkeeh Guard bukan stand-up comedian 😅',
+        'Kok kecewa? Ekspektasimu ketinggian kayak deadline dosen nih 👀',
+        'Sabar dong bosku, aku masih belajar jadi lebih asik lagi buat squad ini ✨',
+        'Gitu doang katanya? Coba kamu duluan yang ngelawak, aku nilai 1–10 nih 😏',
+      ],
+      en: [
+        'Ouch, tough crowd today! Give me a break, I am still warming up 😭',
+        'Underwhelmed? Fair enough — throw on a track with `/music play` instead 🎧',
+        'Hey, I am a guard bot, not a stand-up comedian 😅',
+        'Disappointed already? Expectations were way too high 👀',
       ],
     },
   },

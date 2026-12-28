@@ -483,6 +483,39 @@ function runSmokeTest() {
   assert.equal(enRoast.intent, 'roast_banter');
   assert.equal(enRoast.lang, 'en');
   assert.ok(generateContextReply('<@123456789012345678> mending nasi padang atau mie ayam?').length > 0);
+  const dareId = classifyMessage('<@123456789012345678> coba ngomong kasar');
+  assert.equal(dareId.intent, 'dare_challenge');
+  assert.equal(dareId.lang, 'id');
+  assert.ok(generateContextReply('<@123456789012345678> coba ngomong kasar').length > 0);
+  const dareEn = classifyMessage('<@123456789012345678> roast me');
+  assert.equal(dareEn.intent, 'dare_challenge');
+  assert.equal(dareEn.lang, 'en');
+  assert.equal(classifyMessage('kecewa').intent, 'disappointed');
+  assert.equal(classifyMessage('yah').intent, 'disappointed');
+  assert.equal(classifyMessage('<@123456789012345678> yah aku lagi sedih banget').intent, 'curhat_mood');
+
+  const { isBotAddressed } = require('../src/events/messageCreate');
+  const mockBotUser = { id: 'bot1' };
+  assert.equal(
+    isBotAddressed({ client: { user: mockBotUser }, mentions: { everyone: false, has: () => true, repliedUser: null }, reference: null }).addressed,
+    true
+  );
+  assert.equal(
+    isBotAddressed({ client: { user: mockBotUser }, mentions: { everyone: false, has: () => false, repliedUser: { id: 'bot1' } }, reference: { messageId: 'm1' } }).isReplyToBot,
+    true
+  );
+  assert.equal(
+    isBotAddressed({ client: { user: mockBotUser }, mentions: { everyone: false, has: () => false, repliedUser: null }, reference: { messageId: 'm2' }, channel: { messages: { cache: new Map([['m2', { author: { id: 'bot1' } }]]) } } }).isReplyToBot,
+    true
+  );
+  assert.equal(
+    isBotAddressed({ client: { user: mockBotUser }, mentions: { everyone: false, has: () => false, repliedUser: { id: 'other' } }, reference: { messageId: 'm3' }, channel: { messages: { cache: new Map() } } }).addressed,
+    false
+  );
+  assert.equal(
+    isBotAddressed({ client: { user: mockBotUser }, mentions: { everyone: true, has: () => true, repliedUser: { id: 'bot1' } }, reference: { messageId: 'm4' } }).addressed,
+    false
+  );
   assert.ok(generateAmbientReply('Halo', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
   assert.ok(generateAmbientReply('hiiii', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
   assert.ok(generateAmbientReply('punten', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));

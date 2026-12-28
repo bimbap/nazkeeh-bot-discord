@@ -82,15 +82,29 @@ async function handleAfk(message) {
   }).catch(() => {});
 }
 
+function isBotAddressed(message) {
+  const botId = message?.client?.user?.id;
+  if (!botId || message.mentions?.everyone) return { addressed: false, isDirectMention: false, isReplyToBot: false };
+
+  const isDirectMention = Boolean(message.mentions?.has?.(message.client.user));
+  const refId = message.reference?.messageId;
+  const isReplyToBot =
+    Boolean(refId) &&
+    (
+      message.mentions?.repliedUser?.id === botId ||
+      message.channel?.messages?.cache?.get(refId)?.author?.id === botId
+    );
+
+  return { addressed: isDirectMention || isReplyToBot, isDirectMention, isReplyToBot };
+}
+
 async function handleChatter(message, now, settings) {
   if (settings?.chatter_enabled === false) return;
 
-  const isDirectMention =
-    !message.mentions.everyone &&
-    message.client.user &&
-    message.mentions.has(message.client.user);
+  const { addressed, isDirectMention } = isBotAddressed(message);
+  if (addressed) {
+    if (!isDirectMention && !String(message.content || '').trim()) return;
 
-  if (isDirectMention) {
     const replyText = generateMentionReply(message.content, {
       channelId: message.channel.id,
     });
@@ -204,6 +218,7 @@ async function handleXp(message, now) {
 
 module.exports = {
   name: Events.MessageCreate,
+  isBotAddressed,
 
   async execute(message) {
     if (message.author.bot || !message.guild) return;
