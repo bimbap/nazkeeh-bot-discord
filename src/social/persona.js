@@ -131,16 +131,13 @@ function findMatchingCustomReply(messageContent, customReplies = []) {
 }
 
 function getPresenceStatuses(defaultStatus) {
-  const customMain =
-    defaultStatus && defaultStatus !== 'Nazkeeh Squad | /help'
-      ? defaultStatus
-      : '/help · n!help';
+  const mainText = (defaultStatus && defaultStatus.trim()) || 'Nazkeeh Squad | /help';
   return [
-    { type: ActivityType.Custom, text: customMain },
-    { type: ActivityType.Listening, text: '/music play' },
-    { type: ActivityType.Watching, text: '{members} members' },
-    { type: ActivityType.Playing, text: '/level daily' },
-    { type: ActivityType.Custom, text: '/bot · /server' },
+    { type: ActivityType.Playing, text: mainText },
+    { type: ActivityType.Listening, text: '/music play | n!play' },
+    { type: ActivityType.Playing, text: 'Mini-Games | Use /game' },
+    { type: ActivityType.Listening, text: 'Auto-VC TTS | Use /speak' },
+    { type: ActivityType.Watching, text: '{members} members | /help' },
   ];
 }
 

@@ -8,6 +8,7 @@ const {
 const { version: BOT_VERSION } = require('../../package.json');
 const { checkHealth } = require('../db/pool');
 const { getQueue } = require('../music/manager');
+const { getTtsSession } = require('../features/tts');
 const { getCachedGuildSettings } = require('../social/cache');
 const { formatDuration } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
@@ -49,9 +50,14 @@ async function buildBotContainer(client, guild, view = 'about') {
     const heapMb = (mem.heapUsed / 1024 / 1024).toFixed(1);
     const totalMembers = client.guilds.cache.reduce((acc, g) => acc + g.memberCount, 0);
     const queue = guild ? getQueue(guild.id) : null;
+    const ttsSession = guild ? getTtsSession(guild.id) : null;
     const voiceState = queue?.current
       ? `Playing **${queue.current.title}** (\`${formatDuration(queue.current.durationSec)}\`)`
-      : 'Idle';
+      : ttsSession?.active
+        ? 'TTS Active'
+        : queue?.voiceChannelId
+          ? 'Connected (Idle)'
+          : 'Idle';
 
     return buildContainer({
       color: dbOk ? COLORS.SUCCESS : COLORS.WARNING,
@@ -72,10 +78,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Features`,
       thumbnailUrl: avatarUrl,
       sections: [
-        '**Voice & Music**\nQueue, skip, shuffle, loop, live volume (`1–150%`), fallback lookup.',
-        '**Moderation**\nWarns, purge, timeout, kick, ban, lock, slowmode, announce, broadcast.',
-        '**Leveling & Events**\nXP ranks, leaderboards, daily streaks, polls, giveaways.',
-        '**Bilingual Chatter**\nIndonesian / English context replies and custom triggers.',
+        '**Voice, Music & TTS**\nNative 128kbps Opus audio, Spotify/Apple/YT Music/SoundCloud/Deezer/JOOX (up to 200-track playlists), paginated Lyrics (Romaji/ID), and auto-VC Neural TTS (`/speak`).',
+        '**Games & Social**\n9 interactive mini-games (`110+` Trivia, True/False, Scramble, Hangman, WYR, Connect 4, etc.) with win streaks & leaderboards, `/social` (rep, marry, badges), Word Chain, and daily QOTD.',
+        '**Moderation & Community**\n24 `/mod` actions, opt-in `/automod` (invites, mentions, anti-spam, words), `/report`, anonymous `/confess`, leveling + Weekend 2x XP, polls, giveaways, reminders, and tickets.',
+        '**Hybrid AI Persona**\nOptional Gemini AI persona with switchable `/chatter mode` (`tongkrongan` / `santai` / `campur`) and bilingual 2020–2026 ID/EN context-index fallback.',
       ],
       footer: `v${BOT_VERSION} · Run /help for commands`,
     });
@@ -87,10 +93,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.25.6** **Profile Presence & Docs Sync:** Switched live presence rotation to `Playing` / `Listening` / `Watching` cards (visible inside Discord profile activity box), updated `/bot features` & `/bot stats` voice status, and synced all active aliases across `/help` and `COMMANDS.md`.',
         '**v3.25.5** **QA Patch:** Fixed P0 `ReferenceError` on `n!tts unbind` (missing import), stopped back-to-back idle TTS messages from cutting off mid-sentence, enforced same-VC guard on all `/music` slash controls + `/music stop` now uses `leaveVoice()`, preserved `Paused` state on Shuffle button, and aligned remaining volume fallbacks to `50%`.',
         '**v3.25.4** **Audio Pipeline Hardening & Trace Logs:** Disabled `yt-dlp` mid-pipe retries (`--retries 0 --no-continue`), switched to **process-group kills** (cleans child `node` runtimes), enforced `NoSubscriberBehavior.Stop` + listener/subscription teardown on music & TTS players, and added full `[music]` lifecycle trace logs (`start`, `ytdlp close`, `player stateChange`, `enqueue`, `destroyQueue`).',
         '**v3.25.3** **Voice Join & Leave Commands:** Added `/music join [channel]`, `/music leave`, `/speak join [channel]`, and prefix aliases `n!join`/`n!connect`, `n!leave`/`n!dc`/`n!disconnect`, and `n!tts join` so the bot can join a VC proactively for auto-VC TTS or music.',
-        '**v3.25.2** **Seamless TTS Move & Accurate Track Matching:** Move TTS from auto-VC directly to any channel via `/speak channel` or `n!tts channel #ch` without unbinding (`n!tts channel auto` returns to VC). Added `scoreTrackCandidate()` + multi-candidate alternate URL retry so Spotify/Apple/Deezer/unavailable YouTube tracks match exact duration & artist while penalizing karaoke/sped-up/1h variants.',
       ],
       footer: `v${BOT_VERSION}`,
     });

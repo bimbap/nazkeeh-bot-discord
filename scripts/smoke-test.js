@@ -331,6 +331,7 @@ function runSmokeTest() {
   assert.equal(parsePrefixCommand('hello world', 'n!'), null);
   const statuses = getPresenceStatuses();
   assert.ok(statuses.length >= 3 && statuses.every((s) => typeof s.type === 'number' && typeof s.text === 'string'));
+  assert.equal(statuses[0].type, 0, 'First presence status must use ActivityType.Playing (0) for profile activity card');
 
   // Music manager exports, search picker & stdout regression check
   assert.equal(typeof musicManager.shuffle, 'function');
