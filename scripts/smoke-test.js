@@ -151,9 +151,20 @@ function runSmokeTest() {
   const mockClient = {
     user: { displayAvatarURL: () => 'https://example.com/a.png' },
     commands: new Map(commands.map((c) => [c.data.name, c])),
-    application: { commands: { cache: [{ name: 'music', id: '999' }] } },
+    application: {
+      commands: {
+        cache: [
+          { name: 'music', id: '999', options: [] },
+          { name: 'game', id: '888', options: [{ name: 'connect4' }] },
+          { name: 'automod', id: '777', options: [{ name: 'status' }] },
+        ],
+      },
+    },
   };
   assert.equal(formatSlashMention(mockClient, 'music'), '</music:999>');
+  assert.equal(formatSlashMention(mockClient, 'game'), '`/game`');
+  assert.equal(formatSlashMention(mockClient, 'game', 'connect4'), '</game connect4:888>');
+  assert.equal(formatSlashMention(mockClient, 'automod', 'spam'), '`/automod spam`');
   assert.equal(formatSlashMention(mockClient, 'unknown'), '`/unknown`');
   const modHelp = buildHelpPayload(mockClient, {
     mode: 'slash',

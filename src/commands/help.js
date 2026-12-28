@@ -160,11 +160,21 @@ function getVisibleCommandsInCategory(category, memberPermissions) {
 }
 
 function formatSlashMention(client, cmdName, subName = null) {
+  const localJson = client?.commands?.get(cmdName)?.data?.toJSON?.();
+  const hasSubs = (localJson?.options || []).some((o) => o.type === 1);
   const cached = client?.application?.commands?.cache?.find((c) => c.name === cmdName);
-  if (cached?.id) {
-    return subName ? `</${cmdName} ${subName}:${cached.id}>` : `</${cmdName}:${cached.id}>`;
+
+  if (!subName) {
+    if (hasSubs || !cached?.id) return `\`/${cmdName}\``;
+    return `</${cmdName}:${cached.id}>`;
   }
-  return subName ? `\`/${cmdName} ${subName}\`` : `\`/${cmdName}\``;
+
+  if (cached?.id) {
+    const cachedOpts = Array.isArray(cached.options) ? cached.options : [];
+    const subExists = cachedOpts.length === 0 || cachedOpts.some((o) => o.name === subName);
+    if (subExists) return `</${cmdName} ${subName}:${cached.id}>`;
+  }
+  return `\`/${cmdName} ${subName}\``;
 }
 
 function paginate(items, requestedPage) {
@@ -314,7 +324,7 @@ function buildHelpPayload(
         `${formatSlashMention(client, 'music')} — Play music & search picker`,
         `${formatSlashMention(client, 'myinfo')} — Personal dashboard`,
         `${formatSlashMention(client, 'level')} — Rank, leaderboard & daily XP`,
-        `${formatSlashMention(client, 'game')} — Connect 4 & Minesweeper`,
+        `${formatSlashMention(client, 'game', 'connect4')} — Connect 4 pvp game`,
         `${formatSlashMention(client, 'snipe')} — Recent deleted/edited message`,
       ];
       const catOverview = visibleCats.map((c) => `**${c.label}** — ${c.description}`);
