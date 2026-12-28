@@ -615,29 +615,52 @@ const INTENTS = [
 
 const AMBIENT_GREETINGS = {
   islamic: {
-    pattern: /^(ass?alam(?:u\s?alaikum)?|asalamualaikum|samlekum|aslm)\b[!?.]*$/i,
-    replies: [
-      'Waalaikumsalam {user}! Sehat selalu ya ✨',
-      'Waalaikumsalam {user}, baru mampir nih? 😊',
-    ],
+    pattern: /^(?:ass?alam(?:u\s?alaikum)?|asalamualaikum|samlekum|aslm)\b/i,
+    replies: {
+      tongkrongan: [
+        'Waalaikumsalam {user}, baru nongol nih.',
+        'Waalaikumsalam {user}, tumben sopan hari ini 😏',
+        'Waalaikumsalam {user}! Ada drama apa nih?',
+      ],
+      santai: [
+        'Waalaikumsalam {user}! Sehat selalu ya ✨',
+        'Waalaikumsalam {user}, baru mampir nih? 😊',
+      ],
+    },
   },
   id: {
-    pattern: /^(h[ae]l+o+|hai+|hay+|pagi+|siang+|sore+|malam+|oi+|oy+|woi+|punten+|permisi+|spada+)[!?.]*$/i,
-    replies: [
-      'HALO JUGA {user}! Gimana kabarnya hari ini? 😄',
-      'Hai juga {user}! Baru nongol nih 👀',
-      'Oy {user}! Selamat datang di obrolan 🔥',
-      'Halo {user}, jangan lupa minum air putih ya 💧',
-    ],
+    pattern: /^(?:selamat\s+(?:pagi|siang|sore|malam|malem)|hal+o+|hai+|hay+|pagi+|siang+|sore+|malam+|malem+|oi+|oy+|woi+|woy+|punten+|permisi+|spada+)\b/i,
+    replies: {
+      tongkrongan: [
+        'Apaan {user}, baru nongol lu?',
+        'Oy {user}, tumben idup nih 🗿',
+        'Halo juga {user}, ada gosip apa?',
+        'Nongol juga lu {user}, kirain udah pindah server.',
+      ],
+      santai: [
+        'HALO JUGA {user}! Gimana kabarnya hari ini? 😄',
+        'Hai juga {user}! Baru nongol nih 👀',
+        'Oy {user}! Selamat datang di obrolan 🔥',
+        'Halo {user}, jangan lupa minum air putih ya 💧',
+      ],
+    },
   },
   en: {
-    pattern: /^(he+l+o+|hi+|he+y+|gm|good\s+morning|gn|good\s+night|yo+)[!?.]*$/i,
-    replies: [
-      'Hey there {user}! Welcome in 👋',
-      'Hi juga {user}! How is your day going? 😄',
-      'Hello {user}! Good to see you here ✨',
-      'Yo {user}! What is the move today? 🔥',
-    ],
+    pattern: /^(?:he+l+o+|hi+|he+y+|gm|good\s+(?:morning|afternoon|evening|night)|gn|yo+)\b/i,
+    replies: {
+      tongkrongan: [
+        'Look who finally showed up, {user} 🗿',
+        'Yo {user}, what is the chaos today?',
+        'Sup {user}, alive after all?',
+        'Oh hey {user}, thought you disappeared.',
+      ],
+      santai: [
+        'Hey there {user}! Welcome in 👋',
+        'Hi juga {user}! How is your day going? 😄',
+        'Hello {user}! Good to see you here ✨',
+        'Yo {user}! What is the move today? 🔥',
+      ],
+    },
   },
 };
 
@@ -792,20 +815,32 @@ function generateContextReply(rawText, { channelId = 'global' } = {}) {
   return pickNonRepeating(pool, channelId);
 }
 
-function generateAmbientReply(rawText, userMention, channelId = 'global') {
-  const normalized = normalizeText(rawText);
-  if (!normalized || normalized.length > 28) return null;
-  if (/https?:\/\//i.test(rawText)) return null;
-  if (/<@!?\d+>/.test(rawText)) return null;
+function matchesAmbientGreeting(rawText) {
+  const raw = String(rawText || '');
+  if (/https?:\/\//i.test(raw)) return null;
+  if (/<@!?\d+>/.test(raw)) return null;
+
+  const normalized = normalizeText(raw);
+  if (!normalized || normalized.length > 45) return null;
+
+  const words = normalized.split(/\s+/).filter(Boolean);
+  if (words.length === 0 || words.length > 5) return null;
 
   for (const [key, bucket] of Object.entries(AMBIENT_GREETINGS)) {
-    if (bucket.pattern.test(normalized)) {
-      const template = pickNonRepeating(bucket.replies, `ambient_${channelId}_${key}`);
-      return template.replaceAll('{user}', userMention);
-    }
+    if (bucket.pattern.test(normalized)) return key;
   }
-
   return null;
+}
+
+function generateAmbientReply(rawText, userMention, channelId = 'global', mode = 'tongkrongan') {
+  const key = matchesAmbientGreeting(rawText);
+  if (!key) return null;
+
+  const bucket = AMBIENT_GREETINGS[key];
+  const safeMode = mode === 'santai' ? 'santai' : 'tongkrongan';
+  const pool = bucket.replies[safeMode] || bucket.replies.tongkrongan;
+  const template = pickNonRepeating(pool, `ambient_${channelId}_${key}_${safeMode}`);
+  return template.replaceAll('{user}', userMention);
 }
 
 module.exports = {
@@ -813,6 +848,7 @@ module.exports = {
   detectLanguage,
   classifyMessage,
   generateContextReply,
+  matchesAmbientGreeting,
   generateAmbientReply,
   pickNonRepeating,
 };

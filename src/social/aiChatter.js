@@ -92,7 +92,13 @@ async function extractText(res) {
     .trim();
 }
 
-async function generateAiReply({ message, botName = 'Nazkeeh Guard', mode = 'tongkrongan', timeoutMs = 8_000 }) {
+async function generateAiReply({
+  message,
+  botName = 'Nazkeeh Guard',
+  mode = 'tongkrongan',
+  isAmbientGreeting = false,
+  timeoutMs = 8_000,
+}) {
   if (!config.geminiApiKey || !message) return null;
 
   const botId = message.client?.user?.id;
@@ -118,7 +124,11 @@ async function generateAiReply({ message, botName = 'Nazkeeh Guard', mode = 'ton
     promptParts.push(`Recent channel messages:\n${contextLines.join('\n')}`);
   }
   promptParts.push(`${repliedSnippet}Latest message from [${speakerName}]: "${truncateLine(cleanedMessage, 300)}"`);
-  promptParts.push('Reply directly to the latest message in character:');
+  promptParts.push(
+    isAmbientGreeting
+      ? 'The member just dropped a casual greeting in chat; greet them back naturally in character in 1 short sentence:'
+      : 'Reply directly to the latest message in character:'
+  );
 
   const payload = {
     systemInstruction: {

@@ -18,6 +18,7 @@ const {
   generateAmbientReply,
   generateLevelUpMessage,
   generateMentionReply,
+  matchesAmbientGreeting,
 } = require('../social/persona');
 const { generateAiReply } = require('../social/aiChatter');
 const { handlePrefixCommand } = require('../prefix/router');
@@ -153,22 +154,36 @@ async function handleChatter(message, now, settings) {
     await message.react('❤️').catch(() => {});
   }
 
-  // Ambient greetings (e.g. plain "Halo", "Hi", "Hello", "Punten", "Assalamualaikum")
+  // Ambient greetings (e.g. "Halo", "halo dunia", "pagi semua", "Hello world", "Punten", "Assalamualaikum wr wb")
   if (settings?.ambient_chatter_enabled !== false) {
     const aUserKey = `${message.guild.id}:${message.author.id}`;
     const aChanKey = message.channel.id;
     const userReady = now >= (ambientUserCooldowns.get(aUserKey) || 0);
     const chanReady = now >= (ambientChannelCooldowns.get(aChanKey) || 0);
-    if (userReady && chanReady) {
-      const ambient = generateAmbientReply(message.content, `${message.author}`, message.channel.id);
-      if (ambient) {
-        ambientUserCooldowns.set(aUserKey, now + AMBIENT_USER_COOLDOWN_MS);
-        ambientChannelCooldowns.set(aChanKey, now + AMBIENT_CHANNEL_BURST_MS);
-        pruneMap(ambientUserCooldowns, now, 5000);
-        pruneMap(ambientChannelCooldowns, now, 2000);
+    if (userReady && chanReady && matchesAmbientGreeting(message.content)) {
+      ambientUserCooldowns.set(aUserKey, now + AMBIENT_USER_COOLDOWN_MS);
+      ambientChannelCooldowns.set(aChanKey, now + AMBIENT_CHANNEL_BURST_MS);
+      pruneMap(ambientUserCooldowns, now, 5000);
+      pruneMap(ambientChannelCooldowns, now, 2000);
+
+      const mode = settings?.chatter_mode === 'santai' ? 'santai' : 'tongkrongan';
+      let replyText = null;
+      if (config.geminiApiKey && settings?.ai_chatter_enabled !== false) {
+        await message.channel.sendTyping().catch(() => {});
+        replyText = await generateAiReply({
+          message,
+          botName: message.client.user?.username || 'Nazkeeh Guard',
+          mode,
+          isAmbientGreeting: true,
+        });
+      }
+      if (!replyText) {
+        replyText = generateAmbientReply(message.content, `${message.author}`, message.channel.id, mode);
+      }
+      if (replyText) {
         await message.reply({
-          content: ambient,
-          allowedMentions: { repliedUser: true },
+          content: replyText,
+          allowedMentions: { parse: [], repliedUser: true },
         }).catch(() => {});
         return;
       }

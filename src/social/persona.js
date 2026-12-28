@@ -4,6 +4,7 @@ const { ActivityType } = require('discord.js');
 const {
   generateAmbientReply,
   generateContextReply,
+  matchesAmbientGreeting,
   pickNonRepeating,
 } = require('./contextIndex');
 const {
@@ -137,6 +138,7 @@ function getPresenceStatuses(defaultStatus) {
 module.exports = {
   pickRandom,
   generateMentionReply,
+  matchesAmbientGreeting,
   generateAmbientReply,
   generateLevelUpMessage,
   generateVoiceKickMessage,

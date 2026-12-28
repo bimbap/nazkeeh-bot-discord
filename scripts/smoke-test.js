@@ -30,6 +30,7 @@ const {
   classifyMessage,
   generateAmbientReply,
   generateContextReply,
+  matchesAmbientGreeting,
 } = require('../src/social/contextIndex');
 const {
   findMatchingCustomReply,
@@ -544,6 +545,13 @@ function runSmokeTest() {
   assert.ok(generateAmbientReply('hiiii', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
   assert.ok(generateAmbientReply('punten', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
   assert.ok(generateAmbientReply('Hello', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
+  assert.equal(matchesAmbientGreeting('halo dunia'), 'id');
+  assert.equal(matchesAmbientGreeting('pagi semua'), 'id');
+  assert.equal(matchesAmbientGreeting('punten numpang lewat'), 'id');
+  assert.equal(matchesAmbientGreeting('hello world'), 'en');
+  assert.equal(matchesAmbientGreeting('assalamualaikum wr wb'), 'islamic');
+  assert.ok(generateAmbientReply('halo dunia', '<@123456789012345678>', 'ch1', 'tongkrongan')?.includes('<@123456789012345678>'));
+  assert.equal(matchesAmbientGreeting('halo <@123> bangun'), null);
   assert.equal(generateAmbientReply('Halo guys ini kalimat panjang banget buat chat biasa', '<@123456789012345678>', 'ch1'), null);
 
   // Voice reactions & custom replies
