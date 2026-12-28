@@ -1,6 +1,7 @@
 'use strict';
 
 const { ChannelType, SlashCommandBuilder } = require('discord.js');
+const { joinVoice } = require('../music/manager');
 const {
   MAX_TTS_CHARS,
   TTS_VOICES,
@@ -19,6 +20,17 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('speak')
     .setDescription('Neural text-to-speech in voice (default Indonesian male voice).')
+    .addSubcommand((sub) =>
+      sub
+        .setName('join')
+        .setDescription('Join a voice channel so auto-TTS is ready in VC chat.')
+        .addChannelOption((opt) =>
+          opt
+            .setName('channel')
+            .setDescription('Voice channel to join (default: your current VC).')
+            .addChannelTypes(ChannelType.GuildVoice)
+        )
+    )
     .addSubcommand((sub) =>
       sub
         .setName('say')
@@ -73,6 +85,29 @@ module.exports = {
   async execute(interaction) {
     const sub = interaction.options.getSubcommand();
     const guildId = interaction.guildId;
+
+    if (sub === 'join') {
+      const targetVc = interaction.options.getChannel('channel') || interaction.member?.voice?.channel;
+      if (!targetVc) {
+        await interaction.reply({
+          content: 'Join a voice channel first or pick one in the `channel` option.',
+          flags: EPHEMERAL,
+        });
+        return;
+      }
+      await interaction.deferReply({ flags: EPHEMERAL });
+      const res = await joinVoice(interaction.guild, targetVc, interaction.channel);
+      if (!res.ok) {
+        await interaction.editReply({ content: res.error });
+        return;
+      }
+      await interaction.editReply({
+        content: res.alreadyConnected
+          ? `Already connected to ${targetVc}. Type in VC chat for auto-TTS.`
+          : `Joined ${targetVc}. Type in VC chat for auto-TTS, or use \`/speak channel\` to move it.`,
+      });
+      return;
+    }
 
     if (sub === 'voice') {
       const voiceKey = interaction.options.getString('voice', true);

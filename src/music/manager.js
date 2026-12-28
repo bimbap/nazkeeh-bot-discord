@@ -1669,6 +1669,107 @@ function skip(guildId) {
   return skipped;
 }
 
+async function joinVoice(guild, voiceChannel, textChannel) {
+  if (!guild || !voiceChannel) {
+    return { ok: false, error: 'Join a voice channel first.' };
+  }
+
+  const existing = queues.get(guild.id);
+  if (existing && !existing.destroying) {
+    const alive =
+      existing.engine === 'lavalink' ||
+      (existing.connection && existing.connection.state.status !== VoiceConnectionStatus.Destroyed);
+    if (alive && existing.voiceChannelId === voiceChannel.id) {
+      existing.textChannel = textChannel;
+      return { ok: true, alreadyConnected: true, voiceChannel };
+    }
+    if (existing.current) {
+      return {
+        ok: false,
+        error: `Already playing music in <#${existing.voiceChannelId}>. Stop playback or join that channel first.`,
+      };
+    }
+    destroyQueue(guild.id, 'Moving voice channel.');
+  }
+
+  try {
+    const { getTtsSession, pauseTtsForMusic, stopTtsSession } = require('../features/tts');
+    const ttsSession = getTtsSession(guild.id);
+    if (ttsSession?.voiceChannelId && ttsSession.voiceChannelId !== voiceChannel.id) {
+      stopTtsSession(guild.id);
+    } else {
+      pauseTtsForMusic(guild.id);
+    }
+  } catch {
+    // Ignore if TTS module not loaded
+  }
+
+  const isNew = !queues.has(guild.id);
+  const queue = getOrCreateQueue(guild, voiceChannel, textChannel);
+
+  if (isNew || !queue.persistentCardMessage) {
+    const settings = await getCachedGuildSettings(guild.id).catch(() => null);
+    if (isNew) {
+      const defaultVol = Number(settings?.default_music_volume);
+      if (Number.isFinite(defaultVol) && defaultVol >= 1 && defaultVol <= 150) {
+        queue.volume = Math.round(defaultVol);
+      }
+    }
+    if (settings?.music_channel_id && !queue.persistentCardMessage) {
+      const cardMsg = await resolvePersistentCard(guild, settings);
+      if (cardMsg) {
+        queue.persistentCardMessage = cardMsg;
+        queue.nowPlayingMessage = cardMsg;
+      }
+    }
+  }
+
+  if (queue.engine === 'lavalink') {
+    if (!queue.lavalinkPlayer) {
+      try {
+        const llPlayer = await joinLavalinkVoice({
+          guildId: guild.id,
+          channelId: voiceChannel.id,
+          shardId: guild.shardId || 0,
+        });
+        queue.lavalinkPlayer = llPlayer;
+        attachLavalinkPlayerHandlers(queue, llPlayer);
+      } catch (err) {
+        console.warn(`[music:${guild.id}] Lavalink join failed (${err.message}); falling back to local engine.`);
+        const ok = await switchQueueToLocal(queue, voiceChannel);
+        if (!ok) {
+          return { ok: false, error: 'Voice connection timed out (check bot permissions or UDP connectivity).' };
+        }
+      }
+    }
+  } else if (queue.connection.state.status !== VoiceConnectionStatus.Ready) {
+    try {
+      await entersState(queue.connection, VoiceConnectionStatus.Ready, 15_000);
+    } catch {
+      destroyQueue(guild.id);
+      return { ok: false, error: 'Voice connection timed out (check bot permissions or UDP connectivity).' };
+    }
+  }
+
+  if (!queue.current) {
+    scheduleIdleDisconnect(queue, 'Inactive for 5 minutes.');
+  }
+
+  return { ok: true, alreadyConnected: false, voiceChannel };
+}
+
+function leaveVoice(guildId) {
+  const stoppedMusic = destroyQueue(guildId, 'Disconnected from voice.');
+  let stoppedTts = false;
+  try {
+    const { stopTtsSession } = require('../features/tts');
+    stoppedTts = Boolean(stopTtsSession(guildId));
+  } catch {
+    // Ignore if TTS module not loaded
+  }
+  return Boolean(stoppedMusic || stoppedTts);
+}
+
 function stop(guildId, options = {}) {
   return destroyQueue(guildId, 'Stopped and disconnected.', options);
 }
@@ -1871,6 +1972,8 @@ module.exports = {
   unbindPersistentCard,
   enqueueResolvedTrack,
   enqueue,
+  joinVoice,
+  leaveVoice,
   skip,
   stop,
   togglePause,

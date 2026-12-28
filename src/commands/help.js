@@ -107,6 +107,8 @@ const TEXT_COMMANDS = {
   ],
   music: [
     ['play / p <url|query>', 'Play URL or open search picker'],
+    ['join / connect', 'Join your current voice channel (ready for music & TTS)'],
+    ['leave / dc', 'Disconnect bot from voice (stops music & TTS)'],
     ['search <query>', 'Search tracks and pick from up to 25 results'],
     ['pause', 'Pause or resume playback'],
     ['skip / s', 'Skip the current track'],
@@ -120,6 +122,7 @@ const TEXT_COMMANDS = {
     ['move / top <pos>', 'Move a queued track to #1'],
     ['remove / rm <pos>', 'Remove a queued track by position'],
     ['lyrics / ly [query]', 'Show lyrics for current or searched song'],
+    ['speak / tts join', 'Join your VC so auto-TTS is ready in VC chat'],
     ['speak / tts <text>', 'Speak text in voice (queued if music is playing)'],
     ['speak / tts channel [#ch|auto]', 'Move auto-TTS directly to any channel or back to VC'],
     ['speak / tts unbind', 'Disable temporary/auto-VC TTS for this session'],

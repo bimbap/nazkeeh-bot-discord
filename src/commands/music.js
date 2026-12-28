@@ -1,10 +1,12 @@
 'use strict';
 
-const { SlashCommandBuilder } = require('discord.js');
+const { ChannelType, PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
 const {
   enqueue,
   getQueue,
   isDirectUrl,
+  joinVoice,
+  leaveVoice,
   moveTrackToTop,
   removeTrack,
   searchTracks,
@@ -35,6 +37,20 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('music')
     .setDescription('Play and control music in voice channels.')
+    .addSubcommand((sub) =>
+      sub
+        .setName('join')
+        .setDescription('Join your current voice channel (or a chosen VC).')
+        .addChannelOption((opt) =>
+          opt
+            .setName('channel')
+            .setDescription('Voice channel to join (default: your current VC).')
+            .addChannelTypes(ChannelType.GuildVoice)
+        )
+    )
+    .addSubcommand((sub) =>
+      sub.setName('leave').setDescription('Disconnect the bot from voice (stops music and TTS).')
+    )
     .addSubcommand((sub) =>
       sub
         .setName('play')
@@ -153,6 +169,48 @@ module.exports = {
 
   async execute(interaction) {
     const sub = interaction.options.getSubcommand();
+
+    if (sub === 'join') {
+      const targetVc = interaction.options.getChannel('channel') || interaction.member?.voice?.channel;
+      if (!targetVc) {
+        await interaction.reply({
+          content: 'Join a voice channel first or pick one in the `channel` option.',
+          flags: EPHEMERAL,
+        });
+        return;
+      }
+      await interaction.deferReply({ flags: EPHEMERAL });
+      const res = await joinVoice(interaction.guild, targetVc, interaction.channel);
+      if (!res.ok) {
+        await interaction.editReply({ content: res.error });
+        return;
+      }
+      await interaction.editReply({
+        content: res.alreadyConnected
+          ? `Already connected to ${targetVc}.`
+          : `Connected to ${targetVc}. Auto-TTS is ready in VC chat, or queue tracks with \`/music play\`.`,
+      });
+      return;
+    }
+
+    if (sub === 'leave') {
+      const botVoiceId = interaction.guild.members.me?.voice?.channelId;
+      const userVoiceId = interaction.member?.voice?.channelId;
+      const canMove = Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.MoveMembers));
+      if (botVoiceId && userVoiceId !== botVoiceId && !canMove) {
+        await interaction.reply({
+          content: `Join <#${botVoiceId}> to disconnect the bot.`,
+          flags: EPHEMERAL,
+        });
+        return;
+      }
+      const left = leaveVoice(interaction.guildId);
+      await interaction.reply({
+        content: left ? 'Disconnected from voice.' : 'Not in a voice channel.',
+        flags: left ? undefined : EPHEMERAL,
+      });
+      return;
+    }
 
     if (sub === 'play') {
       const query = interaction.options.getString('query', true);

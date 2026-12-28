@@ -130,13 +130,14 @@ function runSmokeTest() {
 
   // Native subcommand schema assertions (prevents stray sibling options leaking into zero-arg actions)
   const musicSubs = new Map((cmdMap.get('music').options || []).map((o) => [o.name, o]));
-  assert.equal(musicSubs.size, 13, '/music must expose 13 subcommands');
+  assert.equal(musicSubs.size, 15, '/music must expose 15 subcommands');
   for (const sub of musicSubs.values()) {
     assert.equal(sub.type, 1, `/music ${sub.name} must be a subcommand`);
   }
-  for (const zeroOpt of ['pause', 'skip', 'stop', 'queue', 'nowplaying', 'shuffle']) {
+  for (const zeroOpt of ['leave', 'pause', 'skip', 'stop', 'queue', 'nowplaying', 'shuffle']) {
     assert.equal((musicSubs.get(zeroOpt).options || []).length, 0, `/music ${zeroOpt} must have 0 options`);
   }
+  assert.ok((musicSubs.get('join').options[0].channel_types || []).includes(2), '/music join channel must accept voice channel (2)');
   assert.equal(musicSubs.get('play').options.length, 2);
   assert.equal(musicSubs.get('play').options[0].name, 'query');
   assert.equal(musicSubs.get('play').options[0].required, true);
@@ -827,6 +828,8 @@ function runSmokeTest() {
   assert.equal(new Set(lyrIds).size, lyrIds.length, 'Single-page lyrics buttons must have unique custom_ids');
   assert.equal(typeof lavalink.isLavalinkReady, 'function');
   assert.equal(lavalink.isLavalinkReady(), false);
+  assert.equal(typeof musicManager.joinVoice, 'function');
+  assert.equal(typeof musicManager.leaveVoice, 'function');
   assert.equal(typeof musicManager.getElapsedSec, 'function');
   assert.equal(typeof musicManager.extractDirectStreamUrl, 'function');
   assert.equal(MAX_PLAYLIST_TRACKS, 200, 'MAX_PLAYLIST_TRACKS must be 200');
@@ -866,7 +869,8 @@ function runSmokeTest() {
   assert.ok(sOfficial > sSped, 'Official audio matching duration must beat sped up 1 hour variant');
   assert.equal(sUnrel, -Infinity, 'Unrelated track must be rejected');
   const speakSubs = new Map((cmdMap.get('speak').options || []).map((o) => [o.name, o]));
-  assert.equal(speakSubs.size, 6, '/speak must expose 6 subcommands');
+  assert.equal(speakSubs.size, 7, '/speak must expose 7 subcommands');
+  assert.ok(speakSubs.has('join'), '/speak must expose join subcommand');
   assert.ok(speakSubs.has('auto'), '/speak must expose auto subcommand');
   const speakChTypes = speakSubs.get('channel').options[0].channel_types || [];
   assert.ok(speakChTypes.includes(2) && speakChTypes.includes(0), '/speak channel must accept both voice (2) and text (0) channels');

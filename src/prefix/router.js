@@ -84,6 +84,8 @@ const {
   enqueue,
   getQueue,
   isDirectUrl,
+  joinVoice,
+  leaveVoice,
   moveTrackToTop,
   removeTrack,
   searchTracks,
@@ -717,6 +719,45 @@ async function handlePrefixCommand(message, settings) {
     return true;
   }
 
+  // --- Voice Join / Leave ---
+  if (command === 'join' || command === 'connect') {
+    const mentioned = message.mentions.channels.first();
+    const byId = args[0] ? guild.channels.cache.get(args[0].replace(/[<#>]/g, '')) : null;
+    const candidate = mentioned?.isVoiceBased?.()
+      ? mentioned
+      : byId?.isVoiceBased?.()
+        ? byId
+        : message.member?.voice?.channel;
+    if (!candidate) {
+      await message.reply('Join a voice channel first.').catch(() => {});
+      return true;
+    }
+    const res = await joinVoice(guild, candidate, channel);
+    if (!res.ok) {
+      await message.reply(res.error).catch(() => {});
+      return true;
+    }
+    await message.reply(
+      res.alreadyConnected
+        ? `Already connected to ${candidate}.`
+        : `Joined ${candidate}. Auto-TTS is ready in VC chat, or use \`${prefix}play\`.`
+    ).catch(() => {});
+    return true;
+  }
+
+  if (command === 'leave' || command === 'dc' || command === 'disconnect') {
+    const botVoiceId = guild.members.me?.voice?.channelId;
+    const userVoiceId = message.member?.voice?.channelId;
+    const canMove = Boolean(message.member?.permissions?.has(PermissionFlagsBits.MoveMembers));
+    if (botVoiceId && userVoiceId !== botVoiceId && !canMove) {
+      await message.reply(`Join <#${botVoiceId}> to disconnect the bot.`).catch(() => {});
+      return true;
+    }
+    const left = leaveVoice(guild.id);
+    await message.reply(left ? 'Disconnected from voice.' : 'Not in a voice channel.').catch(() => {});
+    return true;
+  }
+
   // --- Music Commands ---
   if (command === 'play' || command === 'p' || command === 'search') {
     if (!rawArgs) {
@@ -805,7 +846,7 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     if (command === 'stop') {
-      const stopped = stop(guild.id);
+      const stopped = leaveVoice(guild.id);
       await message.reply(stopped ? 'Stopped and disconnected.' : 'Not in a voice channel.').catch(() => {});
       return true;
     }
@@ -872,6 +913,24 @@ async function handlePrefixCommand(message, settings) {
     const first = (args[0] || '').toLowerCase();
     if (!rawArgs) {
       await message.reply(`Usage: \`${prefix}tts <text>\`, \`${prefix}tts channel\`, or \`${prefix}tts stop\``).catch(() => {});
+      return true;
+    }
+    if (first === 'join') {
+      const targetVc = message.member?.voice?.channel;
+      if (!targetVc) {
+        await message.reply('Join a voice channel first.').catch(() => {});
+        return true;
+      }
+      const res = await joinVoice(guild, targetVc, channel);
+      if (!res.ok) {
+        await message.reply(res.error).catch(() => {});
+        return true;
+      }
+      await message.reply(
+        res.alreadyConnected
+          ? `Already connected to ${targetVc}. Type in VC chat for auto-TTS.`
+          : `Joined ${targetVc}. Type in VC chat for auto-TTS, or use \`${prefix}tts channel #ch\` to move it.`
+      ).catch(() => {});
       return true;
     }
     if (first === 'stop') {
