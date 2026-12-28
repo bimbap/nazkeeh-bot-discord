@@ -1,5 +1,6 @@
 'use strict';
 
+const { ActivityType } = require('discord.js');
 const {
   generateAmbientReply,
   generateContextReply,
@@ -114,11 +115,16 @@ function findMatchingCustomReply(messageContent, customReplies = []) {
 }
 
 function getPresenceStatuses(defaultStatus) {
+  const customMain =
+    defaultStatus && defaultStatus !== 'Nazkeeh Squad | /help'
+      ? defaultStatus
+      : '🛡️ Guarding Nazkeeh | /help • n!help';
   return [
-    defaultStatus || 'Nazkeeh Squad | /help',
-    'musik bareng di VC 🎧',
-    'chat biar gak sepi 👀',
-    'Tag aku kalau gabut! ✨',
+    { type: ActivityType.Custom, text: customMain },
+    { type: ActivityType.Listening, text: '/music play • High-Res Audio' },
+    { type: ActivityType.Watching, text: '{members} members • /server info' },
+    { type: ActivityType.Playing, text: '/level daily • Grind XP & Rank' },
+    { type: ActivityType.Custom, text: '✨ Mention me or run /bot' },
   ];
 }
 

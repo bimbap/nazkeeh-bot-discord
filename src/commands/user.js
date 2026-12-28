@@ -23,18 +23,22 @@ const KEY_PERMISSIONS = [
   ['Manage Webhooks', PermissionFlagsBits.ManageWebhooks],
 ];
 
-function buildUserInspectMenu(userId) {
+function buildUserInspectMenu(userId, { canViewWarnings = false } = {}) {
+  const options = [
+    { label: 'Profile Overview', value: 'profile', emoji: '👤' },
+    { label: 'Level & XP Progress', value: 'level', emoji: '🏆' },
+    { label: 'Roles List', value: 'roles', emoji: '🎭' },
+    { label: 'Key Permissions', value: 'permissions', emoji: '🔐' },
+  ];
+  if (canViewWarnings) {
+    options.push({ label: 'Warnings (Private)', value: 'warnings', emoji: '⚠️' });
+  }
+  options.push({ label: 'Avatar & Banner', value: 'media', emoji: '🖼️' });
+
   const select = new StringSelectMenuBuilder()
     .setCustomId(`user_inspect:${userId}`)
     .setPlaceholder('Inspect member details...')
-    .addOptions([
-      { label: 'Profile Overview', value: 'profile', emoji: '👤' },
-      { label: 'Level & XP Progress', value: 'level', emoji: '🏆' },
-      { label: 'Roles List', value: 'roles', emoji: '🎭' },
-      { label: 'Key Permissions', value: 'permissions', emoji: '🔐' },
-      { label: 'Warnings (Private)', value: 'warnings', emoji: '⚠️' },
-      { label: 'Avatar & Banner', value: 'media', emoji: '🖼️' },
-    ]);
+    .addOptions(options);
 
   return new ActionRowBuilder().addComponents(select);
 }
@@ -216,8 +220,11 @@ module.exports = {
 
     if (sub === 'info') {
       const container = await buildUserProfileContainer(interaction.guild, target);
+      const canViewWarnings =
+        target.id === interaction.user.id ||
+        Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers));
       await interaction.reply(
-        v2Payload({ container, actionRows: [buildUserInspectMenu(target.id)] })
+        v2Payload({ container, actionRows: [buildUserInspectMenu(target.id, { canViewWarnings })] })
       );
       return;
     }

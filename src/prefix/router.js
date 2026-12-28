@@ -1,0 +1,663 @@
+'use strict';
+
+const { PermissionFlagsBits } = require('discord.js');
+const { config } = require('../config');
+const {
+  addWarning,
+  claimDailyXp,
+  getEarnedLevelRoles,
+  getWarnings,
+  setAfk,
+  setCommandPrefix,
+} = require('../db/repository');
+const { buildBotContainer, buildBotMenu } = require('../commands/bot');
+const { buildHelpContainer, buildHelpMenu } = require('../commands/help');
+const {
+  buildChannelsContainer,
+  buildEmojisContainer,
+  buildRolesContainer,
+} = require('../commands/server');
+const {
+  buildUserLevelContainer,
+  buildUserMediaContainer,
+  buildUserPermissionsContainer,
+  buildUserProfileContainer,
+  buildUserRolesContainer,
+  buildUserWarningsContainer,
+} = require('../commands/user');
+const { buildLeaderboardContainer, buildLeaderboardMenu } = require('../commands/level');
+const { buildMusicControlRow, buildMusicQuickSelect } = require('../features/musicUi');
+const {
+  enqueue,
+  getQueue,
+  setLoop,
+  setVolume,
+  shuffle,
+  skip,
+  stop,
+  togglePause,
+} = require('../music/manager');
+const { invalidateChatterCache } = require('../social/cache');
+const { formatDuration } = require('../utils/format');
+const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
+
+const DEFAULT_PREFIX = config.defaultPrefix || 'n!';
+const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
+
+function resolveGuildPrefix(settings) {
+  const custom = settings?.command_prefix;
+  if (typeof custom === 'string' && custom.trim().length >= 1) {
+    return custom.trim();
+  }
+  return DEFAULT_PREFIX;
+}
+
+function parsePrefixCommand(content, prefix = DEFAULT_PREFIX) {
+  const text = String(content || '').trim();
+  const safePrefix = String(prefix || DEFAULT_PREFIX).trim();
+  if (!text || !safePrefix) return null;
+  if (!text.toLowerCase().startsWith(safePrefix.toLowerCase())) return null;
+
+  const afterPrefix = text.slice(safePrefix.length).trim();
+  if (!afterPrefix) return null;
+
+  const parts = afterPrefix.split(/\s+/);
+  const command = parts.shift().toLowerCase();
+  if (!command || !/^[a-z0-9_-]{1,24}$/.test(command)) return null;
+
+  const rawArgs = afterPrefix.slice(command.length).trim();
+  return { command, args: parts, rawArgs };
+}
+
+function hasPerm(message, flag) {
+  return Boolean(message.member?.permissions?.has(flag));
+}
+
+function canControlMusic(message) {
+  const botVoiceId = message.guild.members.me?.voice?.channelId;
+  if (!botVoiceId) return true;
+  if (message.member?.voice?.channelId === botVoiceId) return true;
+  return (
+    hasPerm(message, PermissionFlagsBits.ModerateMembers) ||
+    hasPerm(message, PermissionFlagsBits.MoveMembers)
+  );
+}
+
+async function resolveTargetUser(message, arg) {
+  const mentioned = message.mentions.users.first();
+  if (mentioned) return mentioned;
+  if (arg && /^\d{15,22}$/.test(arg)) {
+    return message.client.users.fetch(arg).catch(() => null);
+  }
+  return null;
+}
+
+async function replyDenied(message, permLabel) {
+  await message.reply({
+    content: `You need **${permLabel}** permission to use this command.`,
+    allowedMentions: { repliedUser: false },
+  }).catch(() => {});
+}
+
+async function handlePrefixCommand(message, settings) {
+  const prefix = resolveGuildPrefix(settings);
+  const parsed = parsePrefixCommand(message.content, prefix);
+  if (!parsed) return false;
+
+  const { command, args, rawArgs } = parsed;
+  const { guild, channel, author, client } = message;
+  const memberPerms = message.member?.permissions;
+
+  // --- Public Commands ---
+  if (command === 'help' || command === 'h') {
+    await message.reply({
+      ...v2Payload({
+        container: buildHelpContainer(client, 'overview', { memberPermissions: memberPerms, prefix }),
+        actionRows: [buildHelpMenu('overview', memberPerms)],
+      }),
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'ping') {
+    await message.reply({
+      content: `🏓 Pong! WebSocket ping: \`${client.ws.ping}ms\` • Prefix: \`${prefix}\``,
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'bot' || command === 'about') {
+    const allowedViews = new Set(['about', 'stats', 'features', 'changelog']);
+    const view = allowedViews.has((args[0] || '').toLowerCase()) ? args[0].toLowerCase() : 'about';
+    const container = await buildBotContainer(client, guild, view);
+    await message.reply({
+      ...v2Payload({ container, actionRows: [buildBotMenu(view)] }),
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'server' || command === 'serverinfo') {
+    const mode = (args[0] || 'info').toLowerCase();
+    let container;
+    if (mode === 'roles') container = buildRolesContainer(guild);
+    else if (mode === 'emojis') container = buildEmojisContainer(guild);
+    else if (mode === 'channels') container = buildChannelsContainer(guild);
+    else if (mode === 'icon') {
+      const iconUrl = guild.iconURL({ size: 1024 });
+      container = buildContainer({
+        color: COLORS.BRAND,
+        header: `## 🖼️ ${guild.name} — Server Icon`,
+        mediaUrl: iconUrl || undefined,
+        sections: iconUrl ? [] : ['No server icon set.'],
+      });
+    } else {
+      const owner = await guild.fetchOwner().catch(() => null);
+      const createdTs = Math.floor(guild.createdTimestamp / 1000);
+      container = buildContainer({
+        color: COLORS.BRAND,
+        header: `## 🏠 ${guild.name}\n**Owner:** ${owner ? owner.user.tag : 'Unknown'}\n**Members:** ${guild.memberCount.toLocaleString()} • **Roles:** ${Math.max(0, guild.roles.cache.size - 1)} • **Emojis:** ${guild.emojis.cache.size}`,
+        thumbnailUrl: guild.iconURL({ size: 512 }),
+        sections: [
+          `**Boost Status:** ${guild.premiumSubscriptionCount || 0} Boosts (Tier ${guild.premiumTier})\n**Prefix:** \`${prefix}\``,
+        ],
+        footer: `ID: ${guild.id} • Created <t:${createdTs}:R>`,
+      });
+    }
+    await message.reply({
+      ...v2Payload({ container }),
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'myinfo') {
+    const mode = (args[0] || 'overview').toLowerCase();
+    let container;
+    if (mode === 'level') container = await buildUserLevelContainer(guild.id, author);
+    else if (mode === 'roles') container = await buildUserRolesContainer(guild, author);
+    else if (mode === 'permissions' || mode === 'perms') container = await buildUserPermissionsContainer(guild, author);
+    else if (mode === 'warnings' || mode === 'warns') container = await buildUserWarningsContainer(guild.id, author, true);
+    else if (mode === 'media') container = await buildUserMediaContainer(client, author);
+    else container = await buildUserProfileContainer(guild, author);
+    await message.reply({
+      ...v2Payload({ container }),
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'user' || command === 'userinfo') {
+    const target = (await resolveTargetUser(message, args[0])) || author;
+    const container = await buildUserProfileContainer(guild, target);
+    await message.reply({
+      ...v2Payload({ container }),
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'rank' || command === 'level') {
+    const target = (await resolveTargetUser(message, args[0])) || author;
+    const container = await buildUserLevelContainer(guild.id, target);
+    await message.reply({
+      ...v2Payload({ container }),
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'lb' || command === 'leaderboard') {
+    const container = await buildLeaderboardContainer(guild, author.id, 10);
+    await message.reply({
+      ...v2Payload({ container, actionRows: [buildLeaderboardMenu()] }),
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'daily') {
+    const result = await claimDailyXp(guild.id, author.id);
+    if (!result.claimed) {
+      const nextTs = Math.floor(result.nextClaimAt.getTime() / 1000);
+      await message.reply({
+        content: `Kamu sudah klaim hari ini! Bisa klaim lagi <t:${nextTs}:R>. (Streak: **${result.streak} hari**)`,
+        allowedMentions: { repliedUser: false },
+      }).catch(() => {});
+      return true;
+    }
+    if (result.leveledUp && message.member) {
+      const rewards = await getEarnedLevelRoles(guild.id, result.level);
+      for (const reward of rewards) {
+        if (!message.member.roles.cache.has(reward.roleId)) {
+          await message.member.roles.add(reward.roleId, `Reached level ${result.level}`).catch(() => {});
+        }
+      }
+    }
+    const container = buildContainer({
+      color: COLORS.GOLD,
+      header: '## 🎁 Daily XP Claimed',
+      sections: [`Mantap ${author}, kamu dapat **+${result.rewardXp} XP**!\n**Streak:** 🔥 Day ${result.streak} • **Level:** \`${result.level}\` • **Total XP:** \`${result.xp.toLocaleString()}\``],
+      footer: 'Claim daily to keep your streak up to +275 XP',
+    });
+    await message.reply({
+      ...v2Payload({ container }),
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'afk') {
+    const reason = rawArgs || 'AFK';
+    const saved = await setAfk(guild.id, author.id, reason);
+    await message.reply({
+      content: `Sip, status AFK kamu aktif! Alasan: **${saved.reason}**\n*(Otomatis dicabut begitu kamu chat lagi.)*`,
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  // --- Music Commands ---
+  if (command === 'play' || command === 'p') {
+    if (!rawArgs) {
+      await message.reply(`Isi judul atau URL lagu dulu, contoh: \`${prefix}play RADWIMPS Yuzutsu\``).catch(() => {});
+      return true;
+    }
+    const voiceChannel = message.member?.voice?.channel;
+    if (!voiceChannel) {
+      await message.reply('Join a voice channel first!').catch(() => {});
+      return true;
+    }
+    try {
+      const result = await enqueue(guild, voiceChannel, channel, rawArgs, author.tag);
+      const queue = getQueue(guild.id);
+      const container = buildContainer({
+        color: result.startedImmediately ? COLORS.MUSIC : COLORS.BRAND,
+        header: `## ${result.startedImmediately ? '🎧 Now Playing' : `➕ Added to Queue (#${result.position})`}\n**[${result.track.title}](${result.track.webpageUrl})**`,
+        thumbnailUrl: result.track.thumbnail,
+        sections: [
+          `**Duration:** \`${formatDuration(result.track.durationSec)}\` • **Volume:** \`${queue?.volume ?? 100}%\` • **Loop:** \`${(queue?.loopMode || 'off').toUpperCase()}\`\n**Requested by:** ${author}`,
+        ],
+        footer: `Voice: ${voiceChannel.name}`,
+      });
+      await message.reply({
+        ...v2Payload({
+          container,
+          actionRows: result.startedImmediately ? [buildMusicControlRow(), buildMusicQuickSelect()] : [],
+        }),
+        allowedMentions: { repliedUser: false },
+      }).catch(() => {});
+    } catch (error) {
+      await message.reply(`Unable to play track: ${error.message}`).catch(() => {});
+    }
+    return true;
+  }
+
+  if (['pause', 'skip', 's', 'stop', 'shuffle', 'vol', 'volume', 'loop'].includes(command)) {
+    if (!canControlMusic(message)) {
+      await message.reply('Join the same voice channel as the bot to control playback.').catch(() => {});
+      return true;
+    }
+    if (command === 'pause') {
+      const state = togglePause(guild.id);
+      await message.reply(state === 'paused' ? '⏸️ Playback paused.' : state === 'resumed' ? '▶️ Playback resumed.' : 'Nothing is currently playing.').catch(() => {});
+      return true;
+    }
+    if (command === 'skip' || command === 's') {
+      const skipped = skip(guild.id);
+      await message.reply(skipped ? `⏭️ Skipped **${skipped.title}**.` : 'Nothing is currently playing.').catch(() => {});
+      return true;
+    }
+    if (command === 'stop') {
+      const stopped = stop(guild.id);
+      await message.reply(stopped ? '⏹️ Stopped playback and disconnected.' : 'Bot is not in a voice channel.').catch(() => {});
+      return true;
+    }
+    if (command === 'shuffle') {
+      const count = shuffle(guild.id);
+      await message.reply(count === null ? 'No active music queue.' : count === 0 ? 'Add at least 2 upcoming tracks before shuffling.' : `🔀 Shuffled **${count}** upcoming track(s).`).catch(() => {});
+      return true;
+    }
+    if (command === 'vol' || command === 'volume') {
+      const queue = getQueue(guild.id);
+      if (!queue) {
+        await message.reply('No active music session.').catch(() => {});
+        return true;
+      }
+      const vol = Number.parseInt(args[0], 10);
+      if (!Number.isFinite(vol)) {
+        await message.reply(`🔊 Current volume: **${queue.volume ?? 100}%**`).catch(() => {});
+        return true;
+      }
+      const updated = setVolume(guild.id, Math.max(1, Math.min(150, vol)));
+      await message.reply(`🔊 Volume set to **${updated}%**.`).catch(() => {});
+      return true;
+    }
+    if (command === 'loop') {
+      const mode = (args[0] || '').toLowerCase();
+      if (!['off', 'track', 'queue'].includes(mode)) {
+        await message.reply(`Usage: \`${prefix}loop <off|track|queue>\``).catch(() => {});
+        return true;
+      }
+      const updated = setLoop(guild.id, mode);
+      await message.reply(updated ? `🔁 Loop mode set to **${updated.toUpperCase()}**.` : 'No active music session.').catch(() => {});
+      return true;
+    }
+  }
+
+  if (command === 'queue' || command === 'q' || command === 'np') {
+    const queue = getQueue(guild.id);
+    if (!queue || (!queue.current && queue.tracks.length === 0)) {
+      await message.reply('The music queue is empty.').catch(() => {});
+      return true;
+    }
+    if (command === 'np') {
+      const track = queue.current;
+      const container = buildContainer({
+        color: COLORS.MUSIC,
+        header: `## 🎧 Now Playing\n**[${track.title}](${track.webpageUrl})**`,
+        thumbnailUrl: track.thumbnail,
+        sections: [`**Duration:** \`${formatDuration(track.durationSec)}\` • **Volume:** \`${queue.volume ?? 100}%\` • **Loop:** \`${queue.loopMode.toUpperCase()}\``],
+        footer: `Requested by ${track.requestedBy}`,
+      });
+      await message.reply({
+        ...v2Payload({ container, actionRows: [buildMusicControlRow(), buildMusicQuickSelect()] }),
+        allowedMentions: { repliedUser: false },
+      }).catch(() => {});
+      return true;
+    }
+    const nowLine = queue.current ? `**[${queue.current.title}](${queue.current.webpageUrl})** (\`${formatDuration(queue.current.durationSec)}\`)` : 'None';
+    const upcoming = queue.tracks.slice(0, 10).map((t, i) => `\`${String(i + 1).padStart(2, '0')}.\` [${t.title}](${t.webpageUrl}) — \`${formatDuration(t.durationSec)}\``);
+    const container = buildContainer({
+      color: COLORS.BRAND,
+      header: `## 🎶 Music Queue • Loop: ${queue.loopMode.toUpperCase()}`,
+      sections: [`**Now Playing:**\n${nowLine}`, upcoming.length > 0 ? `**Up Next:**\n${upcoming.join('\n')}` : '*No upcoming tracks in queue.*'],
+      footer: `${queue.tracks.length} upcoming • Volume: ${queue.volume ?? 100}%`,
+    });
+    await message.reply({
+      ...v2Payload({ container, actionRows: [buildMusicControlRow(), buildMusicQuickSelect()] }),
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  // --- Prefix Configuration ---
+  if (command === 'prefix') {
+    if (!args[0]) {
+      await message.reply({
+        content: `Active prefix: \`${prefix}\` (e.g. \`${prefix}help\`, \`${prefix}play\`).${hasPerm(message, PermissionFlagsBits.ManageGuild) ? ` Change with \`${prefix}prefix <new>\`.` : ''}`,
+        allowedMentions: { repliedUser: false },
+      }).catch(() => {});
+      return true;
+    }
+    if (!hasPerm(message, PermissionFlagsBits.ManageGuild)) {
+      await replyDenied(message, 'Manage Server');
+      return true;
+    }
+    try {
+      const saved = await setCommandPrefix(guild.id, args[0]);
+      invalidateChatterCache(guild.id);
+      await message.reply(`✅ Command prefix updated to \`${saved.command_prefix}\`.`).catch(() => {});
+    } catch (error) {
+      await message.reply(error.message).catch(() => {});
+    }
+    return true;
+  }
+
+  // --- Staff Moderation Prefix Commands ---
+  if (command === 'purge' || command === 'clear') {
+    if (!hasPerm(message, PermissionFlagsBits.ManageMessages)) {
+      await replyDenied(message, 'Manage Messages');
+      return true;
+    }
+    const amount = Number.parseInt(args[0], 10);
+    if (!Number.isFinite(amount) || amount < 1 || amount > 100) {
+      await message.reply(`Usage: \`${prefix}${command} <1-100>\``).catch(() => {});
+      return true;
+    }
+    const fetched = await channel.messages.fetch({ limit: 100 });
+    const cutoff = Date.now() - FOURTEEN_DAYS_MS;
+    const toDelete = [...fetched.filter((m) => m.id !== message.id && m.createdTimestamp > cutoff).values()].slice(0, amount);
+    await message.delete().catch(() => {});
+    if (toDelete.length === 0) {
+      await channel.send('No deletable messages under 14 days old were found.').catch(() => {});
+      return true;
+    }
+    const deleted = await channel.bulkDelete(toDelete, true);
+    const notice = await channel.send(`🧹 Deleted **${deleted.size}** message(s).`).catch(() => null);
+    if (notice) setTimeout(() => notice.delete().catch(() => {}), 5000);
+    return true;
+  }
+
+  if (command === 'warn') {
+    if (!hasPerm(message, PermissionFlagsBits.ModerateMembers)) {
+      await replyDenied(message, 'Moderate Members');
+      return true;
+    }
+    const target = await resolveTargetUser(message, args[0]);
+    const reason = args.slice(1).join(' ').trim() || 'No reason provided.';
+    if (!target) {
+      await message.reply(`Usage: \`${prefix}warn <@user|id> <reason>\``).catch(() => {});
+      return true;
+    }
+    const record = await addWarning(guild.id, target.id, author.id, reason);
+    const container = buildContainer({
+      color: COLORS.DANGER,
+      header: `## ⚠️ Warning Issued • Case #${record.id}`,
+      sections: [`**Member:** ${target} (\`${target.id}\`)\n**Moderator:** ${author}`, `**Reason:**\n${record.reason}`],
+      footer: 'Moderation • Warn',
+    });
+    await channel.send(v2Payload({ container })).catch(() => {});
+    return true;
+  }
+
+  if (command === 'warnings' || command === 'warns') {
+    if (!hasPerm(message, PermissionFlagsBits.ModerateMembers)) {
+      await replyDenied(message, 'Moderate Members');
+      return true;
+    }
+    const target = await resolveTargetUser(message, args[0]);
+    if (!target) {
+      await message.reply(`Usage: \`${prefix}${command} <@user|id>\``).catch(() => {});
+      return true;
+    }
+    const warnings = await getWarnings(guild.id, target.id, 10);
+    const container = await buildUserWarningsContainer(guild.id, target, true);
+    await message.reply({
+      ...v2Payload({ container }),
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return warnings.length >= 0;
+  }
+
+  if (command === 'timeout' || command === 'mute') {
+    if (!hasPerm(message, PermissionFlagsBits.ModerateMembers)) {
+      await replyDenied(message, 'Moderate Members');
+      return true;
+    }
+    const target = await resolveTargetUser(message, args[0]);
+    const minutes = Number.parseInt(args[1], 10);
+    const reason = args.slice(2).join(' ').trim() || 'No reason provided.';
+    if (!target || !Number.isFinite(minutes) || minutes < 1 || minutes > 40320) {
+      await message.reply(`Usage: \`${prefix}${command} <@user|id> <minutes> [reason]\``).catch(() => {});
+      return true;
+    }
+    const member = await guild.members.fetch(target.id).catch(() => null);
+    if (!member || !member.moderatable) {
+      await message.reply('Cannot timeout this member (not found or higher role).').catch(() => {});
+      return true;
+    }
+    await member.timeout(minutes * 60_000, reason);
+    await message.reply(`🔇 Timed out **${target.tag}** for \`${minutes} min\`.`).catch(() => {});
+    return true;
+  }
+
+  if (command === 'untimeout' || command === 'unmute') {
+    if (!hasPerm(message, PermissionFlagsBits.ModerateMembers)) {
+      await replyDenied(message, 'Moderate Members');
+      return true;
+    }
+    const target = await resolveTargetUser(message, args[0]);
+    if (!target) {
+      await message.reply(`Usage: \`${prefix}${command} <@user|id>\``).catch(() => {});
+      return true;
+    }
+    const member = await guild.members.fetch(target.id).catch(() => null);
+    if (!member || !member.moderatable) {
+      await message.reply('Cannot untimeout this member.').catch(() => {});
+      return true;
+    }
+    await member.timeout(null, `Removed by ${author.tag}`);
+    await message.reply(`🔊 Timeout removed for **${target.tag}**.`).catch(() => {});
+    return true;
+  }
+
+  if (command === 'kick') {
+    if (!hasPerm(message, PermissionFlagsBits.KickMembers)) {
+      await replyDenied(message, 'Kick Members');
+      return true;
+    }
+    const target = await resolveTargetUser(message, args[0]);
+    const reason = args.slice(1).join(' ').trim() || 'No reason provided.';
+    if (!target) {
+      await message.reply(`Usage: \`${prefix}kick <@user|id> [reason]\``).catch(() => {});
+      return true;
+    }
+    const member = await guild.members.fetch(target.id).catch(() => null);
+    if (!member || !member.kickable) {
+      await message.reply('Cannot kick this member.').catch(() => {});
+      return true;
+    }
+    await member.kick(reason);
+    await message.reply(`👢 Kicked **${target.tag}**. Reason: ${reason}`).catch(() => {});
+    return true;
+  }
+
+  if (command === 'ban') {
+    if (!hasPerm(message, PermissionFlagsBits.BanMembers)) {
+      await replyDenied(message, 'Ban Members');
+      return true;
+    }
+    const target = await resolveTargetUser(message, args[0]);
+    const reason = args.slice(1).join(' ').trim() || 'No reason provided.';
+    if (!target) {
+      await message.reply(`Usage: \`${prefix}ban <@user|id> [reason]\``).catch(() => {});
+      return true;
+    }
+    const member = await guild.members.fetch(target.id).catch(() => null);
+    if (member && !member.bannable) {
+      await message.reply('Cannot ban this member.').catch(() => {});
+      return true;
+    }
+    await guild.members.ban(target.id, { reason });
+    await message.reply(`🔨 Banned **${target.tag}**. Reason: ${reason}`).catch(() => {});
+    return true;
+  }
+
+  if (command === 'slowmode') {
+    if (!hasPerm(message, PermissionFlagsBits.ManageChannels)) {
+      await replyDenied(message, 'Manage Channels');
+      return true;
+    }
+    const seconds = Number.parseInt(args[0], 10);
+    if (!Number.isFinite(seconds) || seconds < 0 || seconds > 21600) {
+      await message.reply(`Usage: \`${prefix}slowmode <0-21600>\``).catch(() => {});
+      return true;
+    }
+    await channel.setRateLimitPerUser(seconds, `Updated by ${author.tag}`);
+    await message.reply(seconds === 0 ? '⏱️ Slowmode disabled.' : `⏱️ Slowmode set to **${seconds}s**.`).catch(() => {});
+    return true;
+  }
+
+  if (command === 'lock' || command === 'unlock') {
+    if (!hasPerm(message, PermissionFlagsBits.ManageChannels)) {
+      await replyDenied(message, 'Manage Channels');
+      return true;
+    }
+    const isLock = command === 'lock';
+    const reason = rawArgs || (isLock ? 'Locked by moderator.' : 'Unlocked by moderator.');
+    await channel.permissionOverwrites.edit(guild.roles.everyone, { SendMessages: isLock ? false : null }, { reason });
+    const container = buildContainer({
+      color: isLock ? COLORS.DANGER : COLORS.SUCCESS,
+      header: isLock ? '## 🔒 Channel Locked' : '## 🔓 Channel Unlocked',
+      sections: [`**Channel:** ${channel}\n**Moderator:** ${author}\n**Reason:** ${reason}`],
+    });
+    await channel.send(v2Payload({ container })).catch(() => {});
+    return true;
+  }
+
+  if (command === 'say') {
+    if (!hasPerm(message, PermissionFlagsBits.ManageMessages)) {
+      await replyDenied(message, 'Manage Messages');
+      return true;
+    }
+    if (!rawArgs) {
+      await message.reply(`Usage: \`${prefix}say <message>\``).catch(() => {});
+      return true;
+    }
+    await message.delete().catch(() => {});
+    await channel.send({
+      content: rawArgs.slice(0, 2000),
+      allowedMentions: { parse: hasPerm(message, PermissionFlagsBits.MentionEveryone) ? ['everyone', 'roles', 'users'] : ['users'] },
+    }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'announce') {
+    if (!hasPerm(message, PermissionFlagsBits.ManageMessages)) {
+      await replyDenied(message, 'Manage Messages');
+      return true;
+    }
+    const sepIdx = rawArgs.indexOf('|');
+    if (sepIdx === -1) {
+      await message.reply(`Usage: \`${prefix}announce <title> | <message>\``).catch(() => {});
+      return true;
+    }
+    const title = rawArgs.slice(0, sepIdx).trim();
+    const body = rawArgs.slice(sepIdx + 1).trim();
+    if (!title || !body) {
+      await message.reply(`Usage: \`${prefix}announce <title> | <message>\``).catch(() => {});
+      return true;
+    }
+    const container = buildContainer({
+      color: COLORS.BRAND,
+      header: `## 📢 ${title.slice(0, 200)}`,
+      sections: [body.slice(0, 3800)],
+      footer: `Announcement by ${author.tag}`,
+    });
+    await channel.send({ ...v2Payload({ container }), allowedMentions: { parse: [] } }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'nick') {
+    if (!hasPerm(message, PermissionFlagsBits.ManageNicknames)) {
+      await replyDenied(message, 'Manage Nicknames');
+      return true;
+    }
+    const target = await resolveTargetUser(message, args[0]);
+    if (!target) {
+      await message.reply(`Usage: \`${prefix}nick <@user|id> [new nickname]\``).catch(() => {});
+      return true;
+    }
+    const member = await guild.members.fetch(target.id).catch(() => null);
+    if (!member || !member.manageable) {
+      await message.reply('Cannot change nickname for this member.').catch(() => {});
+      return true;
+    }
+    const nickname = args.slice(1).join(' ').trim().slice(0, 32) || null;
+    await member.setNickname(nickname, `Changed by ${author.tag}`);
+    await message.reply(nickname ? `Nickname for **${target.tag}** set to **${nickname}**.` : `Nickname for **${target.tag}** reset.`).catch(() => {});
+    return true;
+  }
+
+  return false;
+}
+
+module.exports = {
+  DEFAULT_PREFIX,
+  resolveGuildPrefix,
+  parsePrefixCommand,
+  handlePrefixCommand,
+};

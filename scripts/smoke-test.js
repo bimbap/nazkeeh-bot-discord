@@ -4,8 +4,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { PassThrough } = require('node:stream');
+const { PermissionsBitField } = require('discord.js');
 const { StreamType, createAudioResource, generateDependencyReport } = require('@discordjs/voice');
 const { loadCommands, loadEvents } = require('../src/utils/loader');
+const { buildHelpMenu } = require('../src/commands/help');
+const { buildUserInspectMenu } = require('../src/commands/user');
+const { parsePrefixCommand } = require('../src/prefix/router');
 const { calculateDailyReward, calculateLevelFromXp, xpForLevel } = require('../src/db/repository');
 const { buildProgressBar, formatDuration } = require('../src/utils/format');
 const musicManager = require('../src/music/manager');
@@ -21,6 +25,7 @@ const {
   generateVoiceMoveMessage,
   generateVoiceMuteMessage,
   generateVoiceUnmuteMessage,
+  getPresenceStatuses,
 } = require('../src/social/persona');
 const { buildPollButtons, buildPollContainer } = require('../src/features/poll');
 const { pickUniqueWinners } = require('../src/features/giveaway');
@@ -29,7 +34,7 @@ const { COLORS, buildContainer } = require('../src/ui/v2');
 
 function runSmokeTest() {
   const commands = loadCommands();
-  assert.equal(commands.length, 12, `Expected 12 top-level commands, got ${commands.length}`);
+  assert.equal(commands.length, 13, `Expected 13 top-level commands, got ${commands.length}`);
 
   const seenNames = new Set();
   for (const cmd of commands) {
@@ -63,6 +68,42 @@ function runSmokeTest() {
   );
   assert.ok(myinfoPicker, '/myinfo must expose optional menu choice picker with 6 choices');
 
+  // Permission-gated staff commands must declare default_member_permissions
+  for (const name of ['mod', 'setup', 'chatter', 'giveaway']) {
+    const json = cmdMap.get(name);
+    assert.ok(json, `Missing staff command /${name}`);
+    assert.ok(json.default_member_permissions, `/${name} must declare default_member_permissions`);
+  }
+
+  // Ensure repo link is NOT exposed inside /bot command
+  const botSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'bot.js'), 'utf8');
+  assert.ok(!/github\.com/i.test(botSrc), 'Do not expose GitHub repo URL inside /bot command');
+
+  // Help menu hides staff categories from regular members
+  const memberMenu = buildHelpMenu('overview', new PermissionsBitField(0n)).toJSON();
+  const memberKeys = memberMenu.components[0].options.map((o) => o.value);
+  assert.ok(!memberKeys.includes('mod') && !memberKeys.includes('setup') && !memberKeys.includes('chatter') && !memberKeys.includes('giveaway'));
+  const adminMenu = buildHelpMenu('overview', new PermissionsBitField(PermissionsBitField.Flags.Administrator)).toJSON();
+  const adminKeys = adminMenu.components[0].options.map((o) => o.value);
+  assert.ok(adminKeys.includes('mod') && adminKeys.includes('setup') && adminKeys.includes('chatter') && adminKeys.includes('giveaway'));
+
+  // User inspect menu hides warnings tab unless viewer is self or moderator
+  const publicUserMenu = buildUserInspectMenu('123', { canViewWarnings: false }).toJSON();
+  assert.ok(!publicUserMenu.components[0].options.some((o) => o.value === 'warnings'));
+  const privUserMenu = buildUserInspectMenu('123', { canViewWarnings: true }).toJSON();
+  assert.ok(privUserMenu.components[0].options.some((o) => o.value === 'warnings'));
+
+  // Custom prefix parser & presence checks
+  assert.deepEqual(parsePrefixCommand('n!play radwimps yuzutsu', 'n!'), {
+    command: 'play',
+    args: ['radwimps', 'yuzutsu'],
+    rawArgs: 'radwimps yuzutsu',
+  });
+  assert.deepEqual(parsePrefixCommand('!ping', '!'), { command: 'ping', args: [], rawArgs: '' });
+  assert.equal(parsePrefixCommand('hello world', 'n!'), null);
+  const statuses = getPresenceStatuses();
+  assert.ok(statuses.length >= 3 && statuses.every((s) => typeof s.type === 'number' && typeof s.text === 'string'));
+
   // Music manager exports & stdout regression check
   assert.equal(typeof musicManager.shuffle, 'function');
   assert.equal(typeof musicManager.removeTrack, 'function');
@@ -93,6 +134,7 @@ function runSmokeTest() {
   }
   assert.ok(schemaSql.includes('ambient_chatter_enabled'), 'schema.sql missing ambient_chatter_enabled');
   assert.ok(schemaSql.includes('image_url'), 'schema.sql missing image_url');
+  assert.ok(schemaSql.includes('command_prefix'), 'schema.sql missing command_prefix');
 
   // Components V2 Container check (no ASCII dash dividers!)
   const sampleJson = buildContainer({

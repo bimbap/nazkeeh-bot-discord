@@ -1,6 +1,6 @@
 'use strict';
 
-const { ActivityType, Events } = require('discord.js');
+const { Events } = require('discord.js');
 const { config } = require('../config');
 const { getPresenceStatuses } = require('../social/persona');
 const { startGiveawayScheduler } = require('../features/giveaway');
@@ -18,8 +18,13 @@ module.exports = {
     let idx = 0;
 
     const applyStatus = () => {
-      const label = statuses[idx % statuses.length];
-      client.user.setActivity(label, { type: ActivityType.Playing });
+      const entry = statuses[idx % statuses.length];
+      const memberCount = client.guilds.cache.reduce((sum, g) => sum + (g.memberCount || 0), 0);
+      const guildCount = client.guilds.cache.size;
+      const text = entry.text
+        .replaceAll('{members}', memberCount.toLocaleString())
+        .replaceAll('{guilds}', String(guildCount));
+      client.user.setActivity(text, { type: entry.type });
       idx += 1;
     };
 

@@ -2,8 +2,6 @@
 
 const {
   ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
   SlashCommandBuilder,
   StringSelectMenuBuilder,
 } = require('discord.js');
@@ -12,8 +10,6 @@ const { checkHealth } = require('../db/pool');
 const { getQueue } = require('../music/manager');
 const { formatDuration } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
-
-const REPO_URL = 'https://github.com/bimbap/nazkeeh-bot-discord';
 
 function formatUptime(sec) {
   const s = Math.floor(sec);
@@ -37,16 +33,6 @@ function buildBotMenu(active = 'about') {
     ]);
 
   return new ActionRowBuilder().addComponents(select);
-}
-
-function buildBotLinksRow() {
-  const repoBtn = new ButtonBuilder()
-    .setLabel('GitHub Repository')
-    .setStyle(ButtonStyle.Link)
-    .setURL(REPO_URL)
-    .setEmoji('📦');
-
-  return new ActionRowBuilder().addComponents(repoBtn);
 }
 
 async function buildBotContainer(client, guild, view = 'about') {
@@ -99,12 +85,12 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## 📝 ${client.user?.username || 'Nazkeeh Guard'} — Changelog\nLatest milestones from the repository.`,
       thumbnailUrl: avatarUrl,
       sections: [
+        `**v3.4.0** — Added custom prefix (\`n!\`), permission-gated command menus, expanded \`/mod\` broadcast/announce/channel tools & global slash command badge sync.`,
         `**v3.3.0** — Added \`/bot [menu]\` explorer (About, Stats, Features, Changelog) & expanded \`/myinfo [menu]\` + \`/user\` dropdown with **Permissions** & **Warnings** tabs.`,
         `**v3.2.0** — Switched user-facing commands to single-row required choice pickers (\`/server\`, \`/user\`, \`/music\`, \`/level\`, \`/fun\`). Moved admin leveling setup into \`/setup\`.`,
         `**v3.1.0** — Expanded bilingual (ID/EN) context-index to 22 weighted intents, short ping playful replies & ambient anti-spam cooldowns.`,
-        `**v3.0.0** — Standalone public release with native **Components V2**, PostgreSQL schema isolation & voice 0.19 DAVE E2EE pipeline.`,
       ],
-      footer: `Repository: github.com/bimbap/nazkeeh-bot-discord`,
+      footer: `Nazkeeh Guard v${BOT_VERSION} • Continuous Updates`,
     });
   }
 
@@ -113,9 +99,9 @@ async function buildBotContainer(client, guild, view = 'about') {
     header: `## 🤖 ${client.user?.username || 'Nazkeeh Guard'} — About\nModern community Discord bot built with **Components V2**.`,
     thumbnailUrl: avatarUrl,
     sections: [
-      `**Version:** \`v${BOT_VERSION}\`\n**Command Groups:** \`${client.commands.size}\` categorized slash commands\n**License:** MIT (Open Source)`,
+      `**Version:** \`v${BOT_VERSION}\`\n**Command Groups:** \`${client.commands.size}\` categorized slash commands\n**Prefix:** \`n!\` (customizable per server)`,
       `**Tech Stack**\n• \`discord.js\` v14 (Components V2)\n• \`@discordjs/voice\` v0.19 + DAVE E2EE\n• \`PostgreSQL\` (isolated schema, pooled)\n• \`Node.js\` \`${process.version}\``,
-      `**Quick Start**\nTry \`/help\`, \`/myinfo\`, \`/server info\`, \`/music play\`, or mention me directly!`,
+      `**Quick Start**\nTry \`/help\`, \`/myinfo\`, \`/server info\`, \`/music play\`, \`n!help\`, or mention me directly!`,
     ],
     footer: `Nazkeeh Guard v${BOT_VERSION} • Select a tab below to explore more`,
   });
@@ -123,7 +109,6 @@ async function buildBotContainer(client, guild, view = 'about') {
 
 module.exports = {
   buildBotMenu,
-  buildBotLinksRow,
   buildBotContainer,
   data: new SlashCommandBuilder()
     .setName('bot')
@@ -147,7 +132,7 @@ module.exports = {
     await interaction.reply(
       v2Payload({
         container,
-        actionRows: [buildBotMenu(view), buildBotLinksRow()],
+        actionRows: [buildBotMenu(view)],
       })
     );
   },

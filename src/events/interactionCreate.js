@@ -4,8 +4,9 @@ const { Events, PermissionFlagsBits } = require('discord.js');
 const { toggleGiveawayEntry, togglePollVote } = require('../db/repository');
 const { buildGiveawayContainer, buildGiveawayRow } = require('../features/giveaway');
 const { buildPollButtons, buildPollContainer } = require('../features/poll');
-const { buildBotContainer, buildBotLinksRow, buildBotMenu } = require('../commands/bot');
+const { buildBotContainer, buildBotMenu } = require('../commands/bot');
 const { buildHelpContainer, buildHelpMenu } = require('../commands/help');
+const { getCachedGuildSettings } = require('../social/cache');
 const {
   buildChannelsContainer,
   buildEmojisContainer,
@@ -92,7 +93,28 @@ async function handleGiveawayJoin(interaction) {
   });
 }
 
+function canControlMusic(interaction) {
+  const botVoiceId = interaction.guild.members.me?.voice?.channelId;
+  if (!botVoiceId) return true;
+  if (interaction.member?.voice?.channelId === botVoiceId) return true;
+  if (
+    interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers) ||
+    interaction.memberPermissions?.has(PermissionFlagsBits.MoveMembers)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 async function handleMusicButton(interaction) {
+  if (!canControlMusic(interaction)) {
+    await interaction.reply({
+      content: 'Join the same voice channel as the bot to control playback.',
+      flags: EPHEMERAL,
+    });
+    return;
+  }
+
   const id = interaction.customId;
   if (id === 'music_pause') {
     const state = togglePause(interaction.guildId);
@@ -142,17 +164,22 @@ async function handleSelectMenu(interaction) {
     await interaction.update(
       v2Payload({
         container,
-        actionRows: [buildBotMenu(view), buildBotLinksRow()],
+        actionRows: [buildBotMenu(view)],
       })
     );
     return;
   }
 
   if (id === 'help_category') {
+    const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);
+    const prefix = settings?.command_prefix || 'n!';
     await interaction.update(
       v2Payload({
-        container: buildHelpContainer(interaction.client, value || 'overview'),
-        actionRows: [buildHelpMenu(value || 'overview')],
+        container: buildHelpContainer(interaction.client, value || 'overview', {
+          memberPermissions: interaction.memberPermissions,
+          prefix,
+        }),
+        actionRows: [buildHelpMenu(value || 'overview', interaction.memberPermissions)],
       })
     );
     return;
@@ -195,6 +222,13 @@ async function handleSelectMenu(interaction) {
   }
 
   if (id === 'music_quick') {
+    if (!canControlMusic(interaction)) {
+      await interaction.reply({
+        content: 'Join the same voice channel as the bot to control playback.',
+        flags: EPHEMERAL,
+      });
+      return;
+    }
     if (value.startsWith('vol_')) {
       const vol = Number.parseInt(value.slice(4), 10);
       const updated = setVolume(interaction.guildId, vol);

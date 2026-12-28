@@ -76,12 +76,29 @@ async function setWelcomeChannel(guildId, channelId, message = null) {
 
 async function getGuildSettings(guildId) {
   const res = await query(
-    `SELECT guild_id, welcome_channel_id, welcome_message, audit_log_channel_id, auto_role_id, chatter_enabled, ambient_chatter_enabled, temp_vc_channel_id, temp_vc_category_id, updated_at
+    `SELECT guild_id, welcome_channel_id, welcome_message, audit_log_channel_id, auto_role_id, chatter_enabled, ambient_chatter_enabled, temp_vc_channel_id, temp_vc_category_id, command_prefix, updated_at
      FROM discord_bot.guild_settings
      WHERE guild_id = $1`,
     [guildId]
   );
   return res.rows[0] || null;
+}
+
+async function setCommandPrefix(guildId, prefix) {
+  const clean = String(prefix || '').trim();
+  if (clean.length < 1 || clean.length > 5 || /\s/.test(clean)) {
+    throw new Error('Prefix must be 1-5 characters with no spaces.');
+  }
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, command_prefix, updated_at)
+     VALUES ($1, $2, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       command_prefix = EXCLUDED.command_prefix,
+       updated_at = NOW()
+     RETURNING guild_id, command_prefix, updated_at`,
+    [guildId, clean]
+  );
+  return res.rows[0];
 }
 
 async function getWelcomeSettings(guildId) {
@@ -682,6 +699,7 @@ module.exports = {
   getWarningCount,
   clearWarnings,
   getGuildSettings,
+  setCommandPrefix,
   setWelcomeChannel,
   getWelcomeSettings,
   disableWelcomeChannel,

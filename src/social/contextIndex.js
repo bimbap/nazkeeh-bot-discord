@@ -322,14 +322,14 @@ const INTENTS = [
     weak: ['pusing', 'pening', 'berat', 'bingung', 'hampa', 'sepi'],
     replies: {
       id: [
-        'Peluk virtual dulu 🤗 kalau lagi gabut, coba lempar `/event poll` biar warga rame lagi!',
+        'Peluk virtual dulu 🤗 kalau lagi gabut, coba lempar `/poll` biar warga rame lagi!',
         'Capek ya? Tarik napas dulu bentar, matiin notif 10 menit, atau nyetel lagu santai lewat `/music play` 🎧',
         'Wajar banget ngerasa muak sesekali. Yang penting istirahat cukup, jangan dipaksa terus ✨',
         'Lagi bosen? Cek `/level leaderboard` atau jailin bot pake `/chatter` yuk 👀',
       ],
       en: [
         'Take a breather! Throw on a chill track with `/music play` and reset for 10 minutes 🎧',
-        'Bored? Start a chaotic `/event poll` and watch the chat wake up 👀',
+        'Bored? Start a chaotic `/poll` and watch the chat wake up 👀',
         'Hang in there — rough days pass, and you do not have to carry everything at once ✨',
       ],
     },
@@ -450,11 +450,11 @@ const INTENTS = [
     replies: {
       id: [
         'Mau lihat semua fitur? Langsung ketik `/help` dan pilih kategori dari dropdown-nya! Kalau mau lagu, gas `/music play <judul>` 🎧',
-        'Semua perintah sekarang udah rapi per kategori: `/server`, `/user`, `/myinfo`, `/music`, `/level`, `/mod`, `/setup`, `/event`, `/fun` ✨',
+        'Semua perintah sekarang udah rapi per kategori: `/bot`, `/server`, `/user`, `/myinfo`, `/music`, `/level`, `/poll`, `/fun`, `/help` (atau prefix `n!help`) ✨',
       ],
       en: [
         'Run `/help` and pick any category from the dropdown! For tunes, fire `/music play <title>` 🎧',
-        'Everything is neatly grouped now: `/server`, `/user`, `/myinfo`, `/music`, `/level`, `/mod`, `/setup`, `/event`, and `/fun` ✨',
+        'Everything is neatly grouped now: `/bot`, `/server`, `/user`, `/myinfo`, `/music`, `/level`, `/poll`, `/fun`, and `/help` (or `n!help`) ✨',
       ],
     },
   },
@@ -467,7 +467,7 @@ const INTENTS = [
       id: [
         'Alhamdulillah sehat walafiat! Standby 24 jam ngejagain Nazkeeh Squad sambil nungguin ada yang ngajak ngobrol 🌍',
         'Lagi santai cek-cek server aja nih. Kamu sendiri gimana, lancar harinya? 😊',
-        'Aman terkendali bosku! Kalau butuh hiburan langsung gas `/music play` atau `/event poll` 🎶',
+        'Aman terkendali bosku! Kalau butuh hiburan langsung gas `/music play` atau `/poll` 🎶',
       ],
       en: [
         'Doing great and running smooth 24/7! How about you? 😊',
@@ -505,14 +505,14 @@ const INTENTS = [
         'Menurut aku sih gas aja, yang penting yakin dan nggak nyesel belakangan! 🔥',
         'Hmm... kayaknya lebih bijak dipikirin dulu sambil ngopi ☕',
         'Jujurly iya banget sih, insting aku jarang meleset 👀',
-        '50/50 nih, mending bikin `/event poll` biar warga server yang mutusin! 😄',
+        '50/50 nih, mending bikin `/poll` biar warga server yang mutusin! 😄',
         'Skip dulu deh kayaknya, tunggu momen yang lebih pas.',
       ],
       en: [
         'Honestly? Send it. You got this 🔥',
         'Hmm... maybe sleep on it first and grab a coffee ☕',
         'Hard yes from me, my circuits never lie 👀',
-        '50/50 — drop an `/event poll` and let the server decide! 😄',
+        '50/50 — drop a `/poll` and let the server decide! 😄',
         'Probably skip this one for now, better timing ahead.',
       ],
     },

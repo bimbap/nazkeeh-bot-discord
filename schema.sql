@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS discord_bot.guild_settings (
   ambient_chatter_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   temp_vc_channel_id VARCHAR(32),
   temp_vc_category_id VARCHAR(32),
+  command_prefix VARCHAR(10) NOT NULL DEFAULT 'n!',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -45,6 +46,9 @@ ALTER TABLE discord_bot.guild_settings
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS temp_vc_category_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS command_prefix VARCHAR(10) NOT NULL DEFAULT 'n!';
 
 CREATE TABLE IF NOT EXISTS discord_bot.user_levels (
   guild_id VARCHAR(32) NOT NULL,

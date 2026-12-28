@@ -47,7 +47,7 @@ module.exports = {
       await interaction.reply(
         v2Payload({
           container,
-          actionRows: [buildUserInspectMenu(user.id)],
+          actionRows: [buildUserInspectMenu(user.id, { canViewWarnings: true })],
           ephemeral: view === 'warnings',
         })
       );
@@ -89,7 +89,7 @@ module.exports = {
     });
 
     await interaction.reply(
-      v2Payload({ container, actionRows: [buildUserInspectMenu(user.id)] })
+      v2Payload({ container, actionRows: [buildUserInspectMenu(user.id, { canViewWarnings: true })] })
     );
   },
 };

@@ -46,6 +46,10 @@ module.exports = {
     .addSubcommand((sub) => sub.setName('list').setDescription('Show chatter config and custom triggers.')),
 
   async execute(interaction) {
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+      await interaction.reply({ content: 'You need **Manage Server** permission to configure chatter.', flags: EPHEMERAL });
+      return;
+    }
     const sub = interaction.options.getSubcommand();
     const guildId = interaction.guildId;
 

@@ -19,6 +19,7 @@ const {
   removeXpIgnoredChannel,
   setAuditLogChannel,
   setAutoRole,
+  setCommandPrefix,
   setLevelRole,
   setTempVcConfig,
   setWelcomeChannel,
@@ -92,6 +93,15 @@ module.exports = {
     )
     .addSubcommand((sub) =>
       sub
+        .setName('prefix-set')
+        .setDescription('Set custom text command prefix for this server (default: n!).')
+        .addStringOption((opt) =>
+          opt.setName('prefix').setDescription('New prefix (1-5 chars, no spaces).').setMinLength(1).setMaxLength(5).setRequired(true)
+        )
+    )
+    .addSubcommand((sub) => sub.setName('prefix-check').setDescription('Show current text command prefix.'))
+    .addSubcommand((sub) =>
+      sub
         .setName('rolepanel')
         .setDescription('Post a button-based self-assignable role panel (1-5 roles).')
         .addChannelOption((opt) => opt.setName('channel').setDescription('Destination channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
@@ -105,9 +115,37 @@ module.exports = {
     ),
 
   async execute(interaction) {
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+      await interaction.reply({ content: 'You need **Manage Server** permission to configure server settings.', flags: EPHEMERAL });
+      return;
+    }
+
     const sub = interaction.options.getSubcommand();
     const guildId = interaction.guildId;
     const settings = await getGuildSettings(guildId);
+
+    if (sub === 'prefix-set') {
+      const nextPrefix = interaction.options.getString('prefix', true);
+      try {
+        const saved = await setCommandPrefix(guildId, nextPrefix);
+        invalidateChatterCache(guildId);
+        await interaction.reply({
+          content: `Server command prefix updated to \`${saved.command_prefix}\` (e.g. \`${saved.command_prefix}help\`, \`${saved.command_prefix}play\`).`,
+          flags: EPHEMERAL,
+        });
+      } catch (error) {
+        await interaction.reply({ content: error.message, flags: EPHEMERAL });
+      }
+      return;
+    }
+    if (sub === 'prefix-check') {
+      const active = settings?.command_prefix || 'n!';
+      await interaction.reply({
+        content: `Current command prefix: \`${active}\` (e.g. \`${active}help\`).`,
+        flags: EPHEMERAL,
+      });
+      return;
+    }
 
     if (sub === 'welcome-set') {
       const ch = interaction.options.getChannel('channel', true);

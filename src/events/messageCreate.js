@@ -19,6 +19,7 @@ const {
   generateLevelUpMessage,
   generateMentionReply,
 } = require('../social/persona');
+const { handlePrefixCommand } = require('../prefix/router');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const xpCooldowns = new Map();
@@ -76,8 +77,7 @@ async function handleAfk(message) {
   }).catch(() => {});
 }
 
-async function handleChatter(message, now) {
-  const settings = await getCachedGuildSettings(message.guild.id);
+async function handleChatter(message, now, settings) {
   if (settings?.chatter_enabled === false) return;
 
   const isDirectMention =
@@ -208,8 +208,17 @@ module.exports = {
       console.error('[afk] Failed to process AFK:', error.message);
     }
 
+    let settings = null;
     try {
-      await handleChatter(message, now);
+      settings = await getCachedGuildSettings(message.guild.id);
+      const handled = await handlePrefixCommand(message, settings);
+      if (handled) return;
+    } catch (error) {
+      console.error('[prefix] Failed to handle prefix command:', error.message);
+    }
+
+    try {
+      await handleChatter(message, now, settings);
     } catch (error) {
       console.error('[chatter] Failed to process message:', error.message);
     }
