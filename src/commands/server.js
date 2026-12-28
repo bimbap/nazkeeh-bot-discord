@@ -174,7 +174,7 @@ module.exports = {
         color: dbOk ? COLORS.SUCCESS : COLORS.WARNING,
         header: '## System Status',
         sections: [
-          `**Ping** \`${interaction.client.ws.ping}ms\` · **DB** ${dbOk ? `● \`${dbLatency}ms\`` : '○ Offline'}\n**Uptime** \`${formatUptime(process.uptime())}\``,
+          `**Ping:** \`${interaction.client.ws.ping}ms\` · **DB:** ${dbOk ? `\`ONLINE\` (\`${dbLatency}ms\`)` : '`OFFLINE`'}\n**Uptime:** \`${formatUptime(process.uptime())}\``,
           `**Memory** \`${memMb} MB\` · **Guilds** \`${interaction.client.guilds.cache.size}\`\n**Voice** ${voiceState}`,
         ],
         footer: `Node.js ${process.version}`,

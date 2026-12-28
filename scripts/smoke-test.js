@@ -605,6 +605,13 @@ function runSmokeTest() {
   assert.equal(bar.length, 10);
   assert.ok(bar.includes('▰') && bar.includes('▱'));
 
+  // UI style rule (v3.16.4): no inline ● / ○ status dots in command files
+  const cmdDir = path.resolve(__dirname, '..', 'src', 'commands');
+  for (const file of fs.readdirSync(cmdDir).filter((f) => f.endsWith('.js'))) {
+    const content = fs.readFileSync(path.join(cmdDir, file), 'utf8');
+    assert.ok(!content.includes('●') && !content.includes('○'), `src/commands/${file} must not use ●/○ status dots`);
+  }
+
   // Ensure README & Progress stay synced with package.json version
   const pkgVersion = require('../package.json').version;
   const readmeSrc = fs.readFileSync(path.resolve(__dirname, '..', 'README.md'), 'utf8');

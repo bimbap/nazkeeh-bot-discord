@@ -125,7 +125,7 @@ module.exports = {
       color: COLORS.BRAND,
       header: '## Auto-Roles',
       sections: [
-        `**Role Persist** ${settings?.role_persist_enabled ? '● On' : '○ Off'}${legacy}`,
+        `**Role Persist:** ${settings?.role_persist_enabled ? '`ON`' : '`OFF`'}${legacy}`,
         list.length > 0 ? list.join('\n') : 'No multi auto-roles configured.',
       ],
       footer: `${rows.length}/10 roles configured`,

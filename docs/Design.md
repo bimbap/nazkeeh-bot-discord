@@ -19,7 +19,7 @@ Clean, minimalist Discord bot UI built with native **Components V2** (`Container
 ## Typography & Layout Rules
 
 - **Headings:** Plain `## Title` (no leading decorative emojis inside `##` headers).
-- **Status indicators:** Use subtle inline dots (`●` active/online/on, `○` idle/offline/off).
+- **Status indicators:** Use colon + inline code badges (`` **Label:** `ON` `` / `` `OFF` `` / `` `ONLINE` `` / `` `OFFLINE` ``). Reserve `●` exclusively for the music playback progress cursor (`━━━●──────`).
 - **Key-value formatting:** Compact labels and monospace values (`**Ping** \`42ms\` · **DB** \`18ms\``).
 - **Footers:** Muted Discord subtext via `-#` (automatically formatted by `buildContainer()`).
 - **Anti-Slop Copy:** Direct, functional copy only. Avoid vague marketing taglines or exclamation spam in command UI.

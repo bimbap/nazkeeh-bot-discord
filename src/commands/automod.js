@@ -132,13 +132,13 @@ module.exports = {
     const floodWindow = Number(settings?.automod_flood_window_sec) || 5;
     const floodTimeout = Number(settings?.automod_flood_timeout_min) || 0;
     const floodLabel = floodLimit > 0
-      ? `● \`${floodLimit}\` msgs / \`${floodWindow}s\`${floodTimeout > 0 ? ` · timeout \`${floodTimeout}m\`` : ''}`
-      : '○ Off';
+      ? `\`ON\` · \`${floodLimit}\` msgs / \`${floodWindow}s\`${floodTimeout > 0 ? ` · timeout \`${floodTimeout}m\`` : ''}`
+      : '`OFF`';
     const container = buildContainer({
       color: COLORS.BRAND,
       header: '## Auto-Mod',
       sections: [
-        `**Anti-Invite** ${settings?.automod_anti_invite ? '● On' : '○ Off'}\n**Max Mentions** ${maxMentions > 0 ? `\`${maxMentions}\`` : '○ Off'}\n**Anti-Spam** ${floodLabel}\n**Blocked Words** \`${words.length}/50\``,
+        `**Anti-Invite:** ${settings?.automod_anti_invite ? '`ON`' : '`OFF`'}\n**Max Mentions:** ${maxMentions > 0 ? `\`${maxMentions}\`` : '`OFF`'}\n**Anti-Spam:** ${floodLabel}\n**Blocked Words:** \`${words.length}/50\``,
         words.length > 0 ? words.map((w) => `\`${w}\``).join(' · ').slice(0, 3500) : 'No blocked words configured.',
       ],
       footer: 'Staff bypasses auto-mod automatically',

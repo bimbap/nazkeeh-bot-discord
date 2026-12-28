@@ -193,10 +193,10 @@ module.exports = {
     const ambientOn = settings?.ambient_chatter_enabled !== false;
     const aiOn = settings?.ai_chatter_enabled !== false;
     const aiState = !config.geminiApiKey
-      ? '○ No API Key'
+      ? '`NO API KEY`'
       : aiOn
-        ? `● On (\`${config.geminiModel}\`)`
-        : '○ Off';
+        ? `\`ON\` (\`${config.geminiModel}\`)`
+        : '`OFF`';
     const personaMode = settings?.chatter_mode === 'santai' ? 'santai' : 'tongkrongan';
     const listText = replies.length > 0
       ? replies.map((r) => `• **\`${r.trigger_text}\`** → ${r.reply_text.slice(0, 80)}${r.image_url ? ' 🖼️' : ''}`).join('\n').slice(0, 3500)
@@ -206,7 +206,7 @@ module.exports = {
       color: chatterOn ? COLORS.SUCCESS : COLORS.NEUTRAL,
       header: '## Chatter Config',
       sections: [
-        `**Mentions & Triggers** ${chatterOn ? '● On' : '○ Off'}\n**Ambient Greetings** ${ambientOn ? '● On' : '○ Off'}\n**AI Persona** ${aiState}\n**Persona Mode** \`${personaMode}\``,
+        `**Mentions & Triggers:** ${chatterOn ? '`ON`' : '`OFF`'}\n**Ambient Greetings:** ${ambientOn ? '`ON`' : '`OFF`'}\n**AI Persona:** ${aiState}\n**Persona Mode:** \`${personaMode}\``,
         listText,
       ],
       footer: `${replies.length}/50 trigger(s)`,

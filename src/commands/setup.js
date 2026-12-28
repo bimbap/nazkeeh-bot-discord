@@ -192,15 +192,15 @@ module.exports = {
         getSelfRoles(guildId),
       ]);
       const prefix = settings?.command_prefix || 'n!';
-      const fmtCh = (id) => (id ? `<#${id}>` : '○ Off');
-      const fmtRole = (id) => (id ? `<@&${id}>` : '○ Off');
+      const fmtCh = (id) => (id ? `<#${id}>` : '`OFF`');
+      const fmtRole = (id) => (id ? `<@&${id}>` : '`OFF`');
       const container = buildContainer({
         color: COLORS.BRAND,
         header: '## Setup Status',
         sections: [
-          `**Prefix** \`${prefix}\` · **Music Vol** \`${settings?.default_music_volume ?? 100}%\`\n**Welcome** ${fmtCh(settings?.welcome_channel_id)}\n**Goodbye** ${fmtCh(settings?.goodbye_channel_id)}\n**Audit Log** ${fmtCh(settings?.audit_log_channel_id)}`,
-          `**Auto-Role** ${fmtRole(settings?.auto_role_id)}\n**Temp VC** ${fmtCh(settings?.temp_vc_channel_id)}\n**Starboard** ${settings?.starboard_channel_id ? `<#${settings.starboard_channel_id}> (★ ${settings.starboard_threshold || 3})` : '○ Off'}`,
-          `**Tickets** ${settings?.ticket_support_role_id ? `<@&${settings.ticket_support_role_id}>` : 'Staff default'} · **Self-Roles** \`${selfRoles.length}\``,
+          `**Prefix:** \`${prefix}\` · **Music Vol:** \`${settings?.default_music_volume ?? 100}%\`\n**Welcome:** ${fmtCh(settings?.welcome_channel_id)}\n**Goodbye:** ${fmtCh(settings?.goodbye_channel_id)}\n**Audit Log:** ${fmtCh(settings?.audit_log_channel_id)}`,
+          `**Auto-Role:** ${fmtRole(settings?.auto_role_id)}\n**Temp VC:** ${fmtCh(settings?.temp_vc_channel_id)}\n**Starboard:** ${settings?.starboard_channel_id ? `<#${settings.starboard_channel_id}> (★ ${settings.starboard_threshold || 3})` : '`OFF`'}`,
+          `**Tickets:** ${settings?.ticket_support_role_id ? `<@&${settings.ticket_support_role_id}>` : 'Staff default'} · **Self-Roles:** \`${selfRoles.length}\``,
         ],
       });
       await interaction.editReply(v2Payload({ container, ephemeral: true }));

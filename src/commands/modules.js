@@ -321,14 +321,14 @@ module.exports = {
 
     await interaction.deferReply({ flags: EPHEMERAL });
     const s = await getGuildSettings(guildId);
-    const fmt = (id) => (id ? `<#${id}>` : '○ Off');
+    const fmt = (id) => (id ? `<#${id}>` : '`OFF`');
     const container = buildContainer({
       color: COLORS.BRAND,
       header: '## Optional Modules',
       sections: [
-        `**Suggestions** ${fmt(s?.suggest_channel_id)}\n**Counting** ${fmt(s?.counting_channel_id)}\n**Honeypot** ${s?.honeypot_channel_id ? `<#${s.honeypot_channel_id}> (\`${s.honeypot_action}\`)` : '○ Off'}`,
-        `**Warn Escalation** timeout \`${s?.warn_timeout_threshold || 'off'}\` · kick \`${s?.warn_kick_threshold || 'off'}\`\n**Booster Rewards** ${fmt(s?.booster_channel_id)}\n**Birthdays** ${fmt(s?.birthday_channel_id)}`,
-        `**Weekly Recap** ${fmt(s?.weekly_channel_id)}\n**Voice XP** ${s?.voice_xp_enabled ? '● On' : '○ Off'}\n**Music Channel** ${fmt(s?.music_channel_id)}`,
+        `**Suggestions:** ${fmt(s?.suggest_channel_id)}\n**Counting:** ${fmt(s?.counting_channel_id)}\n**Honeypot:** ${s?.honeypot_channel_id ? `<#${s.honeypot_channel_id}> (\`${s.honeypot_action}\`)` : '`OFF`'}`,
+        `**Warn Escalation:** timeout \`${s?.warn_timeout_threshold || 'OFF'}\` · kick \`${s?.warn_kick_threshold || 'OFF'}\`\n**Booster Rewards:** ${fmt(s?.booster_channel_id)}\n**Birthdays:** ${fmt(s?.birthday_channel_id)}`,
+        `**Weekly Recap:** ${fmt(s?.weekly_channel_id)}\n**Voice XP:** ${s?.voice_xp_enabled ? '`ON`' : '`OFF`'}\n**Music Channel:** ${fmt(s?.music_channel_id)}`,
       ],
       footer: 'All modules default to Off until configured',
     });

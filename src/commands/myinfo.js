@@ -77,8 +77,8 @@ module.exports = {
     const pct = Math.min(100, Math.round((stats.xpIntoLevel / Math.max(1, stats.xpNeededForNext)) * 100));
     const rankLabel = stats.rank ? `#${stats.rank}` : '—';
     const statusText = afk
-      ? `○ AFK — ${afk.reason} (<t:${Math.floor(new Date(afk.set_at).getTime() / 1000)}:R>)`
-      : '● Active';
+      ? `\`AFK\` — ${afk.reason} (<t:${Math.floor(new Date(afk.set_at).getTime() / 1000)}:R>)`
+      : '`ACTIVE`';
 
     const container = buildContainer({
       color: member?.displayColor || COLORS.BRAND,
