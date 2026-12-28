@@ -313,7 +313,14 @@ async function resolveTrack(rawQuery, requestedBy) {
 
 function killActiveProcesses(queue) {
   for (const proc of queue.activeProcs) {
-    if (proc && !proc.killed) {
+    if (!proc) continue;
+    try {
+      proc.stdout?.unpipe?.();
+      proc.stdout?.destroy?.();
+    } catch {
+      // Ignore stream cleanup errors
+    }
+    if (!proc.killed) {
       try {
         proc.kill('SIGKILL');
       } catch {
@@ -596,6 +603,27 @@ function extendIdleSession(guildId) {
   return { ok: true, leaveTs };
 }
 
+function pauseIdleForTts(guildId) {
+  const queue = queues.get(guildId);
+  if (!queue || queue.destroying) return false;
+  clearIdleTimer(queue);
+  return true;
+}
+
+function resumeIdleAfterTts(guildId) {
+  const queue = queues.get(guildId);
+  if (!queue || queue.destroying || queue.current) return false;
+  try {
+    if (queue.engine === 'local' && queue.connection && queue.player) {
+      queue.connection.subscribe(queue.player);
+    }
+  } catch {
+    // Ignore re-subscribe errors during teardown
+  }
+  scheduleIdleDisconnect(queue, 'Inactive for 5 minutes.');
+  return true;
+}
+
 function destroyQueue(guildId, reason = 'Disconnected.', { purgeCard = false, keepConnection = false } = {}) {
   const queue = queues.get(guildId);
   if (!queue) return false;
@@ -644,6 +672,15 @@ function destroyQueue(guildId, reason = 'Disconnected.', { purgeCard = false, ke
     }
   }
 
+  if (!keepConnection) {
+    try {
+      const { stopTtsSession } = require('../features/tts');
+      stopTtsSession(guildId);
+    } catch {
+      // Ignore if TTS module not loaded
+    }
+  }
+
   queues.delete(guildId);
   return true;
 }
@@ -655,7 +692,7 @@ function resolveFfmpegBinary() {
   return 'ffmpeg';
 }
 
-function createAudioStream(queue, track) {
+function createAudioStream(queue, track, gen = queue.streamGen) {
   const ffmpegBinary = resolveFfmpegBinary();
 
   const ytdlp = spawn(
@@ -699,14 +736,12 @@ function createAudioStream(queue, track) {
   });
 
   ytdlp.on('error', (error) => {
-    if (!queue.destroying) {
-      console.error(`[music:${queue.guildId}] yt-dlp spawn error:`, error.message);
-    }
+    if (gen !== queue.streamGen || queue.destroying) return;
+    console.error(`[music:${queue.guildId}] [gen=${gen}] yt-dlp spawn error:`, error.message);
   });
   ffmpeg.on('error', (error) => {
-    if (!queue.destroying) {
-      console.error(`[music:${queue.guildId}] ffmpeg spawn error:`, error.message);
-    }
+    if (gen !== queue.streamGen || queue.destroying) return;
+    console.error(`[music:${queue.guildId}] [gen=${gen}] ffmpeg spawn error:`, error.message);
   });
 
   ytdlp.stdout.on('error', () => {});
@@ -738,12 +773,15 @@ function createAudioStream(queue, track) {
   queue.activeResource = resource;
 
   ytdlp.on('close', (code) => {
-    if (code && code !== 0 && !queue.skipping && !queue.destroying) {
+    if (gen !== queue.streamGen || queue.skipping || queue.destroying) return;
+    if (code && code !== 0) {
       const lastLine = ytdlpErr.trim().split('\n').slice(-1)[0] || `exit ${code}`;
-      console.error(`[music:${queue.guildId}] yt-dlp stream failed (${track.source}): ${lastLine}`);
+      console.error(`[music:${queue.guildId}] [gen=${gen}] yt-dlp stream failed (${track.source}): ${lastLine}`);
+      const isYoutubeSource = ['youtube', 'yt music'].includes(String(track.source || '').toLowerCase());
       if (
-        (queue.activeResource?.playbackDuration || 0) < 3_000 &&
-        track.source === 'youtube' &&
+        queue.current === track &&
+        (resource.playbackDuration || 0) < 3_000 &&
+        isYoutubeSource &&
         !track.ytFailedStream
       ) {
         queue.fallbackTrack = { ...track, ytFailedStream: true };
@@ -752,9 +790,10 @@ function createAudioStream(queue, track) {
   });
 
   ffmpeg.on('close', (code) => {
-    if (code && code !== 0 && !queue.skipping && !queue.destroying) {
+    if (gen !== queue.streamGen || queue.skipping || queue.destroying) return;
+    if (code && code !== 0) {
       const lastLine = ffmpegErr.trim().split('\n').slice(-1)[0] || `exit ${code}`;
-      console.error(`[music:${queue.guildId}] ffmpeg failed: ${lastLine}`);
+      console.error(`[music:${queue.guildId}] [gen=${gen}] ffmpeg failed: ${lastLine}`);
     }
   });
 
@@ -787,182 +826,227 @@ async function findRelatedTrack(lastTrack, playedUrls = new Set()) {
 }
 
 async function playNext(queue) {
-  if (queue.destroying) return;
-  killActiveProcesses(queue);
-
-  if (queue.current) {
-    queue.lastTrack = queue.current;
-    recordPlayedUrl(queue, queue.current.webpageUrl);
-    if (!queue.fallbackTrack) {
-      recordPlayedHistory(queue, queue.current);
-    }
-  }
-
-  if (queue.fallbackTrack) {
-    const failed = queue.fallbackTrack;
-    queue.fallbackTrack = null;
-
-    const searchCandidates = [];
-    if (failed.originalQuery && !/^https?:\/\//i.test(failed.originalQuery)) {
-      searchCandidates.push(failed.originalQuery.trim());
-    }
-    const cleanedTitle = cleanTrackTitleForSearch(failed.title);
-    if (cleanedTitle && !searchCandidates.includes(cleanedTitle)) {
-      searchCandidates.push(cleanedTitle);
-    }
-
-    for (const candidate of searchCandidates) {
-      try {
-        console.warn(`[music:${queue.guildId}] Retrying "${candidate}" via SoundCloud fallback...`);
-        const scData = await runCommandJson(config.ytdlpPath, [
-          '--flat-playlist',
-          '--dump-single-json',
-          ...buildYtdlpSearchArgs(),
-          `scsearch5:${candidate}`,
-        ]);
-        const entries = Array.isArray(scData?.entries) ? scData.entries : [];
-        const matchedEntry = entries.find((e) => e?.title && isTitleReasonableMatch(failed.title, e.title));
-        if (!matchedEntry) {
-          console.warn(`[music:${queue.guildId}] No matching SoundCloud track for "${failed.title}".`);
-          continue;
-        }
-        const scUrl = matchedEntry.webpage_url || matchedEntry.url;
-        if (!scUrl) continue;
-        const scTrack = await fetchTrackInfo(scUrl, candidate, failed.requestedBy, 'soundcloud');
-        scTrack.ytFailedStream = true;
-        queue.current = scTrack;
-        queue.lastTickElapsedSec = -1;
-        const resource = createAudioStream(queue, scTrack);
-        queue.player.play(resource);
-        startProgressTicker(queue);
-        void syncNowPlayingMessage(queue.guildId);
-        if (queue.textChannel && typeof queue.textChannel.send === 'function') {
-          queue.textChannel
-            .send(`🔄 YouTube diblokir (403) — dialihkan ke **SoundCloud**: **${scTrack.title}**`)
-            .catch(() => {});
-        }
-        return;
-      } catch (scError) {
-        console.error(`[music:${queue.guildId}] SoundCloud fallback failed (${candidate}):`, scError.message);
-      }
-    }
-
-    if (queue.textChannel && typeof queue.textChannel.send === 'function') {
-      queue.textChannel
-        .send(`⚠️ YouTube memblokir stream **${failed.title}** (HTTP 403) dan lagu yang sama tidak ditemukan di SoundCloud. Coba pasang cookies YouTube (\`YTDLP_COOKIES_PATH\`) atau pakai link SoundCloud/Spotify.`)
-        .catch(() => {});
-    }
-  }
-
-  let nextTrack = null;
-  if (queue.loopMode === 'track' && queue.current && !queue.skipping) {
-    nextTrack = queue.current;
-  } else {
-    if (queue.loopMode === 'queue' && queue.current) {
-      queue.tracks.push(queue.current);
-    }
-    nextTrack = queue.tracks.shift() || null;
-  }
-
-  queue.skipping = false;
-
-  if (!nextTrack && queue.autoplay && queue.lastTrack && !queue.destroying) {
-    const related = await findRelatedTrack(queue.lastTrack, queue.playedUrls).catch(() => null);
-    if (related && !queue.destroying) {
-      nextTrack = related;
-    }
-  }
-
-  if (!nextTrack) {
-    stopProgressTicker(queue);
-    queue.current = null;
-    queue.lavalinkPaused = false;
-    queue.lavalinkStartedAt = 0;
-    updateLavalinkPlayerShim(queue);
-    scheduleIdleDisconnect(queue, 'Inactive for 5 minutes.');
-    if (queue.persistentCardMessage && typeof queue.persistentCardMessage.edit === 'function') {
-      queue.persistentCardMessage.edit(buildRequestChannelIdlePayload(queue.history)).catch(() => {});
-    } else if (queue.nowPlayingMessage && typeof queue.nowPlayingMessage.edit === 'function') {
-      queue.nowPlayingMessage.edit(buildQueueFinishedPayload({ queue, guild: queue.guild })).catch(() => {});
-    }
-    return;
-  }
-
-  clearIdleTimer(queue, { resetExtension: true });
-  queue.current = nextTrack;
-  queue.lastTickElapsedSec = -1;
-  recordPlayedUrl(queue, nextTrack.webpageUrl);
-
-  if (queue.engine === 'lavalink' && queue.lavalinkPlayer) {
-    try {
-      const candidates = [];
-      if (nextTrack.webpageUrl) candidates.push(nextTrack.webpageUrl);
-      const cleaned = cleanTrackTitleForSearch(nextTrack.title);
-      if (cleaned) {
-        candidates.push(`ytsearch:${cleaned}`);
-        candidates.push(`scsearch:${cleaned}`);
-      }
-      let resolved = null;
-      for (const candidate of candidates) {
-        resolved = await resolveLavalinkTrack(candidate);
-        if (resolved?.encoded) break;
-      }
-      if (!resolved?.encoded) {
-        throw new Error('Lavalink could not resolve this track.');
-      }
-      queue.lavalinkPaused = false;
-      queue.lavalinkStartedAt = Date.now();
-      updateLavalinkPlayerShim(queue);
-      await queue.lavalinkPlayer.playTrack({
-        track: { encoded: resolved.encoded },
-        volume: Math.min(150, Math.max(1, Math.round(queue.volume || 100))),
-      });
-      console.log(`[music:${queue.guildId}] [lavalink] Playing: ${nextTrack.title}`);
-      startProgressTicker(queue);
-      void syncNowPlayingMessage(queue.guildId);
-      return;
-    } catch (llError) {
-      console.warn(`[music:${queue.guildId}] Lavalink playback failed (${llError.message}); falling back to local engine.`);
-      const vc = queue.guild.channels.cache.get(queue.voiceChannelId);
-      if (vc) {
-        const switched = await switchQueueToLocal(queue, vc);
-        if (!switched) {
-          playNext(queue);
-          return;
-        }
-      } else {
-        playNext(queue);
-        return;
-      }
-    }
-  }
+  if (queue.destroying || queue.advancing) return;
+  queue.advancing = true;
+  const gen = ++queue.streamGen;
 
   try {
-    await resolveLazyStream(nextTrack);
-    const resource = createAudioStream(queue, nextTrack);
-    queue.player.play(resource);
-    startProgressTicker(queue);
-    void syncNowPlayingMessage(queue.guildId);
-  } catch (error) {
-    console.error(`[music:${queue.guildId}] Failed to start track:`, error.message);
-    playNext(queue);
+    killActiveProcesses(queue);
+
+    if (queue.current) {
+      queue.lastTrack = queue.current;
+      recordPlayedUrl(queue, queue.current.webpageUrl);
+      if (!queue.fallbackTrack) {
+        recordPlayedHistory(queue, queue.current);
+      }
+    }
+
+    if (queue.fallbackTrack) {
+      const failed = queue.fallbackTrack;
+      queue.fallbackTrack = null;
+
+      const searchCandidates = [];
+      if (failed.originalQuery && !/^https?:\/\//i.test(failed.originalQuery)) {
+        searchCandidates.push(failed.originalQuery.trim());
+      }
+      const cleanedTitle = cleanTrackTitleForSearch(failed.title);
+      if (cleanedTitle && !searchCandidates.includes(cleanedTitle)) {
+        searchCandidates.push(cleanedTitle);
+      }
+
+      for (const candidate of searchCandidates) {
+        try {
+          console.warn(`[music:${queue.guildId}] [gen=${gen}] Retrying "${candidate}" via SoundCloud fallback...`);
+          const scData = await runCommandJson(config.ytdlpPath, [
+            '--flat-playlist',
+            '--dump-single-json',
+            ...buildYtdlpSearchArgs(),
+            `scsearch5:${candidate}`,
+          ]);
+          if (queue.destroying || gen !== queue.streamGen) return;
+          const entries = Array.isArray(scData?.entries) ? scData.entries : [];
+          const matchedEntry = entries.find((e) => e?.title && isTitleReasonableMatch(failed.title, e.title));
+          if (!matchedEntry) {
+            console.warn(`[music:${queue.guildId}] [gen=${gen}] No matching SoundCloud track for "${failed.title}".`);
+            continue;
+          }
+          const scUrl = matchedEntry.webpage_url || matchedEntry.url;
+          if (!scUrl) continue;
+          const scTrack = await fetchTrackInfo(scUrl, candidate, failed.requestedBy, 'soundcloud');
+          if (queue.destroying || gen !== queue.streamGen) return;
+          scTrack.ytFailedStream = true;
+          queue.current = scTrack;
+          queue.lastTickElapsedSec = -1;
+          queue.connection?.subscribe?.(queue.player);
+          const resource = createAudioStream(queue, scTrack, gen);
+          queue.player.play(resource);
+          startProgressTicker(queue);
+          void syncNowPlayingMessage(queue.guildId);
+          if (queue.textChannel && typeof queue.textChannel.send === 'function') {
+            queue.textChannel
+              .send(`🔄 YouTube diblokir (403) — dialihkan ke **SoundCloud**: **${scTrack.title}**`)
+              .catch(() => {});
+          }
+          return;
+        } catch (scError) {
+          console.error(`[music:${queue.guildId}] [gen=${gen}] SoundCloud fallback failed (${candidate}):`, scError.message);
+        }
+      }
+
+      if (queue.textChannel && typeof queue.textChannel.send === 'function') {
+        queue.textChannel
+          .send(`⚠️ YouTube memblokir stream **${failed.title}** (HTTP 403) dan lagu yang sama tidak ditemukan di SoundCloud. Coba pasang cookies YouTube (\`YTDLP_COOKIES_PATH\`) atau pakai link SoundCloud/Spotify.`)
+          .catch(() => {});
+      }
+    }
+
+    let nextTrack = null;
+    if (queue.loopMode === 'track' && queue.current && !queue.skipping) {
+      nextTrack = queue.current;
+    } else {
+      if (queue.loopMode === 'queue' && queue.current) {
+        queue.tracks.push(queue.current);
+      }
+      nextTrack = queue.tracks.shift() || null;
+    }
+
+    queue.skipping = false;
+
+    if (!nextTrack && queue.autoplay && queue.lastTrack && !queue.destroying) {
+      const related = await findRelatedTrack(queue.lastTrack, queue.playedUrls).catch(() => null);
+      if (queue.destroying || gen !== queue.streamGen) return;
+      if (related) {
+        nextTrack = related;
+      }
+    }
+
+    if (!nextTrack) {
+      stopProgressTicker(queue);
+      queue.current = null;
+      queue.activeResource = null;
+      queue.lavalinkPaused = false;
+      queue.lavalinkStartedAt = 0;
+      updateLavalinkPlayerShim(queue);
+      if (queue.persistentCardMessage && typeof queue.persistentCardMessage.edit === 'function') {
+        queue.persistentCardMessage.edit(buildRequestChannelIdlePayload(queue.history)).catch(() => {});
+      } else if (queue.nowPlayingMessage && typeof queue.nowPlayingMessage.edit === 'function') {
+        queue.nowPlayingMessage.edit(buildQueueFinishedPayload({ queue, guild: queue.guild })).catch(() => {});
+      }
+
+      let flushedTts = false;
+      try {
+        const tts = require('../features/tts');
+        if (tts.hasPendingTts(queue.guildId) && queue.engine === 'local' && queue.connection) {
+          clearIdleTimer(queue);
+          tts.flushPendingTts(queue.guildId, {
+            connection: queue.connection,
+            voiceChannelId: queue.voiceChannelId,
+            onDone: () => {
+              resumeIdleAfterTts(queue.guildId);
+            },
+          });
+          flushedTts = true;
+        }
+      } catch {
+        // Ignore if TTS module not loaded
+      }
+      if (!flushedTts) {
+        scheduleIdleDisconnect(queue, 'Inactive for 5 minutes.');
+      }
+      return;
+    }
+
+    clearIdleTimer(queue, { resetExtension: true });
+    queue.current = nextTrack;
+    queue.lastTickElapsedSec = -1;
+    recordPlayedUrl(queue, nextTrack.webpageUrl);
+
+    if (queue.engine === 'lavalink' && queue.lavalinkPlayer) {
+      try {
+        const candidates = [];
+        if (nextTrack.webpageUrl) candidates.push(nextTrack.webpageUrl);
+        const cleaned = cleanTrackTitleForSearch(nextTrack.title);
+        if (cleaned) {
+          candidates.push(`ytsearch:${cleaned}`);
+          candidates.push(`scsearch:${cleaned}`);
+        }
+        let resolved = null;
+        for (const candidate of candidates) {
+          resolved = await resolveLavalinkTrack(candidate);
+          if (queue.destroying || gen !== queue.streamGen) return;
+          if (resolved?.encoded) break;
+        }
+        if (!resolved?.encoded) {
+          throw new Error('Lavalink could not resolve this track.');
+        }
+        queue.lavalinkPaused = false;
+        queue.lavalinkStartedAt = Date.now();
+        updateLavalinkPlayerShim(queue);
+        await queue.lavalinkPlayer.playTrack({
+          track: { encoded: resolved.encoded },
+          volume: Math.min(150, Math.max(1, Math.round(queue.volume || 50))),
+        });
+        console.log(`[music:${queue.guildId}] [lavalink] Playing: ${nextTrack.title}`);
+        startProgressTicker(queue);
+        void syncNowPlayingMessage(queue.guildId);
+        return;
+      } catch (llError) {
+        console.warn(`[music:${queue.guildId}] Lavalink playback failed (${llError.message}); falling back to local engine.`);
+        const vc = queue.guild.channels.cache.get(queue.voiceChannelId);
+        if (vc) {
+          const switched = await switchQueueToLocal(queue, vc);
+          if (queue.destroying || gen !== queue.streamGen) return;
+          if (!switched) {
+            setImmediate(() => { if (!queue.destroying) void playNext(queue); });
+            return;
+          }
+        } else {
+          setImmediate(() => { if (!queue.destroying) void playNext(queue); });
+          return;
+        }
+      }
+    }
+
+    try {
+      await resolveLazyStream(nextTrack);
+      if (queue.destroying || gen !== queue.streamGen) return;
+      queue.connection?.subscribe?.(queue.player);
+      const resource = createAudioStream(queue, nextTrack, gen);
+      queue.player.play(resource);
+      startProgressTicker(queue);
+      void syncNowPlayingMessage(queue.guildId);
+    } catch (error) {
+      console.error(`[music:${queue.guildId}] [gen=${gen}] Failed to start track:`, error.message);
+      setImmediate(() => { if (!queue.destroying) void playNext(queue); });
+    }
+  } finally {
+    queue.advancing = false;
   }
 }
 
 function attachLocalPlayerHandlers(queue) {
   const { guild, connection, player } = queue;
   player.on(AudioPlayerStatus.Playing, () => {
-    console.log(`[music:${guild.id}] [local] Playing: ${queue.current?.title || 'unknown'}`);
+    console.log(`[music:${guild.id}] [local] [gen=${queue.streamGen}] Playing: ${queue.current?.title || 'unknown'}`);
     startProgressTicker(queue);
   });
 
-  player.on(AudioPlayerStatus.Idle, () => {
-    if (queue.engine === 'local') playNext(queue);
+  player.on('stateChange', (oldState, newState) => {
+    if (queue.destroying || queue.engine !== 'local') return;
+    if (oldState.status !== AudioPlayerStatus.Idle && newState.status === AudioPlayerStatus.Idle && !queue.advancing) {
+      void playNext(queue);
+    }
   });
 
   player.on('error', (error) => {
-    console.error(`[music:${guild.id}] Player error:`, error.message);
-    if (queue.engine === 'local') playNext(queue);
+    console.error(`[music:${guild.id}] [gen=${queue.streamGen}] Player error:`, error.message);
+    if (queue.engine === 'local' && !queue.destroying) {
+      if (player.state.status === AudioPlayerStatus.Idle && !queue.advancing) {
+        void playNext(queue);
+      } else {
+        try { player.stop(true); } catch { /* ignore */ }
+      }
+    }
   });
 
   if (!connection._nazkeehMusicBound) {
@@ -1214,6 +1298,9 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
       loopMode: 'off', // 'off' | 'track' | 'queue'
       volume: 50, // 1-150 percent
       activeProcs: [],
+      activeResource: null,
+      streamGen: 0,
+      advancing: false,
       idleTimer: null,
       progressTimer: null,
       lastTickElapsedSec: -1,
@@ -1266,8 +1353,11 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
     playedUrls: new Set(),
     autoplay: false,
     loopMode: 'off', // 'off' | 'track' | 'queue'
-    volume: 100, // 1-150 percent
+    volume: 50, // 1-150 percent
     activeProcs: [],
+    activeResource: null,
+    streamGen: 0,
+    advancing: false,
     idleTimer: null,
     progressTimer: null,
     lastTickElapsedSec: -1,
@@ -1282,9 +1372,9 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
 
 async function enqueueResolvedTrack(guild, voiceChannel, textChannel, track) {
   try {
-    // Hand off any active TTS voice connection cleanly without disconnecting
-    const { stopTtsSession } = require('../features/tts');
-    stopTtsSession(guild.id, { keepConnection: true });
+    // Pause any active TTS speech without disconnecting or losing bound channel / deferred queue
+    const { pauseTtsForMusic } = require('../features/tts');
+    pauseTtsForMusic(guild.id);
   } catch {
     // Ignore if TTS module not loaded
   }
@@ -1340,6 +1430,9 @@ async function enqueueResolvedTrack(guild, voiceChannel, textChannel, track) {
   queue.tracks.push(track);
 
   if (isIdle) {
+    if (queue.engine === 'local') {
+      queue.connection?.subscribe?.(queue.player);
+    }
     await playNext(queue);
     return { track: queue.current || track, startedImmediately: true, position: 0 };
   }
@@ -1379,12 +1472,17 @@ function skip(guildId) {
 
   const skipped = queue.current;
   queue.skipping = true;
+  queue.fallbackTrack = null;
+  queue.streamGen += 1;
   if (queue.engine === 'lavalink' && queue.lavalinkPlayer) {
     queue.lavalinkPlayer.stopTrack().catch(() => {});
     return skipped;
   }
   killActiveProcesses(queue);
   queue.player.stop(true);
+  if (queue.player.state.status === AudioPlayerStatus.Idle && !queue.advancing) {
+    void playNext(queue);
+  }
   return skipped;
 }
 
@@ -1600,5 +1698,7 @@ module.exports = {
   setNowPlayingMessage,
   syncNowPlayingMessage,
   handleVoiceStateUpdate,
+  pauseIdleForTts,
+  resumeIdleAfterTts,
   destroyAll,
 };

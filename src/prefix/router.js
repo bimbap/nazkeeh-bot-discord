@@ -874,10 +874,16 @@ async function handlePrefixCommand(message, settings) {
       await message.reply(stopped ? 'TTS stopped and temporary channel unbound.' : 'No active TTS session.').catch(() => {});
       return true;
     }
+    if (first === 'unbind') {
+      const removed = unbindTtsTempChannel(guild.id);
+      await message.reply(removed ? 'Temporary/auto-VC TTS unbound for this session.' : 'No TTS channel is currently bound.').catch(() => {});
+      return true;
+    }
     if (first === 'channel') {
-      setTtsTempChannel(guild.id, channel.id);
+      const target = message.member?.voice?.channel || channel;
+      setTtsTempChannel(guild.id, target.id);
       const session = getTtsSession(guild.id);
-      await message.reply(`Temporary TTS channel bound to ${channel} (**${TTS_VOICES[session.voiceKey].label}**). Auto-clears on leave.`).catch(() => {});
+      await message.reply(`Temporary TTS channel bound to ${target} (**${TTS_VOICES[session.voiceKey].label}**). Auto-clears on leave.`).catch(() => {});
       return true;
     }
     const voiceChannel = message.member?.voice?.channel;
@@ -888,6 +894,14 @@ async function handlePrefixCommand(message, settings) {
     const res = await speakInVoice({ guild, voiceChannel, text: rawArgs });
     if (!res.ok) {
       await message.reply(res.error).catch(() => {});
+      return true;
+    }
+    if (res.deferred) {
+      await message.react('🕒').catch(() => {});
+      await message.reply({
+        content: 'Queued for TTS — will be spoken automatically after music finishes.',
+        allowedMentions: { parse: [], repliedUser: false },
+      }).catch(() => {});
       return true;
     }
     await message.react('🗣️').catch(() => {});

@@ -158,10 +158,8 @@ function buildQueueManageSelect(tracks) {
 function formatRecentHistorySection(history, maxItems = 3, heading = 'Recently Played') {
   if (!Array.isArray(history) || history.length === 0) return null;
   const shown = history.slice(0, maxItems);
-  const lines = shown.map((t, i) =>
-    maxItems > 3
-      ? `\`${String(i + 1).padStart(2, '0')}\` [${truncateText(t.title, 54)}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``
-      : `\`•\` [${truncateText(t.title, 54)}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``
+  const lines = shown.map(
+    (t, i) => `\`${String(i + 1).padStart(2, '0')}\` [${truncateText(t.title, 54)}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``
   );
   const extra = history.length > maxItems ? `\n+${history.length - maxItems} more` : '';
   return `**${heading} (${history.length})**\n${lines.join('\n')}${extra}`;

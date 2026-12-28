@@ -846,9 +846,15 @@ function runSmokeTest() {
   assert.equal(tts.getTtsSession('test_g').boundChannelId, 'ch_2', 'TTS must only bind one channel at a time');
   assert.equal(tts.unbindTtsTempChannel('test_g'), true);
   assert.equal(tts.getTtsSession('test_g').boundChannelId, null);
+  assert.equal(tts.hasPendingTts('test_g'), false);
+  tts.setTtsTempChannel('test_g', 'vc_chat_1');
+  assert.equal(tts.pauseTtsForMusic('test_g'), true);
+  assert.equal(tts.getTtsSession('test_g').boundChannelId, 'vc_chat_1', 'pauseTtsForMusic must keep bound channel');
   assert.equal(tts.stopTtsSession('test_g', { keepConnection: true }), true);
   const speakSubs = new Map((cmdMap.get('speak').options || []).map((o) => [o.name, o]));
   assert.equal(speakSubs.size, 5, '/speak must expose 5 subcommands');
+  const speakChTypes = speakSubs.get('channel').options[0].channel_types || [];
+  assert.ok(speakChTypes.includes(2) && speakChTypes.includes(0), '/speak channel must accept both voice (2) and text (0) channels');
 
   // Single-pass Raw PCM + logarithmic volume + 128kbps Opus encoder tuning sanity check
   const rawPass = new PassThrough();
@@ -905,6 +911,7 @@ function runSmokeTest() {
   const nearEndStr = JSON.stringify(nearEndPayload.components[0].toJSON());
   assert.ok(!nearEndStr.includes('Ends <t:'), 'Card with <=3s left must omit Ends countdown');
   assert.ok(nearEndStr.includes('Recently Played (1)') && nearEndStr.includes('Prev Track'), 'Live card must show Recently Played section');
+  assert.ok(nearEndStr.includes('`01`') && !nearEndStr.includes('`•`'), 'Recently Played must use numbered sequence instead of dot bullet');
 
   const finishedPayload = buildQueueFinishedPayload({
     queue: {

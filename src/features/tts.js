@@ -66,6 +66,9 @@ function ensureSessionState(guildId) {
       guildId,
       voiceChannelId: null,
       boundChannelId: null,
+      autoVcDisabled: false,
+      sharedWithMusic: false,
+      onDrainComplete: null,
       voiceKey: DEFAULT_VOICE_KEY,
       connection: null,
       player: null,
@@ -106,18 +109,24 @@ function setTtsVoice(guildId, voiceKey) {
   return key;
 }
 
+function hasPendingTts(guildId) {
+  const state = sessions.get(guildId);
+  return Boolean(state && state.queue.length > 0);
+}
+
 function setTtsTempChannel(guildId, channelId) {
   const state = ensureSessionState(guildId);
   // Single-channel rule: strictly replaces any previously bound channel
   state.boundChannelId = channelId || null;
+  state.autoVcDisabled = false;
   return state.boundChannelId;
 }
 
 function unbindTtsTempChannel(guildId) {
-  const state = sessions.get(guildId);
-  if (!state) return false;
-  const had = Boolean(state.boundChannelId);
+  const state = ensureSessionState(guildId);
+  const had = Boolean(state.boundChannelId) || !state.autoVcDisabled;
   state.boundChannelId = null;
+  state.autoVcDisabled = true;
   return had;
 }
 
@@ -147,6 +156,46 @@ function killActiveProc(state) {
   if (state) state.activeProc = null;
 }
 
+function pauseTtsForMusic(guildId) {
+  const state = sessions.get(guildId);
+  if (!state) return false;
+
+  clearIdleTimer(state);
+  killActiveProc(state);
+  state.speaking = false;
+  state.sharedWithMusic = false;
+  state.onDrainComplete = null;
+
+  try {
+    state.player?.stop?.(true);
+  } catch {
+    // ignore
+  }
+  state.player = null;
+  state.connection = null;
+  return true;
+}
+
+function flushPendingTts(guildId, { connection, voiceChannelId, onDone } = {}) {
+  const state = sessions.get(guildId);
+  if (!state || state.queue.length === 0 || !connection) {
+    onDone?.();
+    return false;
+  }
+
+  clearIdleTimer(state);
+  state.sharedWithMusic = true;
+  state.onDrainComplete = typeof onDone === 'function' ? onDone : null;
+  state.connection = connection;
+  state.voiceChannelId = voiceChannelId || state.voiceChannelId;
+
+  const player = createAudioPlayer();
+  connection.subscribe(player);
+  state.player = player;
+  void drainTtsQueue(state);
+  return true;
+}
+
 function stopTtsSession(guildId, { keepConnection = false } = {}) {
   const state = sessions.get(guildId);
   if (!state) return false;
@@ -156,6 +205,9 @@ function stopTtsSession(guildId, { keepConnection = false } = {}) {
   state.queue = [];
   state.speaking = false;
   state.boundChannelId = null;
+  state.autoVcDisabled = false;
+  state.sharedWithMusic = false;
+  state.onDrainComplete = null;
   const prevVoiceChannelId = state.voiceChannelId;
   state.voiceChannelId = null;
 
@@ -342,7 +394,15 @@ async function drainTtsQueue(state) {
     }
   } finally {
     state.speaking = false;
-    if (state.connection) {
+    if (state.sharedWithMusic) {
+      const doneCb = state.onDrainComplete;
+      state.onDrainComplete = null;
+      state.sharedWithMusic = false;
+      try { state.player?.stop?.(true); } catch { /* ignore */ }
+      state.connection = null;
+      state.player = null;
+      doneCb?.();
+    } else if (state.connection) {
       scheduleIdleDisconnect(state, TTS_IDLE_MS);
     }
   }
@@ -352,25 +412,57 @@ async function speakInVoice({ guild, voiceChannel, text, voiceKey = null }) {
   const clean = sanitizeTtsText(text);
   if (!clean) return { ok: false, error: 'Enter some readable text for TTS.' };
 
-  // Avoid colliding with active music playback (lazy require avoids circular dep)
-  try {
-    const musicManager = require('../music/manager');
-    const musicQueue = musicManager.getQueue(guild.id);
-    if (musicQueue?.current) {
-      return { ok: false, error: 'Music is currently playing. Stop music first before using TTS.' };
-    }
-    if (musicQueue) {
-      musicManager.stop(guild.id, { keepConnection: true });
-    }
-  } catch {
-    // ignore
-  }
-
   const state = ensureSessionState(guild.id);
   const chosenVoice = voiceKey && TTS_VOICES[voiceKey] ? voiceKey : state.voiceKey || DEFAULT_VOICE_KEY;
 
   if (state.queue.length >= MAX_TTS_QUEUE) {
     return { ok: false, error: `TTS queue is full (max ${MAX_TTS_QUEUE}).` };
+  }
+
+  // Auto-bind to the active VC built-in text chat unless explicitly unbound/overridden
+  if (!state.boundChannelId && !state.autoVcDisabled) {
+    state.boundChannelId = voiceChannel.id;
+  }
+
+  // Avoid colliding with active music playback: queue TTS to read after music finishes
+  try {
+    const musicManager = require('../music/manager');
+    const musicQueue = musicManager.getQueue(guild.id);
+    if (musicQueue?.current) {
+      state.queue.push({ text: clean, voiceKey: chosenVoice });
+      return {
+        ok: true,
+        deferred: true,
+        voiceKey: chosenVoice,
+        voiceLabel: TTS_VOICES[chosenVoice].label,
+        queued: state.queue.length,
+      };
+    }
+    if (
+      musicQueue &&
+      !musicQueue.current &&
+      musicQueue.engine === 'local' &&
+      musicQueue.connection &&
+      musicQueue.connection.state.status !== VoiceConnectionStatus.Destroyed &&
+      musicQueue.voiceChannelId === voiceChannel.id
+    ) {
+      state.queue.push({ text: clean, voiceKey: chosenVoice });
+      musicManager.pauseIdleForTts(guild.id);
+      flushPendingTts(guild.id, {
+        connection: musicQueue.connection,
+        voiceChannelId: voiceChannel.id,
+        onDone: () => musicManager.resumeIdleAfterTts(guild.id),
+      });
+      return {
+        ok: true,
+        deferred: false,
+        voiceKey: chosenVoice,
+        voiceLabel: TTS_VOICES[chosenVoice].label,
+        queued: state.queue.length,
+      };
+    }
+  } catch {
+    // ignore
   }
 
   if (!state.connection || state.connection.state.status === VoiceConnectionStatus.Destroyed || state.voiceChannelId !== voiceChannel.id) {
@@ -416,7 +508,17 @@ async function speakInVoice({ guild, voiceChannel, text, voiceKey = null }) {
 async function handleTtsChannelMessage(message, settings) {
   if (!message?.guild || message.author?.bot) return false;
   const state = sessions.get(message.guild.id);
-  if (!state?.boundChannelId || state.boundChannelId !== message.channel.id) return false;
+  const botVoiceId = message.guild.members.me?.voice?.channelId || null;
+
+  const isExplicitBound = Boolean(state?.boundChannelId && state.boundChannelId === message.channel.id);
+  const isAutoVcChat = Boolean(
+    !state?.boundChannelId &&
+      !state?.autoVcDisabled &&
+      message.channel.isVoiceBased?.() &&
+      botVoiceId &&
+      botVoiceId === message.channel.id
+  );
+  if (!isExplicitBound && !isAutoVcChat) return false;
 
   const prefix = settings?.command_prefix || 'n!';
   const raw = String(message.content || '').trim();
@@ -424,16 +526,17 @@ async function handleTtsChannelMessage(message, settings) {
 
   const vc = message.member?.voice?.channel;
   if (!vc) return false;
-  if (state.voiceChannelId && vc.id !== state.voiceChannelId) return false;
+  if (botVoiceId && vc.id !== botVoiceId) return false;
+  if (!botVoiceId && message.channel.isVoiceBased?.() && vc.id !== message.channel.id) return false;
 
   const res = await speakInVoice({
     guild: message.guild,
     voiceChannel: vc,
     text: raw,
-    voiceKey: state.voiceKey,
+    voiceKey: state?.voiceKey || DEFAULT_VOICE_KEY,
   });
   if (res.ok) {
-    await message.react('🗣️').catch(() => {});
+    await message.react(res.deferred ? '🕒' : '🗣️').catch(() => {});
   }
   return true;
 }
@@ -466,9 +569,12 @@ module.exports = {
   TTS_VOICES,
   TTS_VOICE_CHOICES,
   destroyAllTts,
+  flushPendingTts,
   getTtsSession,
   handleTtsChannelMessage,
   handleTtsVoiceStateUpdate,
+  hasPendingTts,
+  pauseTtsForMusic,
   sanitizeTtsText,
   setTtsTempChannel,
   setTtsVoice,

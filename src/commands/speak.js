@@ -51,12 +51,12 @@ module.exports = {
     .addSubcommand((sub) =>
       sub
         .setName('channel')
-        .setDescription('Temporarily bind ONE text channel for auto-TTS (clears on leave).')
+        .setDescription('Temporarily bind ONE voice or text channel for auto-TTS (clears on leave).')
         .addChannelOption((opt) =>
           opt
             .setName('channel')
-            .setDescription('Text channel to bind (default: current channel).')
-            .addChannelTypes(ChannelType.GuildText)
+            .setDescription('Voice or text channel to bind (default: your VC or current channel).')
+            .addChannelTypes(ChannelType.GuildVoice, ChannelType.GuildText)
         )
     )
     .addSubcommand((sub) =>
@@ -81,14 +81,14 @@ module.exports = {
     }
 
     if (sub === 'channel') {
-      const target = interaction.options.getChannel('channel') || interaction.channel;
+      const target = interaction.options.getChannel('channel') || interaction.member?.voice?.channel || interaction.channel;
       setTtsTempChannel(guildId, target.id);
       const session = getTtsSession(guildId);
       const container = buildContainer({
         color: COLORS.BRAND,
         header: '## Temporary TTS Channel',
         sections: [
-          `**Channel:** ${target}\n**Voice:** \`${TTS_VOICES[session.voiceKey].label}\`\nMessages sent by members in a voice channel will be read aloud automatically.\n*Only one channel can be bound at a time; auto-clears when the bot leaves voice.*`,
+          `**Channel:** ${target}\n**Voice:** \`${TTS_VOICES[session.voiceKey].label}\`\nMessages sent by members in a voice channel will be read aloud automatically (queued if music is playing).\n*Only one channel can be bound at a time; auto-clears when the bot leaves voice.*`,
         ],
       });
       await interaction.reply(v2Payload({ container }));
@@ -98,7 +98,7 @@ module.exports = {
     if (sub === 'unbind') {
       const removed = unbindTtsTempChannel(guildId);
       await interaction.reply({
-        content: removed ? 'Temporary TTS channel unbound.' : 'No TTS channel is currently bound.',
+        content: removed ? 'Temporary/auto-VC TTS unbound for this session.' : 'No TTS channel is currently bound.',
         flags: EPHEMERAL,
       });
       return;
@@ -132,6 +132,12 @@ module.exports = {
     });
     if (!res.ok) {
       await interaction.editReply({ content: res.error });
+      return;
+    }
+    if (res.deferred) {
+      await interaction.editReply({
+        content: `Queued for TTS (\`#${res.queued}\`) — will be spoken after music finishes (**${res.voiceLabel}**).`,
+      });
       return;
     }
     await interaction.editReply({
