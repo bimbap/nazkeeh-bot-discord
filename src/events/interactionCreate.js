@@ -16,9 +16,18 @@ const {
   isSelfRole,
   toggleGiveawayEntry,
   togglePollVote,
+  toggleSuggestionVote,
 } = require('../db/repository');
 const { logModAction } = require('../features/auditLog');
 const { buildRpsRow } = require('../commands/fun');
+const {
+  buildConnect4Payload,
+  buildMinesweeperPayload,
+  dropConnect4,
+  forfeitConnect4,
+  revealMinesweeper,
+} = require('../features/games');
+const { buildSuggestionButtons, buildSuggestionContainer } = require('../features/suggestions');
 const { buildGiveawayContainer, buildGiveawayRow } = require('../features/giveaway');
 const { buildPollButtons, buildPollContainer } = require('../features/poll');
 const { buildBotContainer, buildBotMenu } = require('../commands/bot');
@@ -619,6 +628,37 @@ module.exports = {
         else if (id.startsWith('rps_play:')) await handleRpsButton(interaction);
         else if (id.startsWith('poll_vote:')) await handlePollVote(interaction);
         else if (id === 'giveaway_join') await handleGiveawayJoin(interaction);
+        else if (id.startsWith('suggest_vote:')) {
+          const [, sugIdStr, voteType] = id.split(':');
+          const sugId = Number.parseInt(sugIdStr, 10);
+          const updated = await toggleSuggestionVote(sugId, interaction.user.id, voteType);
+          if (!updated) {
+            await interaction.reply({ content: 'This suggestion is closed.', flags: EPHEMERAL });
+          } else {
+            await interaction.update({
+              ...v2Payload({
+                container: buildSuggestionContainer(updated),
+                actionRows: [buildSuggestionButtons(updated.id, false)],
+              }),
+              allowedMentions: { parse: [] },
+            });
+          }
+        } else if (id.startsWith('c4_col:')) {
+          const [, gameId, colStr] = id.split(':');
+          const res = dropConnect4(gameId, interaction.user.id, Number.parseInt(colStr, 10));
+          if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
+          else await interaction.update(buildConnect4Payload(res.game));
+        } else if (id.startsWith('c4_forfeit:')) {
+          const gameId = id.slice('c4_forfeit:'.length);
+          const res = forfeitConnect4(gameId, interaction.user.id);
+          if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
+          else await interaction.update(buildConnect4Payload(res.game));
+        } else if (id.startsWith('ms_cell:')) {
+          const [, gameId, idxStr] = id.split(':');
+          const res = revealMinesweeper(gameId, interaction.user.id, Number.parseInt(idxStr, 10));
+          if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
+          else await interaction.update(buildMinesweeperPayload(res.game));
+        }
       } catch (error) {
         console.error(`[button:${id}]`, error.message);
         const payload = { content: 'Something went wrong with that button.', flags: EPHEMERAL };

@@ -11,6 +11,8 @@ const { buildHelpMenu, autocomplete: helpAutocomplete } = require('../src/comman
 const { autocomplete: tagAutocomplete } = require('../src/commands/tag');
 const { evaluateAutomod, evaluateFlood, resetFloodTracker } = require('../src/features/automod');
 const { matchesHighlightKeyword } = require('../src/features/highlights');
+const { checkConnect4Winner, createMinesweeper, revealMinesweeper } = require('../src/features/games');
+const { clearSnipes, getDeletedSnipe, recordDeletedMessage } = require('../src/features/snipe');
 const { buildUserInspectMenu } = require('../src/commands/user');
 const { parsePrefixCommand } = require('../src/prefix/router');
 const { checkModHierarchy } = require('../src/utils/permissions');
@@ -46,7 +48,7 @@ const { COLORS, buildContainer } = require('../src/ui/v2');
 
 function runSmokeTest() {
   const commands = loadCommands();
-  assert.equal(commands.length, 20, `Expected 20 top-level commands, got ${commands.length}`);
+  assert.equal(commands.length, 25, `Expected 25 top-level commands, got ${commands.length}`);
 
   const seenNames = new Set();
   for (const cmd of commands) {
@@ -60,7 +62,7 @@ function runSmokeTest() {
   }
 
   const events = loadEvents();
-  assert.equal(events.length, 10, `Expected 10 event handlers, got ${events.length}`);
+  assert.equal(events.length, 11, `Expected 11 event handlers, got ${events.length}`);
 
   // Single-row required choice picker check for user-facing categorized commands
   const cmdMap = new Map(commands.map((c) => [c.data.name, c.data.toJSON()]));
@@ -82,7 +84,7 @@ function runSmokeTest() {
   assert.ok(myinfoPicker, '/myinfo must expose optional menu choice picker with 6 choices');
 
   // Permission-gated staff commands must declare default_member_permissions
-  for (const name of ['mod', 'setup', 'chatter', 'giveaway', 'automod', 'autorole', 'automessage']) {
+  for (const name of ['mod', 'setup', 'chatter', 'giveaway', 'automod', 'autorole', 'automessage', 'modules']) {
     const json = cmdMap.get(name);
     assert.ok(json, `Missing staff command /${name}`);
     assert.ok(json.default_member_permissions, `/${name} must declare default_member_permissions`);
@@ -236,6 +238,9 @@ function runSmokeTest() {
     'highlights',
     'temp_bans',
     'auto_messages',
+    'suggestions',
+    'counting_state',
+    'birthdays',
   ]) {
     assert.ok(schemaSql.includes(`discord_bot.${table}`), `schema.sql missing discord_bot.${table}`);
   }
@@ -303,6 +308,21 @@ function runSmokeTest() {
   assert.equal(buildPollButtons(['A', 'B', 'C']).components.length, 3);
   assert.equal(buildMusicControlRow().components.length, 4);
   assert.equal(buildMusicQuickSelect().components.length, 1);
+  const volOpts = buildMusicQuickSelect().toJSON().components[0].options.map((o) => o.value);
+  assert.ok(volOpts.includes('vol_15') && volOpts.includes('vol_25'), 'Music presets must include 15% and 25%');
+  assert.ok(!volOpts.includes('vol_130'), 'Music presets must not include 130%');
+
+  // Snipe & mini-game checks
+  clearSnipes();
+  recordDeletedMessage({ channelId: 'c1', author: { bot: false, tag: 'tester#1' }, content: 'oops' });
+  assert.equal(getDeletedSnipe('c1')?.content, 'oops');
+  clearSnipes();
+  const c4Board = Array.from({ length: 6 }, () => Array(7).fill(0));
+  c4Board[5][0] = 1; c4Board[5][1] = 1; c4Board[5][2] = 1; c4Board[5][3] = 1;
+  assert.equal(checkConnect4Winner(c4Board), 1);
+  const ms = createMinesweeper('u1', 3);
+  const safeCell = [...Array(16).keys()].find((i) => !ms.mines.has(i));
+  assert.equal(revealMinesweeper(ms.id, 'u1', safeCell).game.revealed.size >= 1, true);
   const winners = pickUniqueWinners(['u1', 'u1', 'u2', 'u3'], 2);
   assert.equal(new Set(winners).size, 2);
 
@@ -391,7 +411,7 @@ function runSmokeTest() {
     assert.ok(Array.isArray(ecosystem.apps));
   }
 
-  console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 21 tables, Components V2, bilingual context-index, voice 0.19`);
+  console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 24 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 
 runSmokeTest();

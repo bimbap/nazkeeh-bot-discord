@@ -1,19 +1,30 @@
 'use strict';
 
 const {
+  addVoiceXp,
   advanceAutoMessage,
   deletePendingAutorole,
   getDueAutoMessages,
+  getDueBirthdays,
   getDuePendingAutoroles,
   getDueTempBans,
+  getGuildsDueWeeklyRecap,
+  getVoiceXpGuildIds,
+  getWeeklyTopChatters,
+  markBirthdayWished,
   markTempBanUnbanned,
+  markWeeklyRecapDone,
+  resetWeeklyMessages,
 } = require('../db/repository');
 const { logModAction } = require('./auditLog');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const CHECK_INTERVAL_MS = 30_000;
+const VOICE_XP_INTERVAL_MS = 5 * 60_000;
 let timer = null;
+let voiceTimer = null;
 let polling = false;
+let voicePolling = false;
 
 async function processPendingAutoroles(client) {
   const rows = await getDuePendingAutoroles();
@@ -63,23 +74,132 @@ async function processAutoMessages(client) {
         sections: [row.content],
       });
       await channel
-        .send({
-          ...v2Payload({ container }),
-          allowedMentions: { parse: [] },
-        })
+        .send({ ...v2Payload({ container }), allowedMentions: { parse: [] } })
         .catch(() => {});
     } else {
       await channel
-        .send({
-          content: row.content,
-          allowedMentions: { parse: [] },
-        })
+        .send({ content: row.content, allowedMentions: { parse: [] } })
         .catch(() => {});
     }
   }
 }
 
+async function processBirthdays(client) {
+  // WIB (UTC+7) calendar date
+  const wib = new Date(Date.now() + 7 * 3600_000);
+  const year = wib.getUTCFullYear();
+  const month = wib.getUTCMonth() + 1;
+  const day = wib.getUTCDate();
+
+  const due = await getDueBirthdays(month, day, year);
+  for (const row of due) {
+    await markBirthdayWished(row.guild_id, row.user_id, year);
+    const channel = await client.channels.fetch(row.birthday_channel_id).catch(() => null);
+    if (!channel || !channel.isTextBased()) continue;
+    const container = buildContainer({
+      color: COLORS.GOLD,
+      header: '## Happy Birthday',
+      sections: [`Happy birthday <@${row.user_id}>. Wishing you a great year ahead.`],
+    });
+    await channel
+      .send({
+        ...v2Payload({ container }),
+        allowedMentions: { parse: [], users: [row.user_id] },
+      })
+      .catch(() => {});
+  }
+}
+
+async function runWeeklyRecapForGuild(client, guildId, settings) {
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild || !settings?.weekly_channel_id) return false;
+  const channel = guild.channels.cache.get(settings.weekly_channel_id);
+  if (!channel || !channel.isTextBased()) return false;
+
+  const top = await getWeeklyTopChatters(guildId, 5);
+  await markWeeklyRecapDone(guildId);
+  await resetWeeklyMessages(guildId);
+
+  if (top.length === 0) return false;
+
+  const winnerId = top[0].user_id;
+  let roleNote = '';
+  if (settings.weekly_role_id) {
+    const role = guild.roles.cache.get(settings.weekly_role_id);
+    const botMember = guild.members.me;
+    if (role && !role.managed && (!botMember || role.position < botMember.roles.highest.position)) {
+      for (const oldMember of role.members.values()) {
+        if (oldMember.id !== winnerId) {
+          await oldMember.roles.remove(role, 'Weekly recap rotation').catch(() => {});
+        }
+      }
+      const winner = await guild.members.fetch(winnerId).catch(() => null);
+      if (winner) {
+        await winner.roles.add(role, 'Member of the Week').catch(() => {});
+        roleNote = `\n**Member of the Week** ${winner} (${role})`;
+      }
+    }
+  }
+
+  const lines = top.map((row, idx) => {
+    const voice = row.voice_minutes > 0 ? ` · \`${row.voice_minutes}m\` VC` : '';
+    return `\`${String(idx + 1).padStart(2, '0')}\` <@${row.user_id}> — \`${row.weekly_messages}\` msgs${voice}`;
+  });
+  const container = buildContainer({
+    color: COLORS.GOLD,
+    header: '## Weekly Recap',
+    sections: [`${lines.join('\n')}${roleNote}`],
+    footer: guild.name,
+  });
+  await channel
+    .send({ ...v2Payload({ container }), allowedMentions: { parse: [] } })
+    .catch(() => {});
+  return true;
+}
+
+async function processWeeklyRecaps(client) {
+  const due = await getGuildsDueWeeklyRecap();
+  for (const row of due) {
+    await runWeeklyRecapForGuild(client, row.guild_id, row).catch(() => {});
+  }
+}
+
+function startVoiceXpScheduler(client) {
+  if (voiceTimer) return;
+  voiceTimer = setInterval(async () => {
+    if (voicePolling) return;
+    voicePolling = true;
+    try {
+      const guildIds = await getVoiceXpGuildIds();
+      for (const guildId of guildIds) {
+        const guild = client.guilds.cache.get(guildId);
+        if (!guild) continue;
+        for (const channel of guild.channels.cache.values()) {
+          if (!channel.isVoiceBased() || channel.id === guild.afkChannelId) continue;
+          const humans = [...channel.members.values()].filter((m) => !m.user.bot);
+          if (humans.length < 2) continue;
+          for (const member of humans) {
+            if (member.voice?.selfMute || member.voice?.selfDeaf || member.voice?.serverMute || member.voice?.serverDeaf) {
+              continue;
+            }
+            await addVoiceXp(guildId, member.id, 10, 5).catch(() => {});
+          }
+        }
+      }
+    } catch (error) {
+      console.error('[voicexp] Error:', error.message);
+    } finally {
+      voicePolling = false;
+    }
+  }, VOICE_XP_INTERVAL_MS);
+
+  if (typeof voiceTimer.unref === 'function') {
+    voiceTimer.unref();
+  }
+}
+
 function startCoreScheduler(client) {
+  startVoiceXpScheduler(client);
   if (timer) return;
 
   timer = setInterval(async () => {
@@ -89,6 +209,8 @@ function startCoreScheduler(client) {
       await processPendingAutoroles(client);
       await processTempBans(client);
       await processAutoMessages(client);
+      await processBirthdays(client);
+      await processWeeklyRecaps(client);
     } catch (error) {
       console.error('[scheduler] Error:', error.message);
     } finally {
@@ -102,5 +224,6 @@ function startCoreScheduler(client) {
 }
 
 module.exports = {
+  runWeeklyRecapForGuild,
   startCoreScheduler,
 };

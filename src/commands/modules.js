@@ -1,0 +1,230 @@
+'use strict';
+
+const { ChannelType, PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
+const {
+  getGuildSettings,
+  setBirthdayChannel,
+  setBoosterConfig,
+  setCountingChannel,
+  setHoneypotConfig,
+  setSuggestChannel,
+  setVoiceXpEnabled,
+  setWarnEscalation,
+  setWeeklyRecapConfig,
+} = require('../db/repository');
+const { runWeeklyRecapForGuild } = require('../features/scheduler');
+const { invalidateChatterCache } = require('../social/cache');
+const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
+
+module.exports = {
+  data: new SlashCommandBuilder()
+    .setName('modules')
+    .setDescription('Configure optional server modules (all off by default).')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((sub) => sub.setName('status').setDescription('Show status of all optional modules.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('suggest-set')
+        .setDescription('Enable Suggestion Box in a channel.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Suggestions channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+    )
+    .addSubcommand((sub) => sub.setName('suggest-disable').setDescription('Disable Suggestion Box.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('counting-set')
+        .setDescription('Enable Counting Game in a channel.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Counting channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+    )
+    .addSubcommand((sub) => sub.setName('counting-disable').setDescription('Disable Counting Game.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('warn-escalation-set')
+        .setDescription('Auto-timeout/kick when warnings reach thresholds (0 disables).')
+        .addIntegerOption((opt) => opt.setName('timeout_at').setDescription('Warnings for timeout (0-20).').setMinValue(0).setMaxValue(20).setRequired(true))
+        .addIntegerOption((opt) => opt.setName('timeout_min').setDescription('Timeout duration minutes (5-40320).').setMinValue(5).setMaxValue(40320))
+        .addIntegerOption((opt) => opt.setName('kick_at').setDescription('Warnings for kick (0-20).').setMinValue(0).setMaxValue(20))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('honeypot-set')
+        .setDescription('Set a spam-trap channel (punishes anyone non-staff who posts).')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Trap channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addStringOption((opt) =>
+          opt
+            .setName('action')
+            .setDescription('Action to take.')
+            .addChoices(
+              { name: 'Timeout 24h', value: 'timeout' },
+              { name: 'Kick', value: 'kick' },
+              { name: 'Ban (purge 1d)', value: 'ban' }
+            )
+        )
+    )
+    .addSubcommand((sub) => sub.setName('honeypot-disable').setDescription('Disable Honeypot trap channel.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('booster-set')
+        .setDescription('Configure booster thank-you message & optional bonus role.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Announcement channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addRoleOption((opt) => opt.setName('role').setDescription('Optional bonus role for boosters.'))
+        .addStringOption((opt) => opt.setName('message').setDescription('Template: {user} {server}'))
+    )
+    .addSubcommand((sub) => sub.setName('booster-disable').setDescription('Disable booster rewards.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('birthday-set')
+        .setDescription('Enable daily birthday wishes in a channel.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Birthday channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+    )
+    .addSubcommand((sub) => sub.setName('birthday-disable').setDescription('Disable birthday wishes.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('weekly-set')
+        .setDescription('Enable Weekly Recap & optional Member of the Week role.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Recap channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addRoleOption((opt) => opt.setName('role').setDescription('Optional Member of the Week role.'))
+    )
+    .addSubcommand((sub) => sub.setName('weekly-disable').setDescription('Disable Weekly Recap.'))
+    .addSubcommand((sub) => sub.setName('weekly-run').setDescription('Post Weekly Recap immediately and reset weekly counters.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('voicexp-toggle')
+        .setDescription('Toggle Voice XP (+10 XP every 5m in active VC with >=2 humans).')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
+    ),
+
+  async execute(interaction) {
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+      await interaction.reply({ content: 'You need **Manage Server** permission.', flags: EPHEMERAL });
+      return;
+    }
+
+    const sub = interaction.options.getSubcommand();
+    const guildId = interaction.guildId;
+    const ch = interaction.options.getChannel('channel');
+
+    if (sub === 'suggest-set') {
+      await setSuggestChannel(guildId, ch.id);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `Suggestion Box enabled in ${ch}.`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'suggest-disable') {
+      await setSuggestChannel(guildId, null);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: 'Suggestion Box disabled.', flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'counting-set') {
+      await setCountingChannel(guildId, ch.id);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `Counting Game enabled in ${ch}. Start with \`1\`.`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'counting-disable') {
+      await setCountingChannel(guildId, null);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: 'Counting Game disabled.', flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'warn-escalation-set') {
+      const timeoutAt = interaction.options.getInteger('timeout_at', true);
+      const timeoutMin = interaction.options.getInteger('timeout_min') ?? 60;
+      const kickAt = interaction.options.getInteger('kick_at') ?? 0;
+      const saved = await setWarnEscalation(guildId, timeoutAt, timeoutMin, kickAt);
+      invalidateChatterCache(guildId);
+      await interaction.reply({
+        content: `Warning escalation: timeout at \`${saved.warn_timeout_threshold || 'off'}\` (\`${saved.warn_timeout_minutes}m\`) · kick at \`${saved.warn_kick_threshold || 'off'}\`.`,
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+    if (sub === 'honeypot-set') {
+      const action = interaction.options.getString('action') || 'timeout';
+      await setHoneypotConfig(guildId, ch.id, action);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `Honeypot trap set to ${ch} (action: \`${action}\`).`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'honeypot-disable') {
+      await setHoneypotConfig(guildId, null, 'timeout');
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: 'Honeypot disabled.', flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'booster-set') {
+      const role = interaction.options.getRole('role');
+      const msg = interaction.options.getString('message');
+      await setBoosterConfig(guildId, ch.id, role ? role.id : null, msg || null);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `Booster rewards set in ${ch}${role ? ` (role ${role})` : ''}.`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'booster-disable') {
+      await setBoosterConfig(guildId, null, null, null);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: 'Booster rewards disabled.', flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'birthday-set') {
+      await setBirthdayChannel(guildId, ch.id);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `Birthday wishes enabled in ${ch}.`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'birthday-disable') {
+      await setBirthdayChannel(guildId, null);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: 'Birthday wishes disabled.', flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'weekly-set') {
+      const role = interaction.options.getRole('role');
+      await setWeeklyRecapConfig(guildId, ch.id, role ? role.id : null);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `Weekly Recap set in ${ch}${role ? ` (role ${role})` : ''}.`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'weekly-disable') {
+      await setWeeklyRecapConfig(guildId, null, null);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: 'Weekly Recap disabled.', flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'weekly-run') {
+      await interaction.deferReply({ flags: EPHEMERAL });
+      const settings = await getGuildSettings(guildId);
+      if (!settings?.weekly_channel_id) {
+        await interaction.editReply({ content: 'Configure `/modules weekly-set` first.' });
+        return;
+      }
+      const posted = await runWeeklyRecapForGuild(interaction.client, guildId, settings);
+      await interaction.editReply({
+        content: posted ? 'Weekly Recap posted and counters reset.' : 'No weekly activity recorded yet.',
+      });
+      return;
+    }
+    if (sub === 'voicexp-toggle') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      await setVoiceXpEnabled(guildId, enabled);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `Voice XP: **${enabled ? 'On' : 'Off'}**.`, flags: EPHEMERAL });
+      return;
+    }
+
+    await interaction.deferReply({ flags: EPHEMERAL });
+    const s = await getGuildSettings(guildId);
+    const fmt = (id) => (id ? `<#${id}>` : '○ Off');
+    const container = buildContainer({
+      color: COLORS.BRAND,
+      header: '## Optional Modules',
+      sections: [
+        `**Suggestions** ${fmt(s?.suggest_channel_id)}\n**Counting** ${fmt(s?.counting_channel_id)}\n**Honeypot** ${s?.honeypot_channel_id ? `<#${s.honeypot_channel_id}> (\`${s.honeypot_action}\`)` : '○ Off'}`,
+        `**Warn Escalation** timeout \`${s?.warn_timeout_threshold || 'off'}\` · kick \`${s?.warn_kick_threshold || 'off'}\`\n**Booster Rewards** ${fmt(s?.booster_channel_id)}\n**Birthdays** ${fmt(s?.birthday_channel_id)}`,
+        `**Weekly Recap** ${fmt(s?.weekly_channel_id)}\n**Voice XP** ${s?.voice_xp_enabled ? '● On' : '○ Off'}`,
+      ],
+      footer: 'All modules default to Off until configured',
+    });
+    await interaction.editReply(v2Payload({ container, ephemeral: true }));
+  },
+};

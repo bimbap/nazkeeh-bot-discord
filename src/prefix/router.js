@@ -32,14 +32,8 @@ const {
   buildUserWarningsContainer,
 } = require('../commands/user');
 const { buildLeaderboardContainer, buildLeaderboardMenu } = require('../commands/level');
-const {
-  buildMusicControlRow,
-  buildMusicQuickSelect,
-  buildMusicSearchComponents,
-  buildMusicSearchContainer,
-  buildMusicTrackContainer,
-  createSearchSession,
-} = require('../features/musicUi');
+const { buildMusicControlRow, buildMusicQuickSelect, buildMusicSearchComponents, buildMusicSearchContainer, buildMusicTrackContainer, createSearchSession } = require('../features/musicUi');
+const { getDeletedSnipe, getEditedSnipe } = require('../features/snipe');
 const {
   enqueue,
   getQueue,
@@ -368,6 +362,36 @@ async function handlePrefixCommand(message, settings) {
       content: `Members: \`${guild.memberCount.toLocaleString()}\` (${humans} humans · ${bots} bots cached)`,
       allowedMentions: { repliedUser: false },
     }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'snipe' || command === 'editsnipe') {
+    if (command === 'editsnipe') {
+      const entry = getEditedSnipe(channel.id);
+      if (!entry) {
+        await message.reply('Nothing recently edited in this channel.').catch(() => {});
+        return true;
+      }
+      const container = buildContainer({
+        color: COLORS.GOLD,
+        header: `## Edited Message · ${entry.authorTag}`,
+        sections: [`**Before**\n${entry.before}`, `**After**\n${entry.after}`],
+      });
+      await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
+      return true;
+    }
+    const entry = getDeletedSnipe(channel.id);
+    if (!entry) {
+      await message.reply('Nothing recently deleted in this channel.').catch(() => {});
+      return true;
+    }
+    const container = buildContainer({
+      color: COLORS.DANGER,
+      header: `## Deleted Message · ${entry.authorTag}`,
+      sections: [entry.content || '*Attachment only*'],
+      mediaUrl: entry.attachment || undefined,
+    });
+    await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
     return true;
   }
 

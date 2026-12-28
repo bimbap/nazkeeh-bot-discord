@@ -6,8 +6,9 @@ const {
   SlashCommandBuilder,
   parseEmoji,
 } = require('discord.js');
-const { addWarning, clearWarnings, createTempBan, getWarnings } = require('../db/repository');
+const { addWarning, clearWarnings, createTempBan, getWarningCount, getWarnings } = require('../db/repository');
 const { logModAction } = require('../features/auditLog');
+const { getCachedGuildSettings } = require('../social/cache');
 const { checkModHierarchy } = require('../utils/permissions');
 const { parseDurationMs } = require('../utils/format');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
@@ -265,11 +266,24 @@ module.exports = {
         return;
       }
       const record = await addWarning(interaction.guildId, target.id, interaction.user.id, reason);
+      const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);
+      const warnTotal = await getWarningCount(interaction.guildId, target.id).catch(() => 0);
+      let escalationNote = '';
+      if (targetMember && settings) {
+        if (settings.warn_kick_threshold > 0 && warnTotal >= settings.warn_kick_threshold && targetMember.kickable) {
+          await targetMember.kick(`Warning threshold reached (${warnTotal})`).catch(() => {});
+          escalationNote = `\n**Auto-Escalation** Kicked (${warnTotal} warnings)`;
+        } else if (settings.warn_timeout_threshold > 0 && warnTotal >= settings.warn_timeout_threshold && targetMember.moderatable) {
+          const mins = Math.max(5, Number(settings.warn_timeout_minutes) || 60);
+          await targetMember.timeout(mins * 60_000, `Warning threshold reached (${warnTotal})`).catch(() => {});
+          escalationNote = `\n**Auto-Escalation** Timed out \`${mins}m\` (${warnTotal} warnings)`;
+        }
+      }
       const container = buildContainer({
         color: COLORS.DANGER,
         header: `## Warning #${record.id}`,
         sections: [
-          `**Member** ${target} (\`${target.id}\`)\n**Mod** ${interaction.user}`,
+          `**Member** ${target} (\`${target.id}\`)\n**Mod** ${interaction.user} · **Total** \`${warnTotal}\`${escalationNote}`,
           `**Reason** ${record.reason}`,
         ],
       });

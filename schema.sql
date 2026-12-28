@@ -37,6 +37,21 @@ CREATE TABLE IF NOT EXISTS discord_bot.guild_settings (
   automod_flood_window_sec INTEGER NOT NULL DEFAULT 5,
   automod_flood_timeout_min INTEGER NOT NULL DEFAULT 0,
   role_persist_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  suggest_channel_id VARCHAR(32),
+  counting_channel_id VARCHAR(32),
+  warn_timeout_threshold INTEGER NOT NULL DEFAULT 0,
+  warn_timeout_minutes INTEGER NOT NULL DEFAULT 60,
+  warn_kick_threshold INTEGER NOT NULL DEFAULT 0,
+  honeypot_channel_id VARCHAR(32),
+  honeypot_action VARCHAR(16) NOT NULL DEFAULT 'timeout',
+  booster_channel_id VARCHAR(32),
+  booster_role_id VARCHAR(32),
+  booster_message TEXT,
+  birthday_channel_id VARCHAR(32),
+  weekly_channel_id VARCHAR(32),
+  weekly_role_id VARCHAR(32),
+  weekly_last_recap_at TIMESTAMPTZ,
+  voice_xp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   ticket_category_id VARCHAR(32),
   ticket_support_role_id VARCHAR(32),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -97,6 +112,51 @@ ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS role_persist_enabled BOOLEAN NOT NULL DEFAULT FALSE;
 
 ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS suggest_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS counting_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS warn_timeout_threshold INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS warn_timeout_minutes INTEGER NOT NULL DEFAULT 60;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS warn_kick_threshold INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS honeypot_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS honeypot_action VARCHAR(16) NOT NULL DEFAULT 'timeout';
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS booster_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS booster_role_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS booster_message TEXT;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS birthday_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS weekly_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS weekly_role_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS weekly_last_recap_at TIMESTAMPTZ;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS voice_xp_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS ticket_category_id VARCHAR(32);
 
 ALTER TABLE discord_bot.guild_settings
@@ -108,6 +168,8 @@ CREATE TABLE IF NOT EXISTS discord_bot.user_levels (
   xp BIGINT NOT NULL DEFAULT 0,
   level INTEGER NOT NULL DEFAULT 0,
   messages_count INTEGER NOT NULL DEFAULT 0,
+  weekly_messages INTEGER NOT NULL DEFAULT 0,
+  voice_minutes INTEGER NOT NULL DEFAULT 0,
   daily_streak INTEGER NOT NULL DEFAULT 0,
   last_daily_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -310,3 +372,40 @@ CREATE TABLE IF NOT EXISTS discord_bot.auto_messages (
 
 CREATE INDEX IF NOT EXISTS idx_discord_auto_messages_due
   ON discord_bot.auto_messages (next_run_at ASC);
+
+ALTER TABLE discord_bot.user_levels
+  ADD COLUMN IF NOT EXISTS weekly_messages INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE discord_bot.user_levels
+  ADD COLUMN IF NOT EXISTS voice_minutes INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS discord_bot.suggestions (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id VARCHAR(32) NOT NULL,
+  channel_id VARCHAR(32) NOT NULL,
+  message_id VARCHAR(32),
+  author_id VARCHAR(32) NOT NULL,
+  content TEXT NOT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'open',
+  review_note TEXT,
+  votes JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS discord_bot.counting_state (
+  guild_id VARCHAR(32) PRIMARY KEY,
+  current_count INTEGER NOT NULL DEFAULT 0,
+  last_user_id VARCHAR(32),
+  high_score INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS discord_bot.birthdays (
+  guild_id VARCHAR(32) NOT NULL,
+  user_id VARCHAR(32) NOT NULL,
+  birth_month SMALLINT NOT NULL,
+  birth_day SMALLINT NOT NULL,
+  last_wished_year INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (guild_id, user_id)
+);

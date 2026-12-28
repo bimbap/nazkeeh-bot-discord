@@ -144,9 +144,10 @@ function buildMusicQuickSelect() {
     .setCustomId('music_quick')
     .setPlaceholder('Audio controls')
     .addOptions([
+      { label: 'Volume 15%', value: 'vol_15' },
+      { label: 'Volume 25%', value: 'vol_25' },
       { label: 'Volume 50%', value: 'vol_50' },
       { label: 'Volume 100%', value: 'vol_100' },
-      { label: 'Volume 130%', value: 'vol_130' },
       { label: 'Loop: Off', value: 'loop_off' },
       { label: 'Loop: Track', value: 'loop_track' },
       { label: 'Loop: Queue', value: 'loop_queue' },

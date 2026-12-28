@@ -83,6 +83,13 @@ async function getGuildSettings(guildId) {
             automod_anti_invite, automod_max_mentions, automod_bad_words,
             automod_flood_limit, automod_flood_window_sec, automod_flood_timeout_min,
             role_persist_enabled,
+            suggest_channel_id, counting_channel_id,
+            warn_timeout_threshold, warn_timeout_minutes, warn_kick_threshold,
+            honeypot_channel_id, honeypot_action,
+            booster_channel_id, booster_role_id, booster_message,
+            birthday_channel_id,
+            weekly_channel_id, weekly_role_id, weekly_last_recap_at,
+            voice_xp_enabled,
             ticket_category_id, ticket_support_role_id, updated_at
      FROM discord_bot.guild_settings
      WHERE guild_id = $1`,
@@ -349,11 +356,12 @@ async function disableWelcomeChannel(guildId) {
 
 async function addXp(guildId, userId, deltaXp) {
   const upsert = await query(
-    `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, messages_count, updated_at)
-     VALUES ($1, $2, $3, 0, 1, NOW())
+    `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, messages_count, weekly_messages, updated_at)
+     VALUES ($1, $2, $3, 0, 1, 1, NOW())
      ON CONFLICT (guild_id, user_id) DO UPDATE SET
        xp = discord_bot.user_levels.xp + EXCLUDED.xp,
        messages_count = discord_bot.user_levels.messages_count + 1,
+       weekly_messages = discord_bot.user_levels.weekly_messages + 1,
        updated_at = NOW()
      RETURNING xp, level`,
     [guildId, userId, Math.max(1, Math.floor(deltaXp))]
@@ -1316,6 +1324,301 @@ async function advanceAutoMessage(id, nextRunAt) {
   );
 }
 
+// --- Voice XP ---
+async function addVoiceXp(guildId, userId, deltaXp, deltaMinutes) {
+  const upsert = await query(
+    `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, voice_minutes, updated_at)
+     VALUES ($1, $2, $3, 0, $4, NOW())
+     ON CONFLICT (guild_id, user_id) DO UPDATE SET
+       xp = discord_bot.user_levels.xp + EXCLUDED.xp,
+       voice_minutes = discord_bot.user_levels.voice_minutes + EXCLUDED.voice_minutes,
+       updated_at = NOW()
+     RETURNING xp, level`,
+    [guildId, userId, Math.max(1, Math.floor(deltaXp)), Math.max(1, Math.floor(deltaMinutes))]
+  );
+  const row = upsert.rows[0];
+  const derived = calculateLevelFromXp(Number(row.xp));
+  if (derived.level > Number(row.level)) {
+    await query(
+      `UPDATE discord_bot.user_levels SET level = $3, updated_at = NOW() WHERE guild_id = $1 AND user_id = $2`,
+      [guildId, userId, derived.level]
+    );
+  }
+  return derived;
+}
+
+async function getVoiceXpGuildIds() {
+  const res = await query(
+    `SELECT guild_id FROM discord_bot.guild_settings WHERE voice_xp_enabled = TRUE`
+  );
+  return res.rows.map((r) => r.guild_id);
+}
+
+// --- Opt-In Module Setters ---
+async function upsertGuildColumn(guildId, column, value) {
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, ${column}, updated_at)
+     VALUES ($1, $2, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       ${column} = EXCLUDED.${column},
+       updated_at = NOW()
+     RETURNING guild_id, ${column}`,
+    [guildId, value]
+  );
+  return res.rows[0];
+}
+
+async function setSuggestChannel(guildId, channelId) {
+  return upsertGuildColumn(guildId, 'suggest_channel_id', channelId);
+}
+
+async function setCountingChannel(guildId, channelId) {
+  return upsertGuildColumn(guildId, 'counting_channel_id', channelId);
+}
+
+async function setWarnEscalation(guildId, timeoutThreshold, timeoutMinutes, kickThreshold) {
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (
+       guild_id, warn_timeout_threshold, warn_timeout_minutes, warn_kick_threshold, updated_at
+     )
+     VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       warn_timeout_threshold = EXCLUDED.warn_timeout_threshold,
+       warn_timeout_minutes = EXCLUDED.warn_timeout_minutes,
+       warn_kick_threshold = EXCLUDED.warn_kick_threshold,
+       updated_at = NOW()
+     RETURNING guild_id, warn_timeout_threshold, warn_timeout_minutes, warn_kick_threshold`,
+    [
+      guildId,
+      Math.max(0, Math.min(20, Math.floor(Number(timeoutThreshold) || 0))),
+      Math.max(5, Math.min(40320, Math.floor(Number(timeoutMinutes) || 60))),
+      Math.max(0, Math.min(20, Math.floor(Number(kickThreshold) || 0))),
+    ]
+  );
+  return res.rows[0];
+}
+
+async function setHoneypotConfig(guildId, channelId, action = 'timeout') {
+  const safeAction = ['timeout', 'kick', 'ban'].includes(action) ? action : 'timeout';
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, honeypot_channel_id, honeypot_action, updated_at)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       honeypot_channel_id = EXCLUDED.honeypot_channel_id,
+       honeypot_action = EXCLUDED.honeypot_action,
+       updated_at = NOW()
+     RETURNING guild_id, honeypot_channel_id, honeypot_action`,
+    [guildId, channelId, safeAction]
+  );
+  return res.rows[0];
+}
+
+async function setBoosterConfig(guildId, channelId, roleId = null, message = null) {
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, booster_channel_id, booster_role_id, booster_message, updated_at)
+     VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       booster_channel_id = EXCLUDED.booster_channel_id,
+       booster_role_id = EXCLUDED.booster_role_id,
+       booster_message = EXCLUDED.booster_message,
+       updated_at = NOW()
+     RETURNING guild_id, booster_channel_id, booster_role_id, booster_message`,
+    [guildId, channelId, roleId, message ? String(message).slice(0, 500) : null]
+  );
+  return res.rows[0];
+}
+
+async function setBirthdayChannel(guildId, channelId) {
+  return upsertGuildColumn(guildId, 'birthday_channel_id', channelId);
+}
+
+async function setWeeklyRecapConfig(guildId, channelId, roleId = null) {
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, weekly_channel_id, weekly_role_id, updated_at)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       weekly_channel_id = EXCLUDED.weekly_channel_id,
+       weekly_role_id = EXCLUDED.weekly_role_id,
+       updated_at = NOW()
+     RETURNING guild_id, weekly_channel_id, weekly_role_id`,
+    [guildId, channelId, roleId]
+  );
+  return res.rows[0];
+}
+
+async function setVoiceXpEnabled(guildId, enabled) {
+  return upsertGuildColumn(guildId, 'voice_xp_enabled', Boolean(enabled));
+}
+
+// --- Suggestions ---
+async function createSuggestion({ guildId, channelId, authorId, content }) {
+  const res = await query(
+    `INSERT INTO discord_bot.suggestions (guild_id, channel_id, author_id, content)
+     VALUES ($1, $2, $3, $4)
+     RETURNING *`,
+    [guildId, channelId, authorId, String(content || '').slice(0, 1500)]
+  );
+  return res.rows[0];
+}
+
+async function setSuggestionMessageId(id, messageId) {
+  await query(`UPDATE discord_bot.suggestions SET message_id = $2 WHERE id = $1`, [id, messageId]);
+}
+
+async function getSuggestion(id) {
+  const res = await query(`SELECT * FROM discord_bot.suggestions WHERE id = $1`, [id]);
+  return res.rows[0] || null;
+}
+
+async function toggleSuggestionVote(id, userId, voteType) {
+  const row = await getSuggestion(id);
+  if (!row || row.status !== 'open') return null;
+  const votes = { ...(row.votes || {}) };
+  if (votes[userId] === voteType) delete votes[userId];
+  else votes[userId] = voteType;
+  const res = await query(
+    `UPDATE discord_bot.suggestions SET votes = $2::jsonb WHERE id = $1 RETURNING *`,
+    [id, JSON.stringify(votes)]
+  );
+  return res.rows[0];
+}
+
+async function reviewSuggestion(guildId, id, status, note = null) {
+  const res = await query(
+    `UPDATE discord_bot.suggestions
+     SET status = $3, review_note = $4
+     WHERE guild_id = $1 AND id = $2
+     RETURNING *`,
+    [guildId, id, status, note ? String(note).slice(0, 500) : null]
+  );
+  return res.rows[0] || null;
+}
+
+// --- Counting ---
+async function getCountingState(guildId) {
+  const res = await query(
+    `SELECT guild_id, current_count, last_user_id, high_score
+     FROM discord_bot.counting_state
+     WHERE guild_id = $1`,
+    [guildId]
+  );
+  return res.rows[0] || { guild_id: guildId, current_count: 0, last_user_id: null, high_score: 0 };
+}
+
+async function saveCountingState(guildId, currentCount, lastUserId, highScore) {
+  await query(
+    `INSERT INTO discord_bot.counting_state (guild_id, current_count, last_user_id, high_score, updated_at)
+     VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       current_count = EXCLUDED.current_count,
+       last_user_id = EXCLUDED.last_user_id,
+       high_score = GREATEST(discord_bot.counting_state.high_score, EXCLUDED.high_score),
+       updated_at = NOW()`,
+    [guildId, currentCount, lastUserId, highScore]
+  );
+}
+
+// --- Birthdays ---
+async function setBirthday(guildId, userId, month, day) {
+  const res = await query(
+    `INSERT INTO discord_bot.birthdays (guild_id, user_id, birth_month, birth_day, updated_at)
+     VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT (guild_id, user_id) DO UPDATE SET
+       birth_month = EXCLUDED.birth_month,
+       birth_day = EXCLUDED.birth_day,
+       updated_at = NOW()
+     RETURNING *`,
+    [guildId, userId, month, day]
+  );
+  return res.rows[0];
+}
+
+async function removeBirthday(guildId, userId) {
+  const res = await query(
+    `DELETE FROM discord_bot.birthdays WHERE guild_id = $1 AND user_id = $2`,
+    [guildId, userId]
+  );
+  return (res.rowCount || 0) > 0;
+}
+
+async function getBirthday(guildId, userId) {
+  const res = await query(
+    `SELECT birth_month, birth_day FROM discord_bot.birthdays WHERE guild_id = $1 AND user_id = $2`,
+    [guildId, userId]
+  );
+  return res.rows[0] || null;
+}
+
+async function getUpcomingBirthdays(guildId, limit = 15) {
+  const res = await query(
+    `SELECT user_id, birth_month, birth_day
+     FROM discord_bot.birthdays
+     WHERE guild_id = $1
+     ORDER BY birth_month ASC, birth_day ASC
+     LIMIT $2`,
+    [guildId, limit]
+  );
+  return res.rows;
+}
+
+async function getDueBirthdays(month, day, year) {
+  const res = await query(
+    `SELECT b.guild_id, b.user_id, b.birth_month, b.birth_day, s.birthday_channel_id
+     FROM discord_bot.birthdays b
+     JOIN discord_bot.guild_settings s ON s.guild_id = b.guild_id
+     WHERE s.birthday_channel_id IS NOT NULL
+       AND b.birth_month = $1
+       AND b.birth_day = $2
+       AND b.last_wished_year < $3`,
+    [month, day, year]
+  );
+  return res.rows;
+}
+
+async function markBirthdayWished(guildId, userId, year) {
+  await query(
+    `UPDATE discord_bot.birthdays SET last_wished_year = $3 WHERE guild_id = $1 AND user_id = $2`,
+    [guildId, userId, year]
+  );
+}
+
+// --- Weekly Recap ---
+async function getWeeklyTopChatters(guildId, limit = 5) {
+  const res = await query(
+    `SELECT user_id, weekly_messages, voice_minutes
+     FROM discord_bot.user_levels
+     WHERE guild_id = $1 AND weekly_messages > 0
+     ORDER BY weekly_messages DESC
+     LIMIT $2`,
+    [guildId, limit]
+  );
+  return res.rows;
+}
+
+async function resetWeeklyMessages(guildId) {
+  await query(
+    `UPDATE discord_bot.user_levels SET weekly_messages = 0 WHERE guild_id = $1`,
+    [guildId]
+  );
+}
+
+async function getGuildsDueWeeklyRecap() {
+  const res = await query(
+    `SELECT guild_id, weekly_channel_id, weekly_role_id, weekly_last_recap_at
+     FROM discord_bot.guild_settings
+     WHERE weekly_channel_id IS NOT NULL
+       AND (weekly_last_recap_at IS NULL OR weekly_last_recap_at <= NOW() - INTERVAL '7 days')`
+  );
+  return res.rows;
+}
+
+async function markWeeklyRecapDone(guildId) {
+  await query(
+    `UPDATE discord_bot.guild_settings SET weekly_last_recap_at = NOW(), updated_at = NOW() WHERE guild_id = $1`,
+    [guildId]
+  );
+}
+
 module.exports = {
   xpForLevel,
   calculateLevelFromXp,
@@ -1385,6 +1688,33 @@ module.exports = {
   deleteAutoMessage,
   getDueAutoMessages,
   advanceAutoMessage,
+  addVoiceXp,
+  getVoiceXpGuildIds,
+  setSuggestChannel,
+  setCountingChannel,
+  setWarnEscalation,
+  setHoneypotConfig,
+  setBoosterConfig,
+  setBirthdayChannel,
+  setWeeklyRecapConfig,
+  setVoiceXpEnabled,
+  createSuggestion,
+  setSuggestionMessageId,
+  getSuggestion,
+  toggleSuggestionVote,
+  reviewSuggestion,
+  getCountingState,
+  saveCountingState,
+  setBirthday,
+  removeBirthday,
+  getBirthday,
+  getUpcomingBirthdays,
+  getDueBirthdays,
+  markBirthdayWished,
+  getWeeklyTopChatters,
+  resetWeeklyMessages,
+  getGuildsDueWeeklyRecap,
+  markWeeklyRecapDone,
   setLevelRole,
   removeLevelRole,
   getLevelRoles,

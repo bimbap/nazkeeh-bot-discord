@@ -1,6 +1,6 @@
 'use strict';
 
-const { Events } = require('discord.js');
+const { PermissionFlagsBits, Events } = require('discord.js');
 const { config } = require('../config');
 const {
   addXp,
@@ -21,6 +21,8 @@ const {
 } = require('../social/persona');
 const { handlePrefixCommand } = require('../prefix/router');
 const { enforceAutomod } = require('../features/automod');
+const { handleCountingMessage } = require('../features/counting');
+const { logModAction } = require('../features/auditLog');
 const { processHighlights, recordChannelActivity } = require('../features/highlights');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -213,6 +215,39 @@ module.exports = {
     let settings = null;
     try {
       settings = await getCachedGuildSettings(message.guild.id);
+
+      // Honeypot trap channel (opt-in; skips staff)
+      if (settings?.honeypot_channel_id && message.channel.id === settings.honeypot_channel_id) {
+        const perms = message.member?.permissions;
+        const isStaff =
+          perms?.has(PermissionFlagsBits.Administrator) ||
+          perms?.has(PermissionFlagsBits.ManageMessages) ||
+          perms?.has(PermissionFlagsBits.ModerateMembers);
+        if (!isStaff) {
+          await message.delete().catch(() => {});
+          const action = settings.honeypot_action || 'timeout';
+          if (action === 'ban' && message.member?.bannable) {
+            await message.member.ban({ reason: 'Honeypot trap triggered', deleteMessageSeconds: 86400 }).catch(() => {});
+          } else if (action === 'kick' && message.member?.kickable) {
+            await message.member.kick('Honeypot trap triggered').catch(() => {});
+          } else if (message.member?.moderatable) {
+            await message.member.timeout(24 * 3600_000, 'Honeypot trap triggered').catch(() => {});
+          }
+          void logModAction(message.guild, {
+            action: `Honeypot · ${action}`,
+            moderator: 'Honeypot',
+            target: `${message.author.tag} (\`${message.author.id}\`)`,
+            detail: `Posted in ${message.channel}`,
+            color: COLORS.DANGER,
+          });
+          return;
+        }
+      }
+
+      // Counting game channel (opt-in)
+      const counted = await handleCountingMessage(message, settings);
+      if (counted) return;
+
       const blocked = await enforceAutomod(message, settings);
       if (blocked) return;
       recordChannelActivity(message.channel.id, message.author.id, now);

@@ -1,6 +1,7 @@
 'use strict';
 
 const { Events } = require('discord.js');
+const { recordEditedMessage } = require('../features/snipe');
 const { getCachedGuildSettings } = require('../social/cache');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -10,6 +11,7 @@ module.exports = {
   async execute(oldMessage, newMessage) {
     if (!newMessage.guild || newMessage.author?.bot) return;
     if (oldMessage.content === newMessage.content) return;
+    recordEditedMessage(oldMessage, newMessage);
 
     try {
       const settings = await getCachedGuildSettings(newMessage.guild.id);
