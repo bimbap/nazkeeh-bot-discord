@@ -7,12 +7,14 @@ const { PassThrough } = require('node:stream');
 const { PermissionsBitField } = require('discord.js');
 const { StreamType, createAudioResource, generateDependencyReport } = require('@discordjs/voice');
 const { loadCommands, loadEvents } = require('../src/utils/loader');
-const { buildHelpMenu } = require('../src/commands/help');
+const { buildHelpMenu, autocomplete: helpAutocomplete } = require('../src/commands/help');
+const { autocomplete: tagAutocomplete } = require('../src/commands/tag');
+const { evaluateAutomod } = require('../src/features/automod');
 const { buildUserInspectMenu } = require('../src/commands/user');
 const { parsePrefixCommand } = require('../src/prefix/router');
 const { checkModHierarchy } = require('../src/utils/permissions');
 const { calculateDailyReward, calculateLevelFromXp, xpForLevel } = require('../src/db/repository');
-const { buildProgressBar, formatDuration } = require('../src/utils/format');
+const { buildProgressBar, formatDuration, parseDurationMs } = require('../src/utils/format');
 const musicManager = require('../src/music/manager');
 const { buildPoolConfig } = require('../src/db/pool');
 const {
@@ -35,7 +37,7 @@ const { COLORS, buildContainer } = require('../src/ui/v2');
 
 function runSmokeTest() {
   const commands = loadCommands();
-  assert.equal(commands.length, 13, `Expected 13 top-level commands, got ${commands.length}`);
+  assert.equal(commands.length, 17, `Expected 17 top-level commands, got ${commands.length}`);
 
   const seenNames = new Set();
   for (const cmd of commands) {
@@ -44,11 +46,12 @@ function runSmokeTest() {
     assert.ok(json.name.length <= 32, `Command name too long: ${json.name}`);
     assert.ok(json.description.length <= 100, `Command description too long: ${json.name}`);
     assert.ok(!seenNames.has(json.name), `Duplicate command name: ${json.name}`);
+    assert.ok((json.options || []).length <= 25, `Command /${json.name} exceeds 25 options/subcommands`);
     seenNames.add(json.name);
   }
 
   const events = loadEvents();
-  assert.equal(events.length, 8, `Expected 8 event handlers, got ${events.length}`);
+  assert.equal(events.length, 10, `Expected 10 event handlers, got ${events.length}`);
 
   // Single-row required choice picker check for user-facing categorized commands
   const cmdMap = new Map(commands.map((c) => [c.data.name, c.data.toJSON()]));
@@ -70,11 +73,25 @@ function runSmokeTest() {
   assert.ok(myinfoPicker, '/myinfo must expose optional menu choice picker with 6 choices');
 
   // Permission-gated staff commands must declare default_member_permissions
-  for (const name of ['mod', 'setup', 'chatter', 'giveaway']) {
+  for (const name of ['mod', 'setup', 'chatter', 'giveaway', 'automod']) {
     const json = cmdMap.get(name);
     assert.ok(json, `Missing staff command /${name}`);
     assert.ok(json.default_member_permissions, `/${name} must declare default_member_permissions`);
   }
+
+  // Autocomplete handlers & duration parser checks
+  assert.equal(typeof helpAutocomplete, 'function');
+  assert.equal(typeof tagAutocomplete, 'function');
+  assert.equal(parseDurationMs('30m'), 1_800_000);
+  assert.equal(parseDurationMs('1h30m'), 5_400_000);
+  assert.equal(parseDurationMs('bad'), null);
+
+  // Auto-mod pure evaluation checks
+  const amCfg = { automod_anti_invite: true, automod_max_mentions: 3, automod_bad_words: ['spamword'] };
+  assert.equal(evaluateAutomod({ content: 'join discord.gg/test123' }, amCfg).triggered, true);
+  assert.equal(evaluateAutomod({ content: 'ping', mentions: { users: { size: 4 }, roles: { size: 0 } } }, amCfg).triggered, true);
+  assert.equal(evaluateAutomod({ content: 'contains SPAMWORD inside' }, amCfg).triggered, true);
+  assert.equal(evaluateAutomod({ content: 'hello friendly world', mentions: { users: { size: 1 }, roles: { size: 0 } } }, amCfg).triggered, false);
 
   // Ensure repo link is NOT exposed inside /bot command
   const botSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'bot.js'), 'utf8');
@@ -130,6 +147,11 @@ function runSmokeTest() {
     'temp_voice_channels',
     'polls',
     'giveaways',
+    'reminders',
+    'tags',
+    'self_roles',
+    'starboard_entries',
+    'tickets',
   ]) {
     assert.ok(schemaSql.includes(`discord_bot.${table}`), `schema.sql missing discord_bot.${table}`);
   }
@@ -265,7 +287,7 @@ function runSmokeTest() {
     assert.ok(Array.isArray(ecosystem.apps));
   }
 
-  console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 10 tables, Components V2, bilingual context-index, voice 0.19`);
+  console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 15 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 
 runSmokeTest();

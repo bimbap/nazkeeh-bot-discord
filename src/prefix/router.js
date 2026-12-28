@@ -5,11 +5,16 @@ const { config } = require('../config');
 const {
   addWarning,
   claimDailyXp,
+  createReminder,
   getEarnedLevelRoles,
-  getWarnings,
+  getSelfRoles,
+  getTag,
+  getTags,
   setAfk,
   setCommandPrefix,
 } = require('../db/repository');
+const { buildColorContainer, EIGHT_BALL_ANSWERS } = require('../commands/fun');
+const { buildSelfRoleSelect } = require('../commands/roles');
 const { buildBotContainer, buildBotMenu } = require('../commands/bot');
 const { buildHelpContainer, buildHelpMenu } = require('../commands/help');
 const {
@@ -40,7 +45,7 @@ const {
 const { invalidateChatterCache } = require('../social/cache');
 const { logModAction } = require('../features/auditLog');
 const { checkModHierarchy } = require('../utils/permissions');
-const { formatDuration } = require('../utils/format');
+const { formatDuration, parseDurationMs } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const DEFAULT_PREFIX = config.defaultPrefix || 'n!';
@@ -270,9 +275,120 @@ async function handlePrefixCommand(message, settings) {
     const reason = rawArgs || 'AFK';
     const saved = await setAfk(guild.id, author.id, reason);
     await message.reply({
-      content: `Sip, status AFK kamu aktif! Alasan: **${saved.reason}**\n*(Otomatis dicabut begitu kamu chat lagi.)*`,
+      content: `AFK set: **${saved.reason}**`,
       allowedMentions: { repliedUser: false },
     }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'roles' || command === 'selfroles') {
+    const entries = await getSelfRoles(guild.id);
+    const valid = entries.filter((e) => guild.roles.cache.has(e.role_id));
+    if (valid.length === 0) {
+      await message.reply('No self-assignable roles configured yet.').catch(() => {});
+      return true;
+    }
+    const container = buildContainer({
+      color: COLORS.BRAND,
+      header: `## Self-Roles (${valid.length})`,
+      sections: [valid.map((e) => `<@&${e.role_id}>${e.description ? ` — ${e.description}` : ''}`).join('\n').slice(0, 3800)],
+    });
+    const row = buildSelfRoleSelect(guild, valid);
+    await message.reply({ ...v2Payload({ container, actionRows: row ? [row] : [] }), allowedMentions: { repliedUser: false } }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'tag') {
+    if (!args[0]) {
+      const tags = await getTags(guild.id);
+      await message.reply(tags.length > 0 ? `Tags: ${tags.map((t) => `\`${t.name}\``).join(' · ')}` : 'No tags configured.').catch(() => {});
+      return true;
+    }
+    const tag = await getTag(guild.id, args[0]);
+    if (!tag) {
+      await message.reply(`Tag \`${args[0]}\` not found.`).catch(() => {});
+      return true;
+    }
+    const container = buildContainer({ color: COLORS.BRAND, header: `## ${tag.name}`, sections: [tag.content] });
+    await message.reply({ ...v2Payload({ container }), allowedMentions: { repliedUser: false } }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'remind') {
+    const delayMs = parseDurationMs(args[0]);
+    const note = args.slice(1).join(' ').trim();
+    if (!delayMs || delayMs < 60_000 || delayMs > 30 * 86_400_000 || !note) {
+      await message.reply(`Usage: \`${prefix}remind <1m-30d> <message>\``).catch(() => {});
+      return true;
+    }
+    const remindAt = new Date(Date.now() + delayMs);
+    const saved = await createReminder({ guildId: guild.id, channelId: channel.id, userId: author.id, message: note, remindAt });
+    await message.reply(`Reminder \`#${saved.id}\` set for <t:${Math.floor(remindAt.getTime() / 1000)}:R>.`).catch(() => {});
+    return true;
+  }
+
+  if (command === '8ball') {
+    if (!rawArgs) {
+      await message.reply(`Usage: \`${prefix}8ball <question>\``).catch(() => {});
+      return true;
+    }
+    const answer = EIGHT_BALL_ANSWERS[Math.floor(Math.random() * EIGHT_BALL_ANSWERS.length)];
+    await message.reply({ content: `**Q** ${rawArgs.slice(0, 200)}\n**A** ${answer}`, allowedMentions: { repliedUser: false } }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'flip' || command === 'coinflip') {
+    await message.reply({ content: Math.random() < 0.5 ? 'Heads' : 'Tails', allowedMentions: { repliedUser: false } }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'color') {
+    await message.reply({ ...v2Payload({ container: buildColorContainer(args[0]) }), allowedMentions: { repliedUser: false } }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'membercount' || command === 'mc') {
+    const bots = guild.members.cache.filter((m) => m.user.bot).size;
+    const humans = Math.max(0, guild.members.cache.size - bots);
+    await message.reply({
+      content: `Members: \`${guild.memberCount.toLocaleString()}\` (${humans} humans · ${bots} bots cached)`,
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'softban') {
+    if (!hasPerm(message, PermissionFlagsBits.BanMembers)) {
+      await replyDenied(message, 'Ban Members');
+      return true;
+    }
+    const target = await resolveTargetUser(message, args[0]);
+    const reason = args.slice(1).join(' ').trim() || 'Softban (message purge).';
+    if (!target) {
+      await message.reply(`Usage: \`${prefix}softban <@user|id> [reason]\``).catch(() => {});
+      return true;
+    }
+    const member = await guild.members.fetch(target.id).catch(() => null);
+    const check = checkModHierarchy(message.member, target.id, member, guild);
+    if (!check.ok) {
+      await message.reply(check.reason).catch(() => {});
+      return true;
+    }
+    if (member && !member.bannable) {
+      await message.reply('Cannot softban this member.').catch(() => {});
+      return true;
+    }
+    await guild.members.ban(target.id, { reason, deleteMessageSeconds: 86400 });
+    await guild.bans.remove(target.id, 'Softban auto-unban').catch(() => {});
+    await message.reply(`Softbanned **${target.tag}** (1d messages purged).`).catch(() => {});
+    void logModAction(guild, {
+      action: 'Softban',
+      moderator: `${author} (\`${author.id}\`)`,
+      target: `${target.tag} (\`${target.id}\`)`,
+      detail: 'Purged 1d',
+      reason,
+      color: COLORS.WARNING,
+    });
     return true;
   }
 

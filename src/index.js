@@ -1,6 +1,6 @@
 'use strict';
 
-const { Client, Collection, GatewayIntentBits } = require('discord.js');
+const { Client, Collection, GatewayIntentBits, Partials } = require('discord.js');
 const { config, requireBotCredentials } = require('./config');
 const { closePool, ensureSchema } = require('./db/pool');
 const { destroyAll } = require('./music/manager');
@@ -34,9 +34,11 @@ async function main() {
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMembers,
       GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.GuildMessageReactions,
       GatewayIntentBits.GuildVoiceStates,
       GatewayIntentBits.MessageContent,
     ],
+    partials: [Partials.Message, Partials.Channel, Partials.Reaction],
   });
 
   client.commands = new Collection();

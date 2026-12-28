@@ -101,6 +101,24 @@ module.exports = {
     )
     .addSubcommand((sub) =>
       sub
+        .setName('softban')
+        .setDescription('Ban and immediately unban to purge recent spam messages.')
+        .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
+        .addIntegerOption((opt) => opt.setName('delete_days').setDescription('Days to purge (1-7, default 1).').setMinValue(1).setMaxValue(7))
+        .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('moderations')
+        .setDescription('List active timed-out members and remaining duration.')
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('listmods')
+        .setDescription('List server staff with Administrator or Moderate Members.')
+    )
+    .addSubcommand((sub) =>
+      sub
         .setName('announce')
         .setDescription('Send a structured announcement card with optional role/everyone ping.')
         .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
@@ -470,6 +488,105 @@ module.exports = {
       } catch (error) {
         await interaction.reply({ content: `Unable to unban \`${userId}\`: ${error.message}`, flags: EPHEMERAL });
       }
+      return;
+    }
+
+    if (sub === 'softban') {
+      const denied = requirePerm(interaction, PermissionFlagsBits.BanMembers, 'Ban Members');
+      if (denied) {
+        await interaction.reply({ content: denied, flags: EPHEMERAL });
+        return;
+      }
+      const targetUser = interaction.options.getUser('target', true);
+      const deleteDays = interaction.options.getInteger('delete_days') || 1;
+      const reason = interaction.options.getString('reason') || 'Softban (message purge).';
+      const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+      const check = checkModHierarchy(interaction.member, targetUser.id, member, interaction.guild);
+      if (!check.ok) {
+        await interaction.reply({ content: check.reason, flags: EPHEMERAL });
+        return;
+      }
+      if (member && !member.bannable) {
+        await interaction.reply({ content: 'Cannot softban this member (higher role or missing perms).', flags: EPHEMERAL });
+        return;
+      }
+      await interaction.guild.members.ban(targetUser.id, { reason, deleteMessageSeconds: deleteDays * 86400 });
+      await interaction.guild.bans.remove(targetUser.id, 'Softban auto-unban').catch(() => {});
+      const container = buildContainer({
+        color: COLORS.WARNING,
+        header: '## Member Softbanned',
+        sections: [`**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user} · **Purged** \`${deleteDays}d\``, `**Reason** ${reason}`],
+      });
+      await interaction.reply(v2Payload({ container }));
+      void logModAction(interaction.guild, {
+        action: 'Softban',
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${targetUser.tag} (\`${targetUser.id}\`)`,
+        detail: `Purged ${deleteDays}d`,
+        reason,
+        color: COLORS.WARNING,
+      });
+      return;
+    }
+
+    if (sub === 'moderations') {
+      const denied = requirePerm(interaction, PermissionFlagsBits.ModerateMembers, 'Moderate Members');
+      if (denied) {
+        await interaction.reply({ content: denied, flags: EPHEMERAL });
+        return;
+      }
+      await interaction.deferReply({ flags: EPHEMERAL });
+      await interaction.guild.members.fetch().catch(() => {});
+      const now = Date.now();
+      const timedOut = [...interaction.guild.members.cache.values()]
+        .filter((m) => m.communicationDisabledUntilTimestamp && m.communicationDisabledUntilTimestamp > now)
+        .sort((a, b) => a.communicationDisabledUntilTimestamp - b.communicationDisabledUntilTimestamp);
+
+      if (timedOut.length === 0) {
+        await interaction.editReply({ content: 'No active timeouts.' });
+        return;
+      }
+      const lines = timedOut.slice(0, 25).map((m) => {
+        const ts = Math.floor(m.communicationDisabledUntilTimestamp / 1000);
+        return `${m} (\`${m.id}\`) — expires <t:${ts}:R>`;
+      });
+      const container = buildContainer({
+        color: COLORS.WARNING,
+        header: `## Active Timeouts (${timedOut.length})`,
+        sections: [lines.join('\n')],
+      });
+      await interaction.editReply(v2Payload({ container, ephemeral: true }));
+      return;
+    }
+
+    if (sub === 'listmods') {
+      const denied = requirePerm(interaction, PermissionFlagsBits.ModerateMembers, 'Moderate Members');
+      if (denied) {
+        await interaction.reply({ content: denied, flags: EPHEMERAL });
+        return;
+      }
+      await interaction.deferReply({ flags: EPHEMERAL });
+      await interaction.guild.members.fetch().catch(() => {});
+      const staff = [...interaction.guild.members.cache.values()]
+        .filter(
+          (m) =>
+            !m.user.bot &&
+            (m.permissions.has(PermissionFlagsBits.Administrator) ||
+              m.permissions.has(PermissionFlagsBits.ModerateMembers))
+        )
+        .sort((a, b) => b.roles.highest.position - a.roles.highest.position);
+
+      const admins = staff.filter((m) => m.permissions.has(PermissionFlagsBits.Administrator)).map((m) => `${m}`);
+      const mods = staff.filter((m) => !m.permissions.has(PermissionFlagsBits.Administrator)).map((m) => `${m}`);
+      const container = buildContainer({
+        color: COLORS.BRAND,
+        header: `## Staff (${staff.length})`,
+        sections: [
+          `**Admin (${admins.length})**\n${admins.slice(0, 20).join(' ') || 'None'}`,
+          `**Mod (${mods.length})**\n${mods.slice(0, 25).join(' ') || 'None'}`,
+        ],
+      });
+      await interaction.editReply(v2Payload({ container, ephemeral: true }));
       return;
     }
 

@@ -20,6 +20,7 @@ const {
   generateMentionReply,
 } = require('../social/persona');
 const { handlePrefixCommand } = require('../prefix/router');
+const { enforceAutomod } = require('../features/automod');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const xpCooldowns = new Map();
@@ -211,6 +212,8 @@ module.exports = {
     let settings = null;
     try {
       settings = await getCachedGuildSettings(message.guild.id);
+      const blocked = await enforceAutomod(message, settings);
+      if (blocked) return;
       const handled = await handlePrefixCommand(message, settings);
       if (handled) return;
     } catch (error) {

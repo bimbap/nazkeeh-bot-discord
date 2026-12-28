@@ -76,7 +76,12 @@ async function setWelcomeChannel(guildId, channelId, message = null) {
 
 async function getGuildSettings(guildId) {
   const res = await query(
-    `SELECT guild_id, welcome_channel_id, welcome_message, audit_log_channel_id, auto_role_id, chatter_enabled, ambient_chatter_enabled, temp_vc_channel_id, temp_vc_category_id, command_prefix, updated_at
+    `SELECT guild_id, welcome_channel_id, welcome_message, goodbye_channel_id, goodbye_message,
+            audit_log_channel_id, auto_role_id, chatter_enabled, ambient_chatter_enabled,
+            temp_vc_channel_id, temp_vc_category_id, command_prefix,
+            starboard_channel_id, starboard_threshold,
+            automod_anti_invite, automod_max_mentions, automod_bad_words,
+            ticket_category_id, ticket_support_role_id, updated_at
      FROM discord_bot.guild_settings
      WHERE guild_id = $1`,
     [guildId]
@@ -690,6 +695,331 @@ async function finishGiveaway(messageId, winners) {
   return res.rows[0] || null;
 }
 
+// --- Goodbye ---
+async function setGoodbyeChannel(guildId, channelId, message = null) {
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, goodbye_channel_id, goodbye_message, updated_at)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       goodbye_channel_id = EXCLUDED.goodbye_channel_id,
+       goodbye_message = COALESCE(EXCLUDED.goodbye_message, discord_bot.guild_settings.goodbye_message),
+       updated_at = NOW()
+     RETURNING guild_id, goodbye_channel_id, goodbye_message`,
+    [guildId, channelId, message ? message.slice(0, 500) : null]
+  );
+  return res.rows[0];
+}
+
+async function disableGoodbyeChannel(guildId) {
+  const res = await query(
+    `UPDATE discord_bot.guild_settings
+     SET goodbye_channel_id = NULL, updated_at = NOW()
+     WHERE guild_id = $1`,
+    [guildId]
+  );
+  return (res.rowCount || 0) > 0;
+}
+
+// --- Starboard ---
+async function setStarboardConfig(guildId, channelId, threshold = 3) {
+  const safeThreshold = Math.min(25, Math.max(1, Math.floor(Number(threshold) || 3)));
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, starboard_channel_id, starboard_threshold, updated_at)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       starboard_channel_id = EXCLUDED.starboard_channel_id,
+       starboard_threshold = EXCLUDED.starboard_threshold,
+       updated_at = NOW()
+     RETURNING guild_id, starboard_channel_id, starboard_threshold`,
+    [guildId, channelId, safeThreshold]
+  );
+  return res.rows[0];
+}
+
+async function disableStarboard(guildId) {
+  const res = await query(
+    `UPDATE discord_bot.guild_settings
+     SET starboard_channel_id = NULL, updated_at = NOW()
+     WHERE guild_id = $1`,
+    [guildId]
+  );
+  return (res.rowCount || 0) > 0;
+}
+
+async function getStarboardEntry(guildId, sourceMessageId) {
+  const res = await query(
+    `SELECT * FROM discord_bot.starboard_entries
+     WHERE guild_id = $1 AND source_message_id = $2`,
+    [guildId, sourceMessageId]
+  );
+  return res.rows[0] || null;
+}
+
+async function upsertStarboardEntry({ guildId, sourceMessageId, sourceChannelId, starboardMessageId, starCount }) {
+  const res = await query(
+    `INSERT INTO discord_bot.starboard_entries (guild_id, source_message_id, source_channel_id, starboard_message_id, star_count)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (guild_id, source_message_id) DO UPDATE SET
+       starboard_message_id = EXCLUDED.starboard_message_id,
+       star_count = EXCLUDED.star_count
+     RETURNING *`,
+    [guildId, sourceMessageId, sourceChannelId, starboardMessageId, starCount]
+  );
+  return res.rows[0];
+}
+
+// --- Auto-Mod ---
+async function setAutomodAntiInvite(guildId, enabled) {
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, automod_anti_invite, updated_at)
+     VALUES ($1, $2, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       automod_anti_invite = EXCLUDED.automod_anti_invite,
+       updated_at = NOW()
+     RETURNING guild_id, automod_anti_invite`,
+    [guildId, Boolean(enabled)]
+  );
+  return res.rows[0];
+}
+
+async function setAutomodMaxMentions(guildId, max) {
+  const safeMax = Math.min(20, Math.max(0, Math.floor(Number(max) || 0)));
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, automod_max_mentions, updated_at)
+     VALUES ($1, $2, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       automod_max_mentions = EXCLUDED.automod_max_mentions,
+       updated_at = NOW()
+     RETURNING guild_id, automod_max_mentions`,
+    [guildId, safeMax]
+  );
+  return res.rows[0];
+}
+
+async function addAutomodBadWord(guildId, word) {
+  const clean = String(word || '').trim().toLowerCase().slice(0, 40);
+  if (!clean) throw new Error('Word cannot be empty.');
+  const settings = await getGuildSettings(guildId);
+  const current = Array.isArray(settings?.automod_bad_words) ? settings.automod_bad_words : [];
+  if (current.includes(clean)) return current;
+  if (current.length >= 50) throw new Error('Maximum of 50 blocked words reached.');
+  const next = [...current, clean];
+  await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, automod_bad_words, updated_at)
+     VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       automod_bad_words = EXCLUDED.automod_bad_words,
+       updated_at = NOW()`,
+    [guildId, JSON.stringify(next)]
+  );
+  return next;
+}
+
+async function removeAutomodBadWord(guildId, word) {
+  const clean = String(word || '').trim().toLowerCase();
+  const settings = await getGuildSettings(guildId);
+  const current = Array.isArray(settings?.automod_bad_words) ? settings.automod_bad_words : [];
+  if (!current.includes(clean)) return { removed: false, words: current };
+  const next = current.filter((w) => w !== clean);
+  await query(
+    `UPDATE discord_bot.guild_settings
+     SET automod_bad_words = $2::jsonb, updated_at = NOW()
+     WHERE guild_id = $1`,
+    [guildId, JSON.stringify(next)]
+  );
+  return { removed: true, words: next };
+}
+
+// --- Tickets ---
+async function setTicketConfig(guildId, categoryId = null, supportRoleId = null) {
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, ticket_category_id, ticket_support_role_id, updated_at)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       ticket_category_id = EXCLUDED.ticket_category_id,
+       ticket_support_role_id = EXCLUDED.ticket_support_role_id,
+       updated_at = NOW()
+     RETURNING guild_id, ticket_category_id, ticket_support_role_id`,
+    [guildId, categoryId, supportRoleId]
+  );
+  return res.rows[0];
+}
+
+async function getOpenTicketByUser(guildId, ownerId) {
+  const res = await query(
+    `SELECT * FROM discord_bot.tickets
+     WHERE guild_id = $1 AND owner_id = $2 AND status = 'open'
+     LIMIT 1`,
+    [guildId, ownerId]
+  );
+  return res.rows[0] || null;
+}
+
+async function getTicket(channelId) {
+  const res = await query(
+    `SELECT * FROM discord_bot.tickets WHERE channel_id = $1`,
+    [channelId]
+  );
+  return res.rows[0] || null;
+}
+
+async function createTicket(channelId, guildId, ownerId) {
+  const res = await query(
+    `INSERT INTO discord_bot.tickets (channel_id, guild_id, owner_id, status)
+     VALUES ($1, $2, $3, 'open')
+     RETURNING *`,
+    [channelId, guildId, ownerId]
+  );
+  return res.rows[0];
+}
+
+async function closeTicketRecord(channelId) {
+  const res = await query(
+    `UPDATE discord_bot.tickets
+     SET status = 'closed', closed_at = NOW()
+     WHERE channel_id = $1
+     RETURNING *`,
+    [channelId]
+  );
+  return res.rows[0] || null;
+}
+
+// --- Reminders ---
+async function createReminder({ guildId, channelId, userId, message, remindAt }) {
+  const res = await query(
+    `INSERT INTO discord_bot.reminders (guild_id, channel_id, user_id, message, remind_at)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING *`,
+    [guildId, channelId, userId, String(message || '').slice(0, 300), remindAt]
+  );
+  return res.rows[0];
+}
+
+async function getUserReminders(guildId, userId) {
+  const res = await query(
+    `SELECT id, channel_id, message, remind_at
+     FROM discord_bot.reminders
+     WHERE guild_id = $1 AND user_id = $2 AND sent = FALSE
+     ORDER BY remind_at ASC
+     LIMIT 15`,
+    [guildId, userId]
+  );
+  return res.rows;
+}
+
+async function cancelReminder(id, userId) {
+  const res = await query(
+    `DELETE FROM discord_bot.reminders
+     WHERE id = $1 AND user_id = $2 AND sent = FALSE`,
+    [id, userId]
+  );
+  return (res.rowCount || 0) > 0;
+}
+
+async function getDueReminders() {
+  const res = await query(
+    `SELECT * FROM discord_bot.reminders
+     WHERE sent = FALSE AND remind_at <= NOW()
+     ORDER BY remind_at ASC
+     LIMIT 25`
+  );
+  return res.rows;
+}
+
+async function markReminderSent(id) {
+  await query(
+    `UPDATE discord_bot.reminders SET sent = TRUE WHERE id = $1`,
+    [id]
+  );
+}
+
+// --- Server Tags ---
+async function setTag(guildId, name, content, createdBy) {
+  const cleanName = String(name || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40);
+  if (!cleanName) throw new Error('Tag name must use letters, numbers, - or _.');
+  const res = await query(
+    `INSERT INTO discord_bot.tags (guild_id, name, content, created_by, updated_at)
+     VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT (guild_id, name) DO UPDATE SET
+       content = EXCLUDED.content,
+       created_by = EXCLUDED.created_by,
+       updated_at = NOW()
+     RETURNING *`,
+    [guildId, cleanName, String(content || '').slice(0, 2000), createdBy]
+  );
+  return res.rows[0];
+}
+
+async function deleteTag(guildId, name) {
+  const cleanName = String(name || '').trim().toLowerCase();
+  const res = await query(
+    `DELETE FROM discord_bot.tags WHERE guild_id = $1 AND name = $2`,
+    [guildId, cleanName]
+  );
+  return (res.rowCount || 0) > 0;
+}
+
+async function getTag(guildId, name) {
+  const cleanName = String(name || '').trim().toLowerCase();
+  const res = await query(
+    `SELECT * FROM discord_bot.tags WHERE guild_id = $1 AND name = $2`,
+    [guildId, cleanName]
+  );
+  return res.rows[0] || null;
+}
+
+async function getTags(guildId) {
+  const res = await query(
+    `SELECT name, content, updated_at
+     FROM discord_bot.tags
+     WHERE guild_id = $1
+     ORDER BY name ASC
+     LIMIT 50`,
+    [guildId]
+  );
+  return res.rows;
+}
+
+// --- Self-Assignable Roles ---
+async function addSelfRole(guildId, roleId, description = null) {
+  const res = await query(
+    `INSERT INTO discord_bot.self_roles (guild_id, role_id, description)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (guild_id, role_id) DO UPDATE SET
+       description = EXCLUDED.description
+     RETURNING *`,
+    [guildId, roleId, description ? String(description).slice(0, 100) : null]
+  );
+  return res.rows[0];
+}
+
+async function removeSelfRole(guildId, roleId) {
+  const res = await query(
+    `DELETE FROM discord_bot.self_roles WHERE guild_id = $1 AND role_id = $2`,
+    [guildId, roleId]
+  );
+  return (res.rowCount || 0) > 0;
+}
+
+async function getSelfRoles(guildId) {
+  const res = await query(
+    `SELECT role_id, description FROM discord_bot.self_roles
+     WHERE guild_id = $1
+     ORDER BY created_at ASC
+     LIMIT 25`,
+    [guildId]
+  );
+  return res.rows;
+}
+
+async function isSelfRole(guildId, roleId) {
+  const res = await query(
+    `SELECT 1 FROM discord_bot.self_roles WHERE guild_id = $1 AND role_id = $2`,
+    [guildId, roleId]
+  );
+  return (res.rowCount || 0) > 0;
+}
+
 module.exports = {
   xpForLevel,
   calculateLevelFromXp,
@@ -703,10 +1033,38 @@ module.exports = {
   setWelcomeChannel,
   getWelcomeSettings,
   disableWelcomeChannel,
+  setGoodbyeChannel,
+  disableGoodbyeChannel,
   setAuditLogChannel,
   disableAuditLogChannel,
   setAutoRole,
   disableAutoRole,
+  setStarboardConfig,
+  disableStarboard,
+  getStarboardEntry,
+  upsertStarboardEntry,
+  setAutomodAntiInvite,
+  setAutomodMaxMentions,
+  addAutomodBadWord,
+  removeAutomodBadWord,
+  setTicketConfig,
+  getOpenTicketByUser,
+  getTicket,
+  createTicket,
+  closeTicketRecord,
+  createReminder,
+  getUserReminders,
+  cancelReminder,
+  getDueReminders,
+  markReminderSent,
+  setTag,
+  deleteTag,
+  getTag,
+  getTags,
+  addSelfRole,
+  removeSelfRole,
+  getSelfRoles,
+  isSelfRole,
   setLevelRole,
   removeLevelRole,
   getLevelRoles,

@@ -4,6 +4,7 @@ const { Events } = require('discord.js');
 const { config } = require('../config');
 const { getPresenceStatuses } = require('../social/persona');
 const { startGiveawayScheduler } = require('../features/giveaway');
+const { startReminderScheduler } = require('../features/reminder');
 
 const PRESENCE_ROTATE_MS = 5 * 60 * 1000;
 
@@ -30,6 +31,7 @@ module.exports = {
 
     applyStatus();
     startGiveawayScheduler(client);
+    startReminderScheduler(client);
     const timer = setInterval(applyStatus, PRESENCE_ROTATE_MS);
     if (typeof timer.unref === 'function') {
       timer.unref();

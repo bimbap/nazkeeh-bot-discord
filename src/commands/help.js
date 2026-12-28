@@ -11,15 +11,19 @@ const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const GROUPS = [
   { key: 'bot', label: 'Bot', summary: '`/bot [menu]` — About, Stats, Features, Changelog', requiredPerm: null },
-  { key: 'server', label: 'Server', summary: '`/server [menu]` — Info, Status, Icon, Roles, Emojis', requiredPerm: null },
+  { key: 'server', label: 'Server', summary: '`/server [menu]` — Info, Status, Icon, Roles, Emojis, Role Info, Members', requiredPerm: null },
   { key: 'user', label: 'Profile', summary: '`/myinfo [menu]` · `/user [menu]`', requiredPerm: null },
+  { key: 'roles', label: 'Self-Roles', summary: '`/roles [action]` — List, Join, Leave', requiredPerm: null },
   { key: 'music', label: 'Music', summary: '`/music [action]` — Play, Queue, Volume, Loop', requiredPerm: null },
   { key: 'level', label: 'Leveling', summary: '`/level [menu]` — Rank, Leaderboard, Daily, Rewards', requiredPerm: null },
+  { key: 'remind', label: 'Reminders', summary: '`/remind` — Set, List, Cancel', requiredPerm: null },
+  { key: 'tag', label: 'Tags', summary: '`/tag [name]` — Server snippets & FAQ', requiredPerm: null },
   { key: 'poll', label: 'Polls', summary: '`/poll` — Button polls (2–4 options)', requiredPerm: null },
-  { key: 'fun', label: 'Fun', summary: '`/fun [menu]` — AFK, Gun', requiredPerm: null },
-  { key: 'mod', label: 'Moderation', summary: '`/mod` — Warn, Purge, Timeout, Kick, Ban, Announce, Lock', requiredPerm: PermissionFlagsBits.ModerateMembers },
-  { key: 'setup', label: 'Setup', summary: '`/setup` — Prefix, Welcome, Audit, Auto-role, Temp VC', requiredPerm: PermissionFlagsBits.ManageGuild },
-  { key: 'chatter', label: 'Chatter', summary: '`/chatter` — Toggles & custom triggers', requiredPerm: PermissionFlagsBits.ManageGuild },
+  { key: 'fun', label: 'Fun', summary: '`/fun [menu]` — AFK, Gun, 8-Ball, Flip, RPS, Color', requiredPerm: null },
+  { key: 'mod', label: 'Moderation', summary: '`/mod` — Warn, Purge, Softban, Timeout, Kick, Ban, Lock, Announce', requiredPerm: PermissionFlagsBits.ModerateMembers },
+  { key: 'automod', label: 'Auto-Mod', summary: '`/automod` — Invites, Mentions, Blocked words', requiredPerm: PermissionFlagsBits.ManageGuild },
+  { key: 'setup', label: 'Setup', summary: '`/setup` — Prefix, Welcome, Goodbye, Starboard, Self-Roles, Tickets', requiredPerm: PermissionFlagsBits.ManageGuild },
+  { key: 'chatter', label: 'Chatter', summary: '`/chatter` — Toggles, triggers & tags', requiredPerm: PermissionFlagsBits.ManageGuild },
   { key: 'giveaway', label: 'Giveaways', summary: '`/giveaway` — Start, End, Reroll', requiredPerm: PermissionFlagsBits.ManageGuild },
 ];
 
@@ -68,7 +72,7 @@ function buildHelpContainer(client, selected = 'overview', { memberPermissions =
     thumbnailUrl: client.user?.displayAvatarURL({ size: 256 }),
     sections: [
       lines.join('\n'),
-      `**Prefix** \`${prefix}\` (e.g. \`${prefix}help\`, \`${prefix}play\`, \`${prefix}rank\`)`,
+      `**Prefix** \`${prefix}\` (e.g. \`${prefix}help\`, \`${prefix}play\`, \`${prefix}remind\`)`,
     ],
     footer: `${visibleGroups.length} group(s) visible`,
   });
@@ -100,18 +104,35 @@ module.exports = {
   buildHelpMenu,
   data: new SlashCommandBuilder()
     .setName('help')
-    .setDescription('Command list filtered to your permissions.'),
+    .setDescription('Command list filtered to your permissions.')
+    .addStringOption((opt) =>
+      opt
+        .setName('command')
+        .setDescription('Inspect a specific command')
+        .setAutocomplete(true)
+    ),
+
+  async autocomplete(interaction) {
+    const focused = String(interaction.options.getFocused() || '').toLowerCase();
+    const visible = getVisibleGroups(interaction.memberPermissions);
+    const matches = visible
+      .filter((g) => g.key.includes(focused) || g.label.toLowerCase().includes(focused))
+      .slice(0, 25)
+      .map((g) => ({ name: `${g.key} — ${g.label}`, value: g.key }));
+    await interaction.respond(matches).catch(() => {});
+  },
 
   async execute(interaction) {
     const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);
     const prefix = settings?.command_prefix || 'n!';
+    const selected = interaction.options.getString('command') || 'overview';
     await interaction.reply(
       v2Payload({
-        container: buildHelpContainer(interaction.client, 'overview', {
+        container: buildHelpContainer(interaction.client, selected, {
           memberPermissions: interaction.memberPermissions,
           prefix,
         }),
-        actionRows: [buildHelpMenu('overview', interaction.memberPermissions)],
+        actionRows: [buildHelpMenu(selected, interaction.memberPermissions)],
         ephemeral: true,
       })
     );

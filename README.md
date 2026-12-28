@@ -9,9 +9,9 @@ A community Discord bot focused on voice playback, permission-gated moderation, 
 ## Capabilities
 
 - **Voice & Music** — Queue management, pause/resume, skip, shuffle, loop modes, live volume control (`1–150%`), and fallback source resolution.
-- **Moderation & Channel Controls** — Warning logs, purge, timeout/untimeout, kick, ban/unban, slowmode, lock/unlock, role/nickname management, announcements, and multi-channel broadcasts.
-- **Leveling & Rewards** — Message XP with anti-spam cooldowns, leaderboards, daily streaks, and automated role rewards.
-- **Events & Utilities** — Interactive button polls, restart-safe giveaways, AFK status, temporary voice channels, self-assignable role panels, and server/member inspection.
+- **Moderation & Auto-Mod** — Warning logs, purge, softban, timeout/untimeout, kick, ban/unban, active moderation list, slowmode, lock/unlock, auto-mod filters (invites, mentions, words), announcements, and broadcasts.
+- **Leveling & Community** — Message XP, leaderboards, daily streaks, role rewards, starboard, self-assignable roles, and server tags.
+- **Events & Utilities** — Polls, restart-safe giveaways, personal reminders, AFK status, welcome/goodbye cards, 1-click verification, private support tickets, and temporary voice channels.
 - **Bilingual Persona** — Weighted Indonesian & English context-index responses for mentions, greetings, and custom keyword triggers.
 - **Dual Interface** — Native Discord Components V2 cards with mobile-friendly layouts, slash commands (`/`), and a customizable per-server text prefix (`n!` by default).
 

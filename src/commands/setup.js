@@ -9,45 +9,70 @@ const {
   SlashCommandBuilder,
 } = require('discord.js');
 const {
+  addSelfRole,
   addXpIgnoredChannel,
   disableAuditLogChannel,
   disableAutoRole,
+  disableGoodbyeChannel,
+  disableStarboard,
   disableTempVc,
   disableWelcomeChannel,
   getGuildSettings,
+  getSelfRoles,
   removeLevelRole,
+  removeSelfRole,
   removeXpIgnoredChannel,
   setAuditLogChannel,
   setAutoRole,
   setCommandPrefix,
+  setGoodbyeChannel,
   setLevelRole,
+  setStarboardConfig,
   setTempVcConfig,
+  setTicketConfig,
   setWelcomeChannel,
 } = require('../db/repository');
 const { invalidateChatterCache } = require('../social/cache');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 
+function roleBlocked(role, guildId, botMember) {
+  return role.managed || role.id === guildId || (botMember && role.position >= botMember.roles.highest.position);
+}
+
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('setup')
-    .setDescription('Configure welcome, audit log, auto-role, Temp VC & button role panels.')
+    .setDescription('Configure server modules, panels, prefix, and self-roles.')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((sub) => sub.setName('status').setDescription('Show all server setup settings.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('prefix-set')
+        .setDescription('Set custom text command prefix (default: n!).')
+        .addStringOption((opt) => opt.setName('prefix').setDescription('1-5 chars, no spaces.').setMinLength(1).setMaxLength(5).setRequired(true))
+    )
     .addSubcommand((sub) =>
       sub
         .setName('welcome-set')
-        .setDescription('Set the welcome channel and optional custom message.')
+        .setDescription('Set welcome channel and optional message.')
         .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
         .addStringOption((opt) => opt.setName('message').setDescription('Supports {user}, {server}, {memberCount}.'))
     )
-    .addSubcommand((sub) => sub.setName('welcome-check').setDescription('Show current welcome channel.'))
     .addSubcommand((sub) => sub.setName('welcome-disable').setDescription('Disable welcome messages.'))
     .addSubcommand((sub) =>
       sub
+        .setName('goodbye-set')
+        .setDescription('Set goodbye channel and optional message.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addStringOption((opt) => opt.setName('message').setDescription('Supports {user}, {server}, {memberCount}.'))
+    )
+    .addSubcommand((sub) => sub.setName('goodbye-disable').setDescription('Disable goodbye messages.'))
+    .addSubcommand((sub) =>
+      sub
         .setName('auditlog-set')
-        .setDescription('Set audit log channel (deletes, edits, leaves).')
+        .setDescription('Set audit log channel.')
         .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
     )
-    .addSubcommand((sub) => sub.setName('auditlog-check').setDescription('Show current audit log channel.'))
     .addSubcommand((sub) => sub.setName('auditlog-disable').setDescription('Disable audit logging.'))
     .addSubcommand((sub) =>
       sub
@@ -55,7 +80,6 @@ module.exports = {
         .setDescription('Auto-assign a role when new members join.')
         .addRoleOption((opt) => opt.setName('role').setDescription('Role to assign.').setRequired(true))
     )
-    .addSubcommand((sub) => sub.setName('autorole-check').setDescription('Show current join auto-role.'))
     .addSubcommand((sub) => sub.setName('autorole-disable').setDescription('Disable join auto-role.'))
     .addSubcommand((sub) =>
       sub
@@ -64,13 +88,33 @@ module.exports = {
         .addChannelOption((opt) => opt.setName('channel').setDescription('Voice trigger channel.').addChannelTypes(ChannelType.GuildVoice).setRequired(true))
         .addChannelOption((opt) => opt.setName('category').setDescription('Optional category.').addChannelTypes(ChannelType.GuildCategory))
     )
-    .addSubcommand((sub) => sub.setName('tempvc-check').setDescription('Show current Temp VC config.'))
     .addSubcommand((sub) => sub.setName('tempvc-disable').setDescription('Disable Temp VC.'))
     .addSubcommand((sub) =>
       sub
+        .setName('starboard-set')
+        .setDescription('Enable starboard for messages reaching star reactions.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Starboard channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addIntegerOption((opt) => opt.setName('threshold').setDescription('Stars needed (1-25, default 3).').setMinValue(1).setMaxValue(25))
+    )
+    .addSubcommand((sub) => sub.setName('starboard-disable').setDescription('Disable starboard.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('selfrole-add')
+        .setDescription('Add a role to /roles self-assignable list.')
+        .addRoleOption((opt) => opt.setName('role').setDescription('Role to expose.').setRequired(true))
+        .addStringOption((opt) => opt.setName('description').setDescription('Short description.').setMaxLength(100))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('selfrole-remove')
+        .setDescription('Remove a role from /roles self-assignable list.')
+        .addRoleOption((opt) => opt.setName('role').setDescription('Role to remove.').setRequired(true))
+    )
+    .addSubcommand((sub) =>
+      sub
         .setName('level-reward-add')
-        .setDescription('Grant a role automatically when a member reaches a level.')
-        .addIntegerOption((opt) => opt.setName('level').setDescription('Target level (1-200).').setMinValue(1).setMaxValue(200).setRequired(true))
+        .setDescription('Grant a role automatically at a level.')
+        .addIntegerOption((opt) => opt.setName('level').setDescription('Level (1-200).').setMinValue(1).setMaxValue(200).setRequired(true))
         .addRoleOption((opt) => opt.setName('role').setDescription('Role to grant.').setRequired(true))
     )
     .addSubcommand((sub) =>
@@ -82,28 +126,19 @@ module.exports = {
     .addSubcommand((sub) =>
       sub
         .setName('xp-ignore')
-        .setDescription('Exclude a text channel from earning XP.')
+        .setDescription('Exclude a channel from earning XP.')
         .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
     )
     .addSubcommand((sub) =>
       sub
         .setName('xp-unignore')
-        .setDescription('Re-enable XP earning in a text channel.')
+        .setDescription('Re-enable XP earning in a channel.')
         .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
     )
     .addSubcommand((sub) =>
       sub
-        .setName('prefix-set')
-        .setDescription('Set custom text command prefix for this server (default: n!).')
-        .addStringOption((opt) =>
-          opt.setName('prefix').setDescription('New prefix (1-5 chars, no spaces).').setMinLength(1).setMaxLength(5).setRequired(true)
-        )
-    )
-    .addSubcommand((sub) => sub.setName('prefix-check').setDescription('Show current text command prefix.'))
-    .addSubcommand((sub) =>
-      sub
         .setName('rolepanel')
-        .setDescription('Post a button-based self-assignable role panel (1-5 roles).')
+        .setDescription('Post a button role panel (1-5 roles).')
         .addChannelOption((opt) => opt.setName('channel').setDescription('Destination channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
         .addStringOption((opt) => opt.setName('title').setDescription('Panel title.').setRequired(true))
         .addRoleOption((opt) => opt.setName('role1').setDescription('Role 1.').setRequired(true))
@@ -112,38 +147,68 @@ module.exports = {
         .addRoleOption((opt) => opt.setName('role4').setDescription('Role 4.'))
         .addRoleOption((opt) => opt.setName('role5').setDescription('Role 5.'))
         .addStringOption((opt) => opt.setName('description').setDescription('Optional description.'))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('verify-panel')
+        .setDescription('Post a 1-click verification button panel.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Destination channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addRoleOption((opt) => opt.setName('role').setDescription('Verified member role.').setRequired(true))
+        .addStringOption((opt) => opt.setName('title').setDescription('Optional panel title.'))
+        .addStringOption((opt) => opt.setName('description').setDescription('Optional panel description.'))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('ticket-panel')
+        .setDescription('Post a support ticket panel and save ticket settings.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Destination channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addChannelOption((opt) => opt.setName('category').setDescription('Category for ticket channels.').addChannelTypes(ChannelType.GuildCategory))
+        .addRoleOption((opt) => opt.setName('support_role').setDescription('Support staff role.'))
+        .addStringOption((opt) => opt.setName('title').setDescription('Optional panel title.'))
+        .addStringOption((opt) => opt.setName('description').setDescription('Optional panel description.'))
     ),
 
   async execute(interaction) {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
-      await interaction.reply({ content: 'You need **Manage Server** permission to configure server settings.', flags: EPHEMERAL });
+      await interaction.reply({ content: 'You need **Manage Server** permission.', flags: EPHEMERAL });
       return;
     }
 
     const sub = interaction.options.getSubcommand();
     const guildId = interaction.guildId;
-    const settings = await getGuildSettings(guildId);
+    const botMember = interaction.guild.members.me;
+
+    if (sub === 'status') {
+      await interaction.deferReply({ flags: EPHEMERAL });
+      const [settings, selfRoles] = await Promise.all([
+        getGuildSettings(guildId),
+        getSelfRoles(guildId),
+      ]);
+      const prefix = settings?.command_prefix || 'n!';
+      const fmtCh = (id) => (id ? `<#${id}>` : '○ Off');
+      const fmtRole = (id) => (id ? `<@&${id}>` : '○ Off');
+      const container = buildContainer({
+        color: COLORS.BRAND,
+        header: '## Setup Status',
+        sections: [
+          `**Prefix** \`${prefix}\`\n**Welcome** ${fmtCh(settings?.welcome_channel_id)}\n**Goodbye** ${fmtCh(settings?.goodbye_channel_id)}\n**Audit Log** ${fmtCh(settings?.audit_log_channel_id)}`,
+          `**Auto-Role** ${fmtRole(settings?.auto_role_id)}\n**Temp VC** ${fmtCh(settings?.temp_vc_channel_id)}\n**Starboard** ${settings?.starboard_channel_id ? `<#${settings.starboard_channel_id}> (★ ${settings.starboard_threshold || 3})` : '○ Off'}`,
+          `**Tickets** ${settings?.ticket_support_role_id ? `<@&${settings.ticket_support_role_id}>` : 'Staff default'} · **Self-Roles** \`${selfRoles.length}\``,
+        ],
+      });
+      await interaction.editReply(v2Payload({ container, ephemeral: true }));
+      return;
+    }
 
     if (sub === 'prefix-set') {
       const nextPrefix = interaction.options.getString('prefix', true);
       try {
         const saved = await setCommandPrefix(guildId, nextPrefix);
         invalidateChatterCache(guildId);
-        await interaction.reply({
-          content: `Server command prefix updated to \`${saved.command_prefix}\` (e.g. \`${saved.command_prefix}help\`, \`${saved.command_prefix}play\`).`,
-          flags: EPHEMERAL,
-        });
+        await interaction.reply({ content: `Prefix updated to \`${saved.command_prefix}\`.`, flags: EPHEMERAL });
       } catch (error) {
         await interaction.reply({ content: error.message, flags: EPHEMERAL });
       }
-      return;
-    }
-    if (sub === 'prefix-check') {
-      const active = settings?.command_prefix || 'n!';
-      await interaction.reply({
-        content: `Current command prefix: \`${active}\` (e.g. \`${active}help\`).`,
-        flags: EPHEMERAL,
-      });
       return;
     }
 
@@ -152,23 +217,28 @@ module.exports = {
       const msg = interaction.options.getString('message');
       await setWelcomeChannel(guildId, ch.id, msg);
       invalidateChatterCache(guildId);
-      await interaction.reply({ content: `Welcome channel set to ${ch}.`, flags: EPHEMERAL });
-      return;
-    }
-    if (sub === 'welcome-check') {
-      const template = settings?.welcome_message || 'Haloo {user}, selamat datang di **{server}**! Santai aja di sini, kamu member ke-#{memberCount} kita 🎉';
-      await interaction.reply({
-        content: settings?.welcome_channel_id
-          ? `Welcome channel: <#${settings.welcome_channel_id}>\nTemplate: \`${template}\``
-          : 'Welcome channel is currently disabled.',
-        flags: EPHEMERAL,
-      });
+      await interaction.reply({ content: `Welcome set to ${ch}.`, flags: EPHEMERAL });
       return;
     }
     if (sub === 'welcome-disable') {
       await disableWelcomeChannel(guildId);
       invalidateChatterCache(guildId);
-      await interaction.reply({ content: 'Welcome messages disabled.', flags: EPHEMERAL });
+      await interaction.reply({ content: 'Welcome disabled.', flags: EPHEMERAL });
+      return;
+    }
+
+    if (sub === 'goodbye-set') {
+      const ch = interaction.options.getChannel('channel', true);
+      const msg = interaction.options.getString('message');
+      await setGoodbyeChannel(guildId, ch.id, msg);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `Goodbye set to ${ch}.`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'goodbye-disable') {
+      await disableGoodbyeChannel(guildId);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: 'Goodbye disabled.', flags: EPHEMERAL });
       return;
     }
 
@@ -176,40 +246,25 @@ module.exports = {
       const ch = interaction.options.getChannel('channel', true);
       await setAuditLogChannel(guildId, ch.id);
       invalidateChatterCache(guildId);
-      await interaction.reply({ content: `Audit log channel set to ${ch}.`, flags: EPHEMERAL });
-      return;
-    }
-    if (sub === 'auditlog-check') {
-      await interaction.reply({
-        content: settings?.audit_log_channel_id ? `Audit log: <#${settings.audit_log_channel_id}>` : 'Audit logging is disabled.',
-        flags: EPHEMERAL,
-      });
+      await interaction.reply({ content: `Audit log set to ${ch}.`, flags: EPHEMERAL });
       return;
     }
     if (sub === 'auditlog-disable') {
       await disableAuditLogChannel(guildId);
       invalidateChatterCache(guildId);
-      await interaction.reply({ content: 'Audit logging disabled.', flags: EPHEMERAL });
+      await interaction.reply({ content: 'Audit log disabled.', flags: EPHEMERAL });
       return;
     }
 
     if (sub === 'autorole-set') {
       const role = interaction.options.getRole('role', true);
-      const botMember = interaction.guild.members.me;
-      if (role.managed || role.id === guildId || (botMember && role.position >= botMember.roles.highest.position)) {
-        await interaction.reply({ content: `Cannot assign ${role} (managed or above bot role).`, flags: EPHEMERAL });
+      if (roleBlocked(role, guildId, botMember)) {
+        await interaction.reply({ content: `Cannot assign ${role}.`, flags: EPHEMERAL });
         return;
       }
       await setAutoRole(guildId, role.id);
       invalidateChatterCache(guildId);
       await interaction.reply({ content: `Auto-role set to ${role}.`, flags: EPHEMERAL });
-      return;
-    }
-    if (sub === 'autorole-check') {
-      await interaction.reply({
-        content: settings?.auto_role_id ? `Auto-role: <@&${settings.auto_role_id}>` : 'Auto-role is disabled.',
-        flags: EPHEMERAL,
-      });
       return;
     }
     if (sub === 'autorole-disable') {
@@ -224,16 +279,7 @@ module.exports = {
       const cat = interaction.options.getChannel('category');
       await setTempVcConfig(guildId, ch.id, cat ? cat.id : null);
       invalidateChatterCache(guildId);
-      await interaction.reply({ content: `Temp VC trigger set to ${ch}${cat ? ` (category: **${cat.name}**)` : ''}.`, flags: EPHEMERAL });
-      return;
-    }
-    if (sub === 'tempvc-check') {
-      await interaction.reply({
-        content: settings?.temp_vc_channel_id
-          ? `Trigger VC: <#${settings.temp_vc_channel_id}>\nCategory: ${settings.temp_vc_category_id ? `<#${settings.temp_vc_category_id}>` : 'Same as trigger'}`
-          : 'Temp VC is disabled.',
-        flags: EPHEMERAL,
-      });
+      await interaction.reply({ content: `Temp VC trigger set to ${ch}.`, flags: EPHEMERAL });
       return;
     }
     if (sub === 'tempvc-disable') {
@@ -243,23 +289,58 @@ module.exports = {
       return;
     }
 
+    if (sub === 'starboard-set') {
+      const ch = interaction.options.getChannel('channel', true);
+      const threshold = interaction.options.getInteger('threshold') || 3;
+      await setStarboardConfig(guildId, ch.id, threshold);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `Starboard set to ${ch} (★ \`${threshold}\`).`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'starboard-disable') {
+      await disableStarboard(guildId);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: 'Starboard disabled.', flags: EPHEMERAL });
+      return;
+    }
+
+    if (sub === 'selfrole-add') {
+      const role = interaction.options.getRole('role', true);
+      const desc = interaction.options.getString('description');
+      if (roleBlocked(role, guildId, botMember)) {
+        await interaction.reply({ content: `Cannot manage ${role}.`, flags: EPHEMERAL });
+        return;
+      }
+      await addSelfRole(guildId, role.id, desc);
+      await interaction.reply({ content: `Added ${role} to \`/roles\`.`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'selfrole-remove') {
+      const role = interaction.options.getRole('role', true);
+      const removed = await removeSelfRole(guildId, role.id);
+      await interaction.reply({
+        content: removed ? `Removed ${role} from \`/roles\`.` : `${role} was not in \`/roles\`.`,
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+
     if (sub === 'level-reward-add') {
       const level = interaction.options.getInteger('level', true);
       const role = interaction.options.getRole('role', true);
-      const botMember = interaction.guild.members.me;
-      if (role.managed || role.id === guildId || (botMember && role.position >= botMember.roles.highest.position)) {
-        await interaction.reply({ content: `Cannot grant ${role} (managed or above bot role).`, flags: EPHEMERAL });
+      if (roleBlocked(role, guildId, botMember)) {
+        await interaction.reply({ content: `Cannot grant ${role}.`, flags: EPHEMERAL });
         return;
       }
       await setLevelRole(guildId, level, role.id);
-      await interaction.reply({ content: `Members reaching **Level ${level}** will receive ${role}.`, flags: EPHEMERAL });
+      await interaction.reply({ content: `Lv \`${level}\` reward set to ${role}.`, flags: EPHEMERAL });
       return;
     }
     if (sub === 'level-reward-remove') {
       const level = interaction.options.getInteger('level', true);
       const removed = await removeLevelRole(guildId, level);
       await interaction.reply({
-        content: removed ? `Removed reward for **Level ${level}**.` : `No reward set for **Level ${level}**.`,
+        content: removed ? `Removed reward for Lv \`${level}\`.` : `No reward set for Lv \`${level}\`.`,
         flags: EPHEMERAL,
       });
       return;
@@ -273,14 +354,63 @@ module.exports = {
     if (sub === 'xp-unignore') {
       const ch = interaction.options.getChannel('channel', true);
       await removeXpIgnoredChannel(guildId, ch.id);
-      await interaction.reply({ content: `XP re-enabled in ${ch}.`, flags: EPHEMERAL });
+      await interaction.reply({ content: `XP enabled in ${ch}.`, flags: EPHEMERAL });
+      return;
+    }
+
+    if (sub === 'verify-panel') {
+      const channel = interaction.options.getChannel('channel', true);
+      const role = interaction.options.getRole('role', true);
+      if (roleBlocked(role, guildId, botMember)) {
+        await interaction.reply({ content: `Cannot assign ${role}.`, flags: EPHEMERAL });
+        return;
+      }
+      const title = interaction.options.getString('title') || 'Verification';
+      const description = interaction.options.getString('description') || `Click below to verify and unlock access with ${role}.`;
+      const container = buildContainer({
+        color: COLORS.SUCCESS,
+        header: `## ${title.slice(0, 200)}`,
+        sections: [description.slice(0, 2000)],
+      });
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`verify_role:${role.id}`)
+          .setLabel('Verify')
+          .setStyle(ButtonStyle.Success)
+      );
+      await channel.send(v2Payload({ container, actionRows: [row] }));
+      await interaction.reply({ content: `Verify panel sent to ${channel}.`, flags: EPHEMERAL });
+      return;
+    }
+
+    if (sub === 'ticket-panel') {
+      const channel = interaction.options.getChannel('channel', true);
+      const category = interaction.options.getChannel('category');
+      const supportRole = interaction.options.getRole('support_role');
+      const title = interaction.options.getString('title') || 'Support Tickets';
+      const description = interaction.options.getString('description') || 'Click below to open a private ticket with server staff.';
+      await setTicketConfig(guildId, category ? category.id : null, supportRole ? supportRole.id : null);
+      invalidateChatterCache(guildId);
+      const container = buildContainer({
+        color: COLORS.BRAND,
+        header: `## ${title.slice(0, 200)}`,
+        sections: [description.slice(0, 2000)],
+      });
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('ticket_open')
+          .setLabel('Open Ticket')
+          .setStyle(ButtonStyle.Primary)
+      );
+      await channel.send(v2Payload({ container, actionRows: [row] }));
+      await interaction.reply({ content: `Ticket panel sent to ${channel}.`, flags: EPHEMERAL });
       return;
     }
 
     // rolepanel
     const channel = interaction.options.getChannel('channel', true);
     const title = interaction.options.getString('title', true);
-    const description = interaction.options.getString('description') || 'Click a button below to toggle your roles.';
+    const description = interaction.options.getString('description') || 'Select a button below to toggle a role.';
     const roles = [];
     const seen = new Set();
     for (let i = 1; i <= 5; i += 1) {
@@ -290,9 +420,8 @@ module.exports = {
         roles.push(role);
       }
     }
-    const botMember = interaction.guild.members.me;
     for (const role of roles) {
-      if (role.managed || role.id === guildId || (botMember && role.position >= botMember.roles.highest.position)) {
+      if (roleBlocked(role, guildId, botMember)) {
         await interaction.reply({ content: `Cannot manage ${role}.`, flags: EPHEMERAL });
         return;
       }
@@ -302,7 +431,6 @@ module.exports = {
       color: COLORS.BRAND,
       header: `## ${title.slice(0, 200)}`,
       sections: [description, roles.map((r) => `• ${r}`).join('\n')],
-      footer: 'Self-assignable role panel',
     });
     const row = new ActionRowBuilder().addComponents(
       roles.map((r) =>

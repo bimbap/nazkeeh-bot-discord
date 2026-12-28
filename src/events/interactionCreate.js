@@ -1,7 +1,24 @@
 'use strict';
 
-const { Events, PermissionFlagsBits } = require('discord.js');
-const { toggleGiveawayEntry, togglePollVote } = require('../db/repository');
+const {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ChannelType,
+  Events,
+  PermissionFlagsBits,
+} = require('discord.js');
+const {
+  closeTicketRecord,
+  createTicket,
+  getOpenTicketByUser,
+  getTicket,
+  isSelfRole,
+  toggleGiveawayEntry,
+  togglePollVote,
+} = require('../db/repository');
+const { logModAction } = require('../features/auditLog');
+const { buildRpsRow } = require('../commands/fun');
 const { buildGiveawayContainer, buildGiveawayRow } = require('../features/giveaway');
 const { buildPollButtons, buildPollContainer } = require('../features/poll');
 const { buildBotContainer, buildBotMenu } = require('../commands/bot');
@@ -23,6 +40,141 @@ const {
 const { buildLeaderboardContainer, buildLeaderboardMenu } = require('../commands/level');
 const { setLoop, setVolume, shuffle, skip, stop, togglePause } = require('../music/manager');
 const { COLORS, EPHEMERAL, V2_FLAG, buildContainer, v2Payload } = require('../ui/v2');
+
+async function handleVerifyRole(interaction) {
+  const roleId = interaction.customId.slice('verify_role:'.length);
+  const role = interaction.guild.roles.cache.get(roleId);
+  if (!role || role.managed || role.id === interaction.guildId) {
+    await interaction.reply({ content: 'Verification role is no longer available.', flags: EPHEMERAL });
+    return;
+  }
+  const botMember = interaction.guild.members.me;
+  if (botMember && role.position >= botMember.roles.highest.position) {
+    await interaction.reply({ content: `Cannot assign ${role} (above bot role).`, flags: EPHEMERAL });
+    return;
+  }
+  const member = await interaction.guild.members.fetch(interaction.user.id);
+  if (member.roles.cache.has(role.id)) {
+    await interaction.reply({ content: 'You are already verified.', flags: EPHEMERAL });
+    return;
+  }
+  await member.roles.add(role, '1-click verification panel');
+  await interaction.reply({ content: `Verified. Granted ${role}.`, flags: EPHEMERAL });
+}
+
+async function handleTicketOpen(interaction) {
+  const existing = await getOpenTicketByUser(interaction.guildId, interaction.user.id);
+  if (existing) {
+    const ch = interaction.guild.channels.cache.get(existing.channel_id);
+    if (ch) {
+      await interaction.reply({ content: `You already have an open ticket: ${ch}.`, flags: EPHEMERAL });
+      return;
+    }
+    await closeTicketRecord(existing.channel_id);
+  }
+
+  const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);
+  const cleanName = interaction.user.username.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20) || 'user';
+  const overwrites = [
+    { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+    {
+      id: interaction.user.id,
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+    },
+  ];
+  if (interaction.client.user) {
+    overwrites.push({
+      id: interaction.client.user.id,
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels],
+    });
+  }
+  if (settings?.ticket_support_role_id && interaction.guild.roles.cache.has(settings.ticket_support_role_id)) {
+    overwrites.push({
+      id: settings.ticket_support_role_id,
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+    });
+  }
+
+  const channel = await interaction.guild.channels.create({
+    name: `ticket-${cleanName}`,
+    type: ChannelType.GuildText,
+    parent: settings?.ticket_category_id || undefined,
+    permissionOverwrites: overwrites,
+  });
+
+  await createTicket(channel.id, interaction.guildId, interaction.user.id);
+  const container = buildContainer({
+    color: COLORS.BRAND,
+    header: `## Ticket — ${interaction.user.username}`,
+    sections: [
+      `Opened by ${interaction.user}${settings?.ticket_support_role_id ? ` · <@&${settings.ticket_support_role_id}>` : ''}\nDescribe your request below.`,
+    ],
+  });
+  const closeRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('ticket_close').setLabel('Close Ticket').setStyle(ButtonStyle.Danger)
+  );
+  await channel.send(v2Payload({ container, actionRows: [closeRow] }));
+  await interaction.reply({ content: `Ticket created: ${channel}.`, flags: EPHEMERAL });
+  void logModAction(interaction.guild, {
+    action: 'Ticket Open',
+    moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+    target: `${channel}`,
+    color: COLORS.BRAND,
+  });
+}
+
+async function handleTicketClose(interaction) {
+  const ticket = await getTicket(interaction.channelId);
+  if (!ticket) {
+    await interaction.reply({ content: 'This channel is not tracked as a ticket.', flags: EPHEMERAL });
+    return;
+  }
+  const canClose =
+    interaction.user.id === ticket.owner_id ||
+    Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels));
+  if (!canClose) {
+    await interaction.reply({ content: 'Only the ticket owner or staff can close this ticket.', flags: EPHEMERAL });
+    return;
+  }
+  await closeTicketRecord(interaction.channelId);
+  await interaction.reply({ content: 'Closing ticket in 3 seconds...' });
+  void logModAction(interaction.guild, {
+    action: 'Ticket Close',
+    moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+    target: `#${interaction.channel.name}`,
+    color: COLORS.NEUTRAL,
+  });
+  setTimeout(() => {
+    interaction.channel.delete('Ticket closed').catch(() => {});
+  }, 3000);
+}
+
+async function handleRpsButton(interaction) {
+  const [, userMove, ownerId] = interaction.customId.split(':');
+  if (interaction.user.id !== ownerId) {
+    await interaction.reply({ content: 'Start your own game with `/fun menu:RPS`.', flags: EPHEMERAL });
+    return;
+  }
+  const moves = ['rock', 'paper', 'scissors'];
+  const botMove = moves[Math.floor(Math.random() * moves.length)];
+  const beats = { rock: 'scissors', paper: 'rock', scissors: 'paper' };
+  let outcome = 'Draw';
+  let color = COLORS.NEUTRAL;
+  if (beats[userMove] === botMove) {
+    outcome = 'You Win';
+    color = COLORS.SUCCESS;
+  } else if (userMove !== botMove) {
+    outcome = 'Bot Wins';
+    color = COLORS.DANGER;
+  }
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const container = buildContainer({
+    color,
+    header: `## ${outcome}`,
+    sections: [`**You** ${cap(userMove)} · **Bot** ${cap(botMove)}`],
+  });
+  await interaction.update(v2Payload({ container, actionRows: [buildRpsRow(ownerId, true)] }));
+}
 
 async function handleRoleToggle(interaction) {
   const roleId = interaction.customId.slice('role_toggle:'.length);
@@ -247,6 +399,30 @@ async function handleSelectMenu(interaction) {
     return;
   }
 
+  if (id === 'self_role_pick') {
+    const roleId = value;
+    const allowed = await isSelfRole(interaction.guildId, roleId);
+    const role = interaction.guild.roles.cache.get(roleId);
+    if (!allowed || !role || role.managed || role.id === interaction.guildId) {
+      await interaction.reply({ content: 'This role is not available.', flags: EPHEMERAL });
+      return;
+    }
+    const botMember = interaction.guild.members.me;
+    if (botMember && role.position >= botMember.roles.highest.position) {
+      await interaction.reply({ content: `Cannot manage ${role} (above bot role).`, flags: EPHEMERAL });
+      return;
+    }
+    const member = await interaction.guild.members.fetch(interaction.user.id);
+    if (member.roles.cache.has(role.id)) {
+      await member.roles.remove(role, 'Self-role dropdown toggle');
+      await interaction.reply({ content: `Removed ${role}.`, flags: EPHEMERAL });
+    } else {
+      await member.roles.add(role, 'Self-role dropdown toggle');
+      await interaction.reply({ content: `Added ${role}.`, flags: EPHEMERAL });
+    }
+    return;
+  }
+
   if (id === 'lb_view') {
     if (value === 'self_rank') {
       const container = await buildUserLevelContainer(interaction.guildId, interaction.user);
@@ -263,6 +439,14 @@ module.exports = {
   name: Events.InteractionCreate,
 
   async execute(interaction) {
+    if (interaction.isAutocomplete()) {
+      const command = interaction.client.commands.get(interaction.commandName);
+      if (command && typeof command.autocomplete === 'function') {
+        await command.autocomplete(interaction).catch(() => {});
+      }
+      return;
+    }
+
     if (interaction.isStringSelectMenu()) {
       await handleSelectMenu(interaction).catch((error) => {
         console.error(`[select:${interaction.customId}]`, error.message);
@@ -278,6 +462,10 @@ module.exports = {
       try {
         if (id.startsWith('music_')) await handleMusicButton(interaction);
         else if (id.startsWith('role_toggle:')) await handleRoleToggle(interaction);
+        else if (id.startsWith('verify_role:')) await handleVerifyRole(interaction);
+        else if (id === 'ticket_open') await handleTicketOpen(interaction);
+        else if (id === 'ticket_close') await handleTicketClose(interaction);
+        else if (id.startsWith('rps_play:')) await handleRpsButton(interaction);
         else if (id.startsWith('poll_vote:')) await handlePollVote(interaction);
         else if (id === 'giveaway_join') await handleGiveawayJoin(interaction);
       } catch (error) {

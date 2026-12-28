@@ -3,11 +3,13 @@
 const { PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
 const {
   addCustomReply,
+  deleteTag,
   getCustomReplies,
   getGuildSettings,
   removeCustomReply,
   setAmbientChatterEnabled,
   setChatterEnabled,
+  setTag,
 } = require('../db/repository');
 const { invalidateChatterCache } = require('../social/cache');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
@@ -43,7 +45,20 @@ module.exports = {
         .setDescription('Remove a custom trigger.')
         .addStringOption((opt) => opt.setName('trigger').setDescription('Trigger keyword.').setRequired(true))
     )
-    .addSubcommand((sub) => sub.setName('list').setDescription('Show chatter config and custom triggers.')),
+    .addSubcommand((sub) => sub.setName('list').setDescription('Show chatter config and custom triggers.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('tag-set')
+        .setDescription('Create or update a server tag (/tag).')
+        .addStringOption((opt) => opt.setName('name').setDescription('Short tag name.').setMaxLength(40).setRequired(true))
+        .addStringOption((opt) => opt.setName('content').setDescription('Tag content.').setMaxLength(2000).setRequired(true))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('tag-delete')
+        .setDescription('Delete a server tag.')
+        .addStringOption((opt) => opt.setName('name').setDescription('Tag name to remove.').setRequired(true))
+    ),
 
   async execute(interaction) {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
@@ -97,6 +112,28 @@ module.exports = {
         content: removed
           ? `Removed trigger **\`${trigger.trim().toLowerCase()}\`**.`
           : `Trigger **\`${trigger.trim().toLowerCase()}\`** not found.`,
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+
+    if (sub === 'tag-set') {
+      const name = interaction.options.getString('name', true);
+      const content = interaction.options.getString('content', true);
+      try {
+        const saved = await setTag(guildId, name, content, interaction.user.id);
+        await interaction.reply({ content: `Saved tag \`${saved.name}\`.`, flags: EPHEMERAL });
+      } catch (error) {
+        await interaction.reply({ content: error.message, flags: EPHEMERAL });
+      }
+      return;
+    }
+
+    if (sub === 'tag-delete') {
+      const name = interaction.options.getString('name', true);
+      const removed = await deleteTag(guildId, name);
+      await interaction.reply({
+        content: removed ? `Deleted tag \`${name.trim().toLowerCase()}\`.` : `Tag \`${name}\` not found.`,
         flags: EPHEMERAL,
       });
       return;

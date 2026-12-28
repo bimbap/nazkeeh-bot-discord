@@ -21,7 +21,24 @@ function buildProgressBar(current, total, width = 10) {
   return `${'▰'.repeat(filled)}${'▱'.repeat(width - filled)}`;
 }
 
+function parseDurationMs(input) {
+  const text = String(input || '').trim().toLowerCase();
+  if (!text) return null;
+  const regex = /(\d+)\s*(d|h|m|s)/g;
+  const units = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1_000 };
+  let total = 0;
+  let matched = '';
+  let m;
+  while ((m = regex.exec(text)) !== null) {
+    total += Number(m[1]) * units[m[2]];
+    matched += m[0];
+  }
+  if (!matched || matched.replace(/\s+/g, '') !== text.replace(/\s+/g, '')) return null;
+  return total > 0 ? total : null;
+}
+
 module.exports = {
   formatDuration,
   buildProgressBar,
+  parseDurationMs,
 };

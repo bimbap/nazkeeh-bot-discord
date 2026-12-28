@@ -26,6 +26,15 @@ CREATE TABLE IF NOT EXISTS discord_bot.guild_settings (
   temp_vc_channel_id VARCHAR(32),
   temp_vc_category_id VARCHAR(32),
   command_prefix VARCHAR(10) NOT NULL DEFAULT 'n!',
+  goodbye_channel_id VARCHAR(32),
+  goodbye_message TEXT,
+  starboard_channel_id VARCHAR(32),
+  starboard_threshold INTEGER NOT NULL DEFAULT 3,
+  automod_anti_invite BOOLEAN NOT NULL DEFAULT FALSE,
+  automod_max_mentions INTEGER NOT NULL DEFAULT 0,
+  automod_bad_words JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ticket_category_id VARCHAR(32),
+  ticket_support_role_id VARCHAR(32),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -49,6 +58,33 @@ ALTER TABLE discord_bot.guild_settings
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS command_prefix VARCHAR(10) NOT NULL DEFAULT 'n!';
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS goodbye_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS goodbye_message TEXT;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS starboard_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS starboard_threshold INTEGER NOT NULL DEFAULT 3;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS automod_anti_invite BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS automod_max_mentions INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS automod_bad_words JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS ticket_category_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS ticket_support_role_id VARCHAR(32);
 
 CREATE TABLE IF NOT EXISTS discord_bot.user_levels (
   guild_id VARCHAR(32) NOT NULL,
@@ -139,3 +175,53 @@ CREATE TABLE IF NOT EXISTS discord_bot.giveaways (
 
 CREATE INDEX IF NOT EXISTS idx_discord_giveaways_active
   ON discord_bot.giveaways (ended, ends_at);
+
+CREATE TABLE IF NOT EXISTS discord_bot.reminders (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id VARCHAR(32) NOT NULL,
+  channel_id VARCHAR(32) NOT NULL,
+  user_id VARCHAR(32) NOT NULL,
+  message TEXT NOT NULL,
+  remind_at TIMESTAMPTZ NOT NULL,
+  sent BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_discord_reminders_due
+  ON discord_bot.reminders (sent, remind_at);
+
+CREATE TABLE IF NOT EXISTS discord_bot.tags (
+  guild_id VARCHAR(32) NOT NULL,
+  name VARCHAR(40) NOT NULL,
+  content TEXT NOT NULL,
+  created_by VARCHAR(32) NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (guild_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS discord_bot.self_roles (
+  guild_id VARCHAR(32) NOT NULL,
+  role_id VARCHAR(32) NOT NULL,
+  description VARCHAR(100),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (guild_id, role_id)
+);
+
+CREATE TABLE IF NOT EXISTS discord_bot.starboard_entries (
+  guild_id VARCHAR(32) NOT NULL,
+  source_message_id VARCHAR(32) NOT NULL,
+  source_channel_id VARCHAR(32) NOT NULL,
+  starboard_message_id VARCHAR(32) NOT NULL,
+  star_count INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (guild_id, source_message_id)
+);
+
+CREATE TABLE IF NOT EXISTS discord_bot.tickets (
+  channel_id VARCHAR(32) PRIMARY KEY,
+  guild_id VARCHAR(32) NOT NULL,
+  owner_id VARCHAR(32) NOT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'open',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  closed_at TIMESTAMPTZ
+);
