@@ -108,28 +108,25 @@ module.exports = {
   buildUserMediaContainer,
   data: new SlashCommandBuilder()
     .setName('user')
-    .setDescription('Inspect member profile, avatar, or banner.')
-    .addSubcommand((sub) =>
-      sub
-        .setName('info')
-        .setDescription('Show structured member profile card.')
-        .addUserOption((opt) => opt.setName('target').setDescription('Target member (defaults to you).'))
+    .setDescription('Inspect member profile, XP rank, avatar, or banner.')
+    .addStringOption((opt) =>
+      opt
+        .setName('menu')
+        .setDescription('Pick what you want to inspect')
+        .setRequired(true)
+        .addChoices(
+          { name: 'Info — Profile card', value: 'info' },
+          { name: 'Rank — Level & XP progress', value: 'rank' },
+          { name: 'Avatar — Full avatar', value: 'avatar' },
+          { name: 'Banner — Profile banner', value: 'banner' }
+        )
     )
-    .addSubcommand((sub) =>
-      sub
-        .setName('banner')
-        .setDescription('Show a member profile banner.')
-        .addUserOption((opt) => opt.setName('target').setDescription('Target member (defaults to you).'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('avatar')
-        .setDescription('Show a member avatar in full resolution.')
-        .addUserOption((opt) => opt.setName('target').setDescription('Target member (defaults to you).'))
+    .addUserOption((opt) =>
+      opt.setName('target').setDescription('Target member (defaults to you).')
     ),
 
   async execute(interaction) {
-    const sub = interaction.options.getSubcommand();
+    const sub = interaction.options.getString('menu', true);
     const target = interaction.options.getUser('target') || interaction.user;
 
     if (sub === 'info') {
@@ -137,6 +134,12 @@ module.exports = {
       await interaction.reply(
         v2Payload({ container, actionRows: [buildUserInspectMenu(target.id)] })
       );
+      return;
+    }
+
+    if (sub === 'rank') {
+      const container = await buildUserLevelContainer(interaction.guildId, target);
+      await interaction.reply(v2Payload({ container }));
       return;
     }
 

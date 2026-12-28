@@ -8,21 +8,25 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('fun')
     .setDescription('Fun & social commands (AFK status, avatar memes).')
-    .addSubcommand((sub) =>
-      sub
-        .setName('afk')
-        .setDescription('Set your AFK status (auto-cleared when you chat again).')
-        .addStringOption((opt) => opt.setName('reason').setDescription('Optional AFK reason.'))
+    .addStringOption((opt) =>
+      opt
+        .setName('menu')
+        .setDescription('Pick a fun command')
+        .setRequired(true)
+        .addChoices(
+          { name: 'AFK — Set AFK status (optional reason)', value: 'afk' },
+          { name: 'Gun — Avatar meme (optional user)', value: 'gun' }
+        )
     )
-    .addSubcommand((sub) =>
-      sub
-        .setName('gun')
-        .setDescription('Generate a playful gun meme using a member avatar.')
-        .addUserOption((opt) => opt.setName('user').setDescription('Target member (defaults to you).'))
+    .addStringOption((opt) =>
+      opt.setName('reason').setDescription('Optional AFK reason (for AFK).')
+    )
+    .addUserOption((opt) =>
+      opt.setName('user').setDescription('Target member (for Gun meme).')
     ),
 
   async execute(interaction) {
-    const sub = interaction.options.getSubcommand();
+    const sub = interaction.options.getString('menu', true);
 
     if (sub === 'afk') {
       const reason = interaction.options.getString('reason') || 'AFK';

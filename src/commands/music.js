@@ -24,65 +24,57 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('music')
     .setDescription('Play and control music in voice channels.')
-    .addSubcommand((sub) =>
-      sub
-        .setName('play')
-        .setDescription('Play a song or add it to the queue.')
-        .addStringOption((opt) =>
-          opt.setName('query').setDescription('Song title or direct URL.').setRequired(true)
+    .addStringOption((opt) =>
+      opt
+        .setName('action')
+        .setDescription('Pick a music action')
+        .setRequired(true)
+        .addChoices(
+          { name: 'Play — Play song or URL (fill query)', value: 'play' },
+          { name: 'Pause / Resume', value: 'pause' },
+          { name: 'Skip — Next track', value: 'skip' },
+          { name: 'Stop — Disconnect & clear', value: 'stop' },
+          { name: 'Queue — Show queue', value: 'queue' },
+          { name: 'Now Playing — Current track', value: 'nowplaying' },
+          { name: 'Shuffle — Shuffle queue', value: 'shuffle' },
+          { name: 'Volume — Set 1-150% (fill number)', value: 'volume' },
+          { name: 'Loop: Off', value: 'loop_off' },
+          { name: 'Loop: Current Track', value: 'loop_track' },
+          { name: 'Loop: Whole Queue', value: 'loop_queue' },
+          { name: 'Remove — Remove track # (fill number)', value: 'remove' }
         )
     )
-    .addSubcommand((sub) => sub.setName('pause').setDescription('Pause or resume playback.'))
-    .addSubcommand((sub) => sub.setName('skip').setDescription('Skip the currently playing track.'))
-    .addSubcommand((sub) => sub.setName('stop').setDescription('Stop playback, clear queue & leave voice.'))
-    .addSubcommand((sub) =>
-      sub
-        .setName('volume')
-        .setDescription('View or change live playback volume (1-150%).')
-        .addIntegerOption((opt) =>
-          opt.setName('percent').setDescription('Volume percentage (1-150).').setMinValue(1).setMaxValue(150)
-        )
+    .addStringOption((opt) =>
+      opt.setName('query').setDescription('Song title or direct URL (for Play).')
     )
-    .addSubcommand((sub) => sub.setName('queue').setDescription('Display the current music queue.'))
-    .addSubcommand((sub) => sub.setName('nowplaying').setDescription('Show currently playing track details.'))
-    .addSubcommand((sub) =>
-      sub
-        .setName('loop')
-        .setDescription('Set music loop mode.')
-        .addStringOption((opt) =>
-          opt
-            .setName('mode')
-            .setDescription('Loop behavior.')
-            .setRequired(true)
-            .addChoices(
-              { name: 'Off', value: 'off' },
-              { name: 'Current Track', value: 'track' },
-              { name: 'Whole Queue', value: 'queue' }
-            )
-        )
-    )
-    .addSubcommand((sub) => sub.setName('shuffle').setDescription('Shuffle upcoming tracks in the queue.'))
-    .addSubcommand((sub) =>
-      sub
-        .setName('remove')
-        .setDescription('Remove an upcoming track by queue position.')
-        .addIntegerOption((opt) =>
-          opt.setName('position').setDescription('1-based position shown in /music queue.').setMinValue(1).setRequired(true)
-        )
+    .addIntegerOption((opt) =>
+      opt
+        .setName('number')
+        .setDescription('Volume % (1-150) for Volume, or position # for Remove.')
+        .setMinValue(1)
+        .setMaxValue(150)
     ),
 
   async execute(interaction) {
-    const sub = interaction.options.getSubcommand();
+    const sub = interaction.options.getString('action', true);
 
     if (sub === 'play') {
+      const query = interaction.options.getString('query');
+      if (!query || !query.trim()) {
+        await interaction.reply({
+          content: 'Isi opsi `query` dulu ya, contoh: `/music action:Play query:RADWIMPS Yuzutsu`',
+          flags: EPHEMERAL,
+        });
+        return;
+      }
+
       const voiceChannel = interaction.member?.voice?.channel;
       if (!voiceChannel) {
-        await interaction.reply({ content: 'Join a voice channel first before using `/music play`.', flags: EPHEMERAL });
+        await interaction.reply({ content: 'Join a voice channel first before using `/music`.', flags: EPHEMERAL });
         return;
       }
 
       await interaction.deferReply();
-      const query = interaction.options.getString('query', true);
 
       try {
         const result = await enqueue(
@@ -144,7 +136,7 @@ module.exports = {
         await interaction.reply({ content: 'No active music session.', flags: EPHEMERAL });
         return;
       }
-      const percent = interaction.options.getInteger('percent');
+      const percent = interaction.options.getInteger('number');
       if (percent === null) {
         await interaction.reply({ content: `🔊 Current volume: **${queue.volume ?? 100}%**`, flags: EPHEMERAL });
         return;
@@ -154,8 +146,8 @@ module.exports = {
       return;
     }
 
-    if (sub === 'loop') {
-      const mode = interaction.options.getString('mode', true);
+    if (sub.startsWith('loop_')) {
+      const mode = sub.slice(5);
       const updated = setLoop(interaction.guildId, mode);
       await interaction.reply({
         content: updated ? `🔁 Loop mode set to **${updated.toUpperCase()}**.` : 'No active music session.',
@@ -178,12 +170,16 @@ module.exports = {
     }
 
     if (sub === 'remove') {
-      const position = interaction.options.getInteger('position', true);
+      const position = interaction.options.getInteger('number');
+      if (position === null) {
+        await interaction.reply({ content: 'Isi opsi `number` dengan nomor urut lagu di queue.', flags: EPHEMERAL });
+        return;
+      }
       const removed = removeTrack(interaction.guildId, position);
       await interaction.reply({
         content: removed
           ? `🗑️ Removed **${removed.title}** (position \`#${position}\`).`
-          : `Invalid position \`#${position}\`. Check \`/music queue\`.`,
+          : `Invalid position \`#${position}\`. Check \`/music action:Queue\`.`,
         flags: removed ? undefined : EPHEMERAL,
       });
       return;

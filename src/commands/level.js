@@ -2,22 +2,16 @@
 
 const {
   ActionRowBuilder,
-  ChannelType,
-  PermissionFlagsBits,
   SlashCommandBuilder,
   StringSelectMenuBuilder,
 } = require('discord.js');
 const {
-  addXpIgnoredChannel,
   claimDailyXp,
   getEarnedLevelRoles,
   getLeaderboard,
   getLevelRoles,
   getUserLevel,
   getXpIgnoredChannels,
-  removeLevelRole,
-  removeXpIgnoredChannel,
-  setLevelRole,
 } = require('../db/repository');
 const { buildUserLevelContainer } = require('./user');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
@@ -48,7 +42,7 @@ async function buildLeaderboardContainer(guild, userId, limit = 10) {
     return buildContainer({
       color: COLORS.GOLD,
       header: `## 🏆 ${guild.name} — XP Leaderboard`,
-      sections: ['Nobody is on the leaderboard yet. Start chatting or claim `/level daily`!'],
+      sections: ['Nobody is on the leaderboard yet. Start chatting or claim `/level menu:Daily`!'],
     });
   }
 
@@ -72,51 +66,25 @@ module.exports = {
   buildLeaderboardContainer,
   data: new SlashCommandBuilder()
     .setName('level')
-    .setDescription('XP leveling, daily streak rewards, leaderboard & admin config.')
-    .addSubcommand((sub) =>
-      sub
-        .setName('rank')
-        .setDescription('Check your or another member level and XP progress.')
-        .addUserOption((opt) => opt.setName('user').setDescription('Target member (defaults to you).'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('leaderboard')
-        .setDescription('Show the top XP members in this server.')
-        .addIntegerOption((opt) =>
-          opt.setName('limit').setDescription('Number of members (1-20).').setMinValue(1).setMaxValue(20)
+    .setDescription('XP leveling, daily streak rewards & leaderboard.')
+    .addStringOption((opt) =>
+      opt
+        .setName('menu')
+        .setDescription('Pick a leveling menu')
+        .setRequired(true)
+        .addChoices(
+          { name: 'Rank — Check XP & level', value: 'rank' },
+          { name: 'Leaderboard — Top 10 XP', value: 'leaderboard' },
+          { name: 'Daily — Claim daily XP streak', value: 'daily' },
+          { name: 'Rewards — Level roles & ignored channels', value: 'rewards' }
         )
     )
-    .addSubcommand((sub) => sub.setName('daily').setDescription('Claim your daily XP bonus and streak!'))
-    .addSubcommand((sub) => sub.setName('rewards').setDescription('List level reward roles and ignored channels.'))
-    .addSubcommand((sub) =>
-      sub
-        .setName('reward-add')
-        .setDescription('[Admin] Grant a role automatically at a target level.')
-        .addIntegerOption((opt) => opt.setName('level').setDescription('Target level (1-200).').setMinValue(1).setMaxValue(200).setRequired(true))
-        .addRoleOption((opt) => opt.setName('role').setDescription('Role to grant.').setRequired(true))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('reward-remove')
-        .setDescription('[Admin] Remove a level reward role.')
-        .addIntegerOption((opt) => opt.setName('level').setDescription('Level to unmap.').setMinValue(1).setMaxValue(200).setRequired(true))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('ignore-channel')
-        .setDescription('[Admin] Exclude a channel from earning XP.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('unignore-channel')
-        .setDescription('[Admin] Re-enable XP earning in a channel.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+    .addUserOption((opt) =>
+      opt.setName('user').setDescription('Target member for Rank (defaults to you).')
     ),
 
   async execute(interaction) {
-    const sub = interaction.options.getSubcommand();
+    const sub = interaction.options.getString('menu', true);
 
     if (sub === 'rank') {
       const target = interaction.options.getUser('user') || interaction.user;
@@ -126,8 +94,7 @@ module.exports = {
     }
 
     if (sub === 'leaderboard') {
-      const limit = interaction.options.getInteger('limit') || 10;
-      const container = await buildLeaderboardContainer(interaction.guild, interaction.user.id, limit);
+      const container = await buildLeaderboardContainer(interaction.guild, interaction.user.id, 10);
       await interaction.reply(v2Payload({ container, actionRows: [buildLeaderboardMenu()] }));
       return;
     }
@@ -176,66 +143,21 @@ module.exports = {
       return;
     }
 
-    if (sub === 'rewards') {
-      const [rewards, ignored] = await Promise.all([
-        getLevelRoles(interaction.guildId),
-        getXpIgnoredChannels(interaction.guildId),
-      ]);
-      const rewardText = rewards.length > 0
-        ? rewards.map((r) => `• Level \`${r.level}\` → <@&${r.roleId}>`).join('\n')
-        : 'None configured.';
-      const ignoredText = ignored.length > 0 ? ignored.map((id) => `<#${id}>`).join(', ') : 'None configured.';
+    const [rewards, ignored] = await Promise.all([
+      getLevelRoles(interaction.guildId),
+      getXpIgnoredChannels(interaction.guildId),
+    ]);
+    const rewardText = rewards.length > 0
+      ? rewards.map((r) => `• Level \`${r.level}\` → <@&${r.roleId}>`).join('\n')
+      : 'None configured.';
+    const ignoredText = ignored.length > 0 ? ignored.map((id) => `<#${id}>`).join(', ') : 'None configured.';
 
-      const container = buildContainer({
-        color: COLORS.GOLD,
-        header: '## ⚙️ Leveling Configuration',
-        sections: [`**Level Reward Roles:**\n${rewardText}`, `**XP-Ignored Channels:**\n${ignoredText}`],
-      });
-      await interaction.reply(v2Payload({ container, ephemeral: true }));
-      return;
-    }
-
-    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
-      await interaction.reply({ content: 'Kamu butuh izin **Manage Server** untuk subcommand ini.', flags: EPHEMERAL });
-      return;
-    }
-
-    if (sub === 'reward-add') {
-      const level = interaction.options.getInteger('level', true);
-      const role = interaction.options.getRole('role', true);
-      const botMember = interaction.guild.members.me;
-      if (role.managed || role.id === interaction.guildId) {
-        await interaction.reply({ content: 'Choose a regular assignable role.', flags: EPHEMERAL });
-        return;
-      }
-      if (botMember && role.position >= botMember.roles.highest.position) {
-        await interaction.reply({ content: `Cannot grant ${role} (above bot role).`, flags: EPHEMERAL });
-        return;
-      }
-      await setLevelRole(interaction.guildId, level, role.id);
-      await interaction.reply({ content: `Members reaching **Level ${level}** will receive ${role}.`, flags: EPHEMERAL });
-      return;
-    }
-
-    if (sub === 'reward-remove') {
-      const level = interaction.options.getInteger('level', true);
-      const removed = await removeLevelRole(interaction.guildId, level);
-      await interaction.reply({
-        content: removed ? `Removed reward for **Level ${level}**.` : `No reward set for **Level ${level}**.`,
-        flags: EPHEMERAL,
-      });
-      return;
-    }
-
-    if (sub === 'ignore-channel') {
-      const channel = interaction.options.getChannel('channel', true);
-      await addXpIgnoredChannel(interaction.guildId, channel.id);
-      await interaction.reply({ content: `XP disabled in ${channel}.`, flags: EPHEMERAL });
-      return;
-    }
-
-    const channel = interaction.options.getChannel('channel', true);
-    await removeXpIgnoredChannel(interaction.guildId, channel.id);
-    await interaction.reply({ content: `XP re-enabled in ${channel}.`, flags: EPHEMERAL });
+    const container = buildContainer({
+      color: COLORS.GOLD,
+      header: '## ⚙️ Leveling Configuration',
+      sections: [`**Level Reward Roles:**\n${rewardText}`, `**XP-Ignored Channels:**\n${ignoredText}`],
+      footer: 'Admins can configure via /setup level-reward-* and /setup xp-*',
+    });
+    await interaction.reply(v2Payload({ container, ephemeral: true }));
   },
 };

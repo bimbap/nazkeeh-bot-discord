@@ -129,14 +129,22 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('server')
     .setDescription('Server information, live bot status, roles, emojis & icon.')
-    .addSubcommand((sub) => sub.setName('info').setDescription('Show structured server overview card.'))
-    .addSubcommand((sub) => sub.setName('status').setDescription('Show live bot health, ping, uptime & DB status.'))
-    .addSubcommand((sub) => sub.setName('icon').setDescription('Display full-size server icon.'))
-    .addSubcommand((sub) => sub.setName('roles').setDescription('List all roles in this server.'))
-    .addSubcommand((sub) => sub.setName('emojis').setDescription('Preview custom emojis in this server.')),
+    .addStringOption((opt) =>
+      opt
+        .setName('menu')
+        .setDescription('Pick what you want to view')
+        .setRequired(true)
+        .addChoices(
+          { name: 'Info — Server overview', value: 'info' },
+          { name: 'Status — Bot ping, uptime & DB', value: 'status' },
+          { name: 'Icon — Full server icon', value: 'icon' },
+          { name: 'Roles — List server roles', value: 'roles' },
+          { name: 'Emojis — Server custom emojis', value: 'emojis' }
+        )
+    ),
 
   async execute(interaction) {
-    const sub = interaction.options.getSubcommand();
+    const sub = interaction.options.getString('menu', true);
     const { guild } = interaction;
 
     if (sub === 'info') {

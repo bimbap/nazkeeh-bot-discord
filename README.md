@@ -17,16 +17,16 @@ Inspired by the original [`Ikkaru/Nazkeeh-Bot-v13`](https://github.com/Ikkaru/Na
 
 | Command | Subcommands & Description |
 |---|---|
-| **`/server`** | `info`, `status`, `icon`, `roles`, `emojis` — server overview with accurate human/bot counts & inspect dropdown |
-| **`/user`** | `info [target]`, `banner [target]`, `avatar [target]` — member card with profile/XP/roles/media dropdown |
+| **`/server [menu]`** | Single-row choice picker: `Info`, `Status`, `Icon`, `Roles`, `Emojis` (with inspect dropdown) |
+| **`/user [menu]`** | Single-row choice picker: `Info`, `Rank`, `Avatar`, `Banner` (+ optional `target`) |
 | **`/myinfo`** | Standalone personal dashboard (rank, XP bar, daily streak, warnings, AFK status & roles) |
-| **`/music`** | `play`, `pause`, `skip`, `stop`, `volume [1..150]`, `queue`, `nowplaying`, `loop`, `shuffle`, `remove` |
-| **`/level`** | `rank`, `leaderboard`, `daily`, `rewards`, `reward-add`, `reward-remove`, `ignore-channel`, `unignore-channel` |
+| **`/music [action]`** | Single-row choice picker: `Play`, `Pause`, `Skip`, `Stop`, `Queue`, `Now Playing`, `Shuffle`, `Volume`, `Loop`, `Remove` |
+| **`/level [menu]`** | Single-row choice picker: `Rank`, `Leaderboard`, `Daily`, `Rewards` |
 | **`/mod`** | `warn-add`, `warn-list`, `warn-clear`, `purge`, `timeout`, `kick`, `ban`, `addemoji`, `embed` |
-| **`/setup`** | `welcome-*`, `auditlog-*`, `autorole-*`, `tempvc-*`, `rolepanel` *(Manage Server)* |
+| **`/setup`** | `welcome-*`, `auditlog-*`, `autorole-*`, `tempvc-*`, `level-reward-*`, `xp-*`, `rolepanel` *(Manage Server)* |
 | **`/chatter`** | `toggle`, `ambient-toggle`, `add [image_url]`, `remove`, `list` *(Manage Server)* |
 | **`/event`** | `poll`, `giveaway-start`, `giveaway-end`, `giveaway-reroll` |
-| **`/fun`** | `afk [reason]`, `gun [user]` |
+| **`/fun [menu]`** | Single-row choice picker: `AFK`, `Gun meme` |
 | **`/help`** | Interactive Components V2 Command Center with category dropdown |
 
 ## Quick Start

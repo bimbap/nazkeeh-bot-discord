@@ -8,15 +8,15 @@ const {
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const GROUPS = [
-  { key: 'server', emoji: '🏠', label: 'Server & Status', summary: '`/server info`, `status`, `icon`, `roles`, `emojis`' },
-  { key: 'user', emoji: '👤', label: 'Member & Profile', summary: '`/myinfo`, `/user info`, `avatar`, `banner`' },
-  { key: 'music', emoji: '🎧', label: 'Music Player', summary: '`/music play`, `pause`, `skip`, `stop`, `volume`, `queue`, `nowplaying`, `loop`, `shuffle`, `remove`' },
-  { key: 'level', emoji: '🏆', label: 'Leveling & XP', summary: '`/level rank`, `leaderboard`, `daily`, `rewards`, `reward-add`, `reward-remove`, `ignore-channel`, `unignore-channel`' },
-  { key: 'mod', emoji: '🛡️', label: 'Moderation', summary: '`/mod warn-add`, `warn-list`, `warn-clear`, `purge`, `timeout`, `kick`, `ban`, `addemoji`, `embed`' },
-  { key: 'setup', emoji: '⚙️', label: 'Server Setup', summary: '`/setup welcome-*`, `auditlog-*`, `autorole-*`, `tempvc-*`, `rolepanel`' },
+  { key: 'server', emoji: '🏠', label: 'Server & Status', summary: '`/server [menu]` — Info, Status, Icon, Roles, Emojis' },
+  { key: 'user', emoji: '👤', label: 'Member & Profile', summary: '`/myinfo` & `/user [menu]` — Info, Rank, Avatar, Banner' },
+  { key: 'music', emoji: '🎧', label: 'Music Player', summary: '`/music [action]` — Play, Pause, Skip, Stop, Volume, Queue, Loop, Shuffle, Remove' },
+  { key: 'level', emoji: '🏆', label: 'Leveling & XP', summary: '`/level [menu]` — Rank, Leaderboard, Daily, Rewards' },
+  { key: 'mod', emoji: '🛡️', label: 'Moderation', summary: '`/mod warn-*`, `purge`, `timeout`, `kick`, `ban`, `addemoji`, `embed`' },
+  { key: 'setup', emoji: '⚙️', label: 'Server Setup', summary: '`/setup welcome-*`, `auditlog-*`, `autorole-*`, `tempvc-*`, `level-reward-*`, `xp-*`, `rolepanel`' },
   { key: 'chatter', emoji: '💬', label: 'Chatter & Persona', summary: '`/chatter toggle`, `ambient-toggle`, `add`, `remove`, `list`' },
   { key: 'event', emoji: '🎉', label: 'Events', summary: '`/event poll`, `giveaway-start`, `giveaway-end`, `giveaway-reroll`' },
-  { key: 'fun', emoji: '🎮', label: 'Fun & AFK', summary: '`/fun afk`, `gun`' },
+  { key: 'fun', emoji: '🎮', label: 'Fun & AFK', summary: '`/fun [menu]` — AFK, Gun meme' },
 ];
 
 function buildHelpContainer(client, selected = 'overview') {
@@ -25,10 +25,19 @@ function buildHelpContainer(client, selected = 'overview') {
     const meta = GROUPS.find((g) => g.key === selected);
     if (cmd) {
       const json = cmd.data.toJSON();
-      const subs = (json.options || [])
+      const opts = json.options || [];
+      const subs = opts
         .filter((o) => o.type === 1)
         .map((o) => `\`/${json.name} ${o.name}\` — ${o.description}`);
-      const body = subs.length > 0 ? subs.join('\n') : `\`/${json.name}\` — ${json.description}`;
+      const choiceOpt = opts.find((o) => o.type === 3 && Array.isArray(o.choices) && o.choices.length > 0);
+      const choiceLines = choiceOpt
+        ? choiceOpt.choices.map((c) => `\`/${json.name} ${choiceOpt.name}:${c.value}\` — ${c.name}`)
+        : [];
+      const body = subs.length > 0
+        ? subs.join('\n')
+        : choiceLines.length > 0
+          ? choiceLines.join('\n')
+          : `\`/${json.name}\` — ${json.description}`;
       return buildContainer({
         color: COLORS.BRAND,
         header: `## ${meta ? meta.emoji : '📌'} /${json.name} — ${meta ? meta.label : json.description}`,

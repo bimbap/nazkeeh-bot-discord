@@ -44,6 +44,17 @@ function runSmokeTest() {
   const events = loadEvents();
   assert.equal(events.length, 8, `Expected 8 event handlers, got ${events.length}`);
 
+  // Single-row required choice picker check for user-facing categorized commands
+  const cmdMap = new Map(commands.map((c) => [c.data.name, c.data.toJSON()]));
+  for (const name of ['server', 'user', 'music', 'level', 'fun']) {
+    const json = cmdMap.get(name);
+    assert.ok(json, `Missing command /${name}`);
+    const picker = (json.options || []).find(
+      (o) => o.type === 3 && o.required === true && Array.isArray(o.choices) && o.choices.length >= 2
+    );
+    assert.ok(picker, `/${name} must expose a required choice picker option`);
+  }
+
   // Music manager exports & stdout regression check
   assert.equal(typeof musicManager.shuffle, 'function');
   assert.equal(typeof musicManager.removeTrack, 'function');

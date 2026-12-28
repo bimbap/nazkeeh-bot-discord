@@ -9,13 +9,17 @@ const {
   SlashCommandBuilder,
 } = require('discord.js');
 const {
+  addXpIgnoredChannel,
   disableAuditLogChannel,
   disableAutoRole,
   disableTempVc,
   disableWelcomeChannel,
   getGuildSettings,
+  removeLevelRole,
+  removeXpIgnoredChannel,
   setAuditLogChannel,
   setAutoRole,
+  setLevelRole,
   setTempVcConfig,
   setWelcomeChannel,
 } = require('../db/repository');
@@ -61,6 +65,31 @@ module.exports = {
     )
     .addSubcommand((sub) => sub.setName('tempvc-check').setDescription('Show current Temp VC config.'))
     .addSubcommand((sub) => sub.setName('tempvc-disable').setDescription('Disable Temp VC.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('level-reward-add')
+        .setDescription('Grant a role automatically when a member reaches a level.')
+        .addIntegerOption((opt) => opt.setName('level').setDescription('Target level (1-200).').setMinValue(1).setMaxValue(200).setRequired(true))
+        .addRoleOption((opt) => opt.setName('role').setDescription('Role to grant.').setRequired(true))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('level-reward-remove')
+        .setDescription('Remove a level reward role.')
+        .addIntegerOption((opt) => opt.setName('level').setDescription('Level to unmap.').setMinValue(1).setMaxValue(200).setRequired(true))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('xp-ignore')
+        .setDescription('Exclude a text channel from earning XP.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('xp-unignore')
+        .setDescription('Re-enable XP earning in a text channel.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+    )
     .addSubcommand((sub) =>
       sub
         .setName('rolepanel')
@@ -173,6 +202,40 @@ module.exports = {
       await disableTempVc(guildId);
       invalidateChatterCache(guildId);
       await interaction.reply({ content: 'Temp VC disabled.', flags: EPHEMERAL });
+      return;
+    }
+
+    if (sub === 'level-reward-add') {
+      const level = interaction.options.getInteger('level', true);
+      const role = interaction.options.getRole('role', true);
+      const botMember = interaction.guild.members.me;
+      if (role.managed || role.id === guildId || (botMember && role.position >= botMember.roles.highest.position)) {
+        await interaction.reply({ content: `Cannot grant ${role} (managed or above bot role).`, flags: EPHEMERAL });
+        return;
+      }
+      await setLevelRole(guildId, level, role.id);
+      await interaction.reply({ content: `Members reaching **Level ${level}** will receive ${role}.`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'level-reward-remove') {
+      const level = interaction.options.getInteger('level', true);
+      const removed = await removeLevelRole(guildId, level);
+      await interaction.reply({
+        content: removed ? `Removed reward for **Level ${level}**.` : `No reward set for **Level ${level}**.`,
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+    if (sub === 'xp-ignore') {
+      const ch = interaction.options.getChannel('channel', true);
+      await addXpIgnoredChannel(guildId, ch.id);
+      await interaction.reply({ content: `XP disabled in ${ch}.`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'xp-unignore') {
+      const ch = interaction.options.getChannel('channel', true);
+      await removeXpIgnoredChannel(guildId, ch.id);
+      await interaction.reply({ content: `XP re-enabled in ${ch}.`, flags: EPHEMERAL });
       return;
     }
 
