@@ -27,11 +27,13 @@ const {
   buildProgressBar,
   formatCreatedDetail,
   formatDuration,
+  formatElapsed,
   formatExactElapsed,
   formatJoinedDetail,
   parseDurationMs,
 } = require('../src/utils/format');
 const musicManager = require('../src/music/manager');
+const lavalink = require('../src/music/lavalink');
 const { detectPlatform } = require('../src/music/platforms');
 const lyrics = require('../src/features/lyrics');
 const { buildPoolConfig } = require('../src/db/pool');
@@ -788,6 +790,35 @@ function runSmokeTest() {
   const routerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'prefix', 'router.js'), 'utf8');
   assert.ok(routerSrc.includes('if (!track)'), 'router.js np must guard against null track');
   assert.ok(!/##\s*(?:🖼️|🏠|🎧|🎶)/.test(routerSrc), 'router.js must not contain legacy header emojis');
+
+  // v3.20.0 Dual-engine audio, 0:00 elapsed formatting, unique pagination IDs
+  assert.equal(formatElapsed(0), '0:00');
+  assert.equal(formatElapsed(75), '1:15');
+  assert.equal(formatElapsed(3661), '1:01:01');
+  const zeroBar = buildPlaybackBar(0, 246);
+  assert.ok(zeroBar.includes('0:00 / 4:06') && !zeroBar.includes('Live / Unknown'), 'buildPlaybackBar(0, 246) must show 0:00 / 4:06');
+  const onePageLyrics = lyrics.buildLyricsPayload({
+    id: 't1',
+    title: 'Song',
+    artist: 'Artist',
+    source: 'LRCLIB',
+    pages: ['Line 1\nLine 2'],
+    translatedPages: [],
+    page: 0,
+    showingTranslation: false,
+  });
+  const lyrIds = onePageLyrics.components[1].toJSON().components.map((c) => c.custom_id);
+  assert.equal(new Set(lyrIds).size, lyrIds.length, 'Single-page lyrics buttons must have unique custom_ids');
+  assert.equal(typeof lavalink.isLavalinkReady, 'function');
+  assert.equal(lavalink.isLavalinkReady(), false);
+  assert.equal(typeof musicManager.getElapsedSec, 'function');
+
+  // Single-pass Raw PCM + logarithmic volume AudioResource sanity check
+  const rawPass = new PassThrough();
+  const rawRes = createAudioResource(rawPass, { inputType: StreamType.Raw, inlineVolume: true });
+  rawRes.volume.setVolumeLogarithmic(0.25);
+  rawPass.destroy();
+  rawRes.playStream.destroy();
 
   // Inline volume AudioResource sanity check (destroy streams so process exits immediately!)
   const pass = new PassThrough();

@@ -17,6 +17,12 @@ const { setMusicRequestChannel } = require('../db/repository');
 const { getCachedGuildSettings, invalidateChatterCache } = require('../social/cache');
 const { resolvePlatformUrl } = require('./platforms');
 const {
+  isLavalinkReady,
+  joinLavalinkVoice,
+  leaveLavalinkVoice,
+  resolveLavalinkTrack,
+} = require('./lavalink');
+const {
   buildIdleConfirmPayload,
   buildLiveNowPlayingPayload,
   buildPlaybackEndedPayload,
@@ -284,24 +290,72 @@ function stopProgressTicker(queue) {
   }
 }
 
+function getElapsedSec(queue) {
+  if (!queue) return 0;
+  if (queue.engine === 'lavalink') {
+    const pos = Number(queue.lavalinkPlayer?.position) || 0;
+    if (pos > 0) return Math.floor(pos / 1000);
+    if (queue.lavalinkStartedAt && !queue.lavalinkPaused) {
+      return Math.max(0, Math.floor((Date.now() - queue.lavalinkStartedAt) / 1000));
+    }
+    return 0;
+  }
+  return Math.floor((queue.activeResource?.playbackDuration || 0) / 1000);
+}
+
+function isQueuePaused(queue) {
+  if (!queue) return false;
+  if (queue.engine === 'lavalink') return Boolean(queue.lavalinkPaused);
+  return queue.player?.state?.status === AudioPlayerStatus.Paused;
+}
+
+function updateLavalinkPlayerShim(queue) {
+  if (!queue || queue.engine !== 'lavalink') return;
+  queue.player = {
+    state: {
+      status: queue.lavalinkPaused
+        ? AudioPlayerStatus.Paused
+        : queue.current
+          ? AudioPlayerStatus.Playing
+          : AudioPlayerStatus.Idle,
+    },
+  };
+}
+
+function applyLocalVolume(resource, percent) {
+  if (!resource?.volume) return;
+  const ratio = Math.min(1.5, Math.max(0.01, (Number(percent) || 100) / 100));
+  if (typeof resource.volume.setVolumeLogarithmic === 'function') {
+    resource.volume.setVolumeLogarithmic(ratio);
+  } else {
+    resource.volume.setVolume(ratio);
+  }
+}
+
 function startProgressTicker(queue) {
   stopProgressTicker(queue);
   if (!queue || queue.destroying) return;
   queue.progressTimer = setInterval(() => {
-    const status = queue.player.state.status;
-    if (
-      queue.destroying ||
-      !queue.current ||
-      status === AudioPlayerStatus.Idle ||
-      status === AudioPlayerStatus.Paused
-    ) {
+    if (queue.destroying || !queue.current) {
       stopProgressTicker(queue);
       return;
     }
-    if (status !== AudioPlayerStatus.Playing) {
-      return;
+    if (queue.engine === 'lavalink') {
+      if (queue.lavalinkPaused) {
+        stopProgressTicker(queue);
+        return;
+      }
+    } else {
+      const status = queue.player?.state?.status;
+      if (status === AudioPlayerStatus.Idle || status === AudioPlayerStatus.Paused) {
+        stopProgressTicker(queue);
+        return;
+      }
+      if (status !== AudioPlayerStatus.Playing) {
+        return;
+      }
     }
-    const elapsedSec = Math.floor((queue.activeResource?.playbackDuration || 0) / 1000);
+    const elapsedSec = getElapsedSec(queue);
     if (elapsedSec === queue.lastTickElapsedSec) return;
     queue.lastTickElapsedSec = elapsedSec;
     void syncNowPlayingMessage(queue.guildId);
@@ -388,7 +442,7 @@ async function syncNowPlayingMessage(guildId, overridePayload = null) {
   if (!queue || !queue.nowPlayingMessage || typeof queue.nowPlayingMessage.edit !== 'function') return;
   if (!overridePayload && !queue.current) return;
 
-  const paused = queue.player.state.status === AudioPlayerStatus.Paused;
+  const paused = isQueuePaused(queue);
   const payload =
     overridePayload ||
     buildLiveNowPlayingPayload({ queue, guild: queue.guild, paused });
@@ -482,18 +536,26 @@ function destroyQueue(guildId, reason = 'Disconnected.', { purgeCard = false } =
     cardMsg.edit(buildPlaybackEndedPayload(reason)).catch(() => {});
   }
 
-  try {
-    queue.player.stop(true);
-  } catch {
-    // Ignore stop errors during teardown
-  }
-
-  try {
-    if (queue.connection.state.status !== VoiceConnectionStatus.Destroyed) {
-      queue.connection.destroy();
+  if (queue.engine === 'lavalink') {
+    queue.lavalinkPlayer?.stopTrack?.().catch(() => {});
+    queue.lavalinkPlayer = null;
+    queue.lavalinkPaused = false;
+    queue.lavalinkStartedAt = 0;
+    void leaveLavalinkVoice(guildId);
+  } else {
+    try {
+      queue.player?.stop?.(true);
+    } catch {
+      // Ignore stop errors during teardown
     }
-  } catch {
-    // Ignore already-destroyed connections
+
+    try {
+      if (queue.connection && queue.connection.state.status !== VoiceConnectionStatus.Destroyed) {
+        queue.connection.destroy();
+      }
+    } catch {
+      // Ignore already-destroyed connections
+    }
   }
 
   queues.delete(guildId);
@@ -530,15 +592,9 @@ function createAudioStream(queue, track) {
       '-i', 'pipe:0',
       '-vn',
       '-af', 'highpass=f=20,alimiter=limit=0.95',
-      '-c:a', 'libopus',
-      '-b:a', '192k',
-      '-vbr', 'on',
-      '-compression_level', '10',
-      '-application', 'audio',
-      '-frame_duration', '20',
       '-ar', '48000',
       '-ac', '2',
-      '-f', 'ogg',
+      '-f', 's16le',
       'pipe:1',
     ],
     { stdio: ['pipe', 'pipe', 'pipe'] }
@@ -574,12 +630,10 @@ function createAudioStream(queue, track) {
   queue.activeProcs = [ytdlp, ffmpeg];
 
   const resource = createAudioResource(ffmpeg.stdout, {
-    inputType: StreamType.OggOpus,
+    inputType: StreamType.Raw,
     inlineVolume: true,
   });
-  if (resource.volume) {
-    resource.volume.setVolume((queue.volume || 100) / 100);
-  }
+  applyLocalVolume(resource, queue.volume);
   queue.activeResource = resource;
 
   ytdlp.on('close', (code) => {
@@ -712,6 +766,9 @@ async function playNext(queue) {
   if (!nextTrack) {
     stopProgressTicker(queue);
     queue.current = null;
+    queue.lavalinkPaused = false;
+    queue.lavalinkStartedAt = 0;
+    updateLavalinkPlayerShim(queue);
     scheduleIdleDisconnect(queue, 'Inactive for 5 minutes.');
     if (queue.persistentCardMessage && typeof queue.persistentCardMessage.edit === 'function') {
       queue.persistentCardMessage.edit(buildRequestChannelIdlePayload(queue.history)).catch(() => {});
@@ -726,6 +783,50 @@ async function playNext(queue) {
   queue.lastTickElapsedSec = -1;
   recordPlayedUrl(queue, nextTrack.webpageUrl);
 
+  if (queue.engine === 'lavalink' && queue.lavalinkPlayer) {
+    try {
+      const candidates = [];
+      if (nextTrack.webpageUrl) candidates.push(nextTrack.webpageUrl);
+      const cleaned = cleanTrackTitleForSearch(nextTrack.title);
+      if (cleaned) {
+        candidates.push(`ytsearch:${cleaned}`);
+        candidates.push(`scsearch:${cleaned}`);
+      }
+      let resolved = null;
+      for (const candidate of candidates) {
+        resolved = await resolveLavalinkTrack(candidate);
+        if (resolved?.encoded) break;
+      }
+      if (!resolved?.encoded) {
+        throw new Error('Lavalink could not resolve this track.');
+      }
+      queue.lavalinkPaused = false;
+      queue.lavalinkStartedAt = Date.now();
+      updateLavalinkPlayerShim(queue);
+      await queue.lavalinkPlayer.playTrack({
+        track: { encoded: resolved.encoded },
+        volume: Math.min(150, Math.max(1, Math.round(queue.volume || 100))),
+      });
+      console.log(`[music:${queue.guildId}] [lavalink] Playing: ${nextTrack.title}`);
+      startProgressTicker(queue);
+      void syncNowPlayingMessage(queue.guildId);
+      return;
+    } catch (llError) {
+      console.warn(`[music:${queue.guildId}] Lavalink playback failed (${llError.message}); falling back to local engine.`);
+      const vc = queue.guild.channels.cache.get(queue.voiceChannelId);
+      if (vc) {
+        const switched = await switchQueueToLocal(queue, vc);
+        if (!switched) {
+          playNext(queue);
+          return;
+        }
+      } else {
+        playNext(queue);
+        return;
+      }
+    }
+  }
+
   try {
     await resolveLazyStream(nextTrack);
     const resource = createAudioStream(queue, nextTrack);
@@ -738,64 +839,20 @@ async function playNext(queue) {
   }
 }
 
-function getOrCreateQueue(guild, voiceChannel, textChannel) {
-  const existing = queues.get(guild.id);
-  if (existing && existing.connection.state.status !== VoiceConnectionStatus.Destroyed) {
-    existing.textChannel = textChannel;
-    return existing;
-  }
-
-  const connection = joinVoiceChannel({
-    channelId: voiceChannel.id,
-    guildId: guild.id,
-    adapterCreator: guild.voiceAdapterCreator,
-    selfDeaf: true,
-  });
-
-  const player = createAudioPlayer();
-  connection.subscribe(player);
-
-  const queue = {
-    guildId: guild.id,
-    guild,
-    voiceChannelId: voiceChannel.id,
-    textChannel,
-    nowPlayingMessage: null,
-    persistentCardMessage: null,
-    idlePromptMessage: null,
-    idleStage: 'none',
-    idleExtended: false,
-    idleReason: null,
-    connection,
-    player,
-    tracks: [],
-    history: [],
-    current: null,
-    lastTrack: null,
-    playedUrls: new Set(),
-    autoplay: false,
-    loopMode: 'off', // 'off' | 'track' | 'queue'
-    volume: 100, // 1-150 percent
-    activeProcs: [],
-    idleTimer: null,
-    progressTimer: null,
-    lastTickElapsedSec: -1,
-    skipping: false,
-    destroying: false,
-  };
-
+function attachLocalPlayerHandlers(queue) {
+  const { guild, connection, player } = queue;
   player.on(AudioPlayerStatus.Playing, () => {
-    console.log(`[music:${guild.id}] Playing: ${queue.current?.title || 'unknown'}`);
+    console.log(`[music:${guild.id}] [local] Playing: ${queue.current?.title || 'unknown'}`);
     startProgressTicker(queue);
   });
 
   player.on(AudioPlayerStatus.Idle, () => {
-    playNext(queue);
+    if (queue.engine === 'local') playNext(queue);
   });
 
   player.on('error', (error) => {
     console.error(`[music:${guild.id}] Player error:`, error.message);
-    playNext(queue);
+    if (queue.engine === 'local') playNext(queue);
   });
 
   connection.on('error', (error) => {
@@ -818,7 +875,161 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
       destroyQueue(guild.id);
     }
   });
+}
 
+function attachLavalinkPlayerHandlers(queue, llPlayer) {
+  llPlayer.on('end', (data) => {
+    if (queue.destroying || queue.engine !== 'lavalink') return;
+    if (data?.reason === 'replaced') return;
+    playNext(queue);
+  });
+
+  llPlayer.on('exception', (err) => {
+    console.error(`[music:${queue.guildId}] [lavalink] Track exception:`, err?.exception?.message || err);
+    if (!queue.destroying && queue.engine === 'lavalink') playNext(queue);
+  });
+
+  llPlayer.on('stuck', () => {
+    console.warn(`[music:${queue.guildId}] [lavalink] Track stuck; skipping to next.`);
+    if (!queue.destroying && queue.engine === 'lavalink') playNext(queue);
+  });
+
+  llPlayer.on('closed', (data) => {
+    if (!queue.destroying && queue.engine === 'lavalink' && queues.has(queue.guildId)) {
+      console.warn(`[music:${queue.guildId}] [lavalink] Voice closed (${data?.code || 'unknown'}).`);
+      destroyQueue(queue.guildId, 'Voice connection closed.');
+    }
+  });
+}
+
+async function switchQueueToLocal(queue, voiceChannel) {
+  if (!queue || queue.destroying) return false;
+  if (queue.engine === 'local' && queue.connection && queue.player) return true;
+
+  if (queue.lavalinkPlayer) {
+    queue.lavalinkPlayer = null;
+    await leaveLavalinkVoice(queue.guildId);
+  }
+
+  const connection = joinVoiceChannel({
+    channelId: voiceChannel.id,
+    guildId: queue.guild.id,
+    adapterCreator: queue.guild.voiceAdapterCreator,
+    selfDeaf: true,
+  });
+  const player = createAudioPlayer();
+  connection.subscribe(player);
+
+  queue.engine = 'local';
+  queue.connection = connection;
+  queue.player = player;
+  queue.lavalinkPaused = false;
+  queue.lavalinkStartedAt = 0;
+  attachLocalPlayerHandlers(queue);
+
+  try {
+    await entersState(connection, VoiceConnectionStatus.Ready, 15_000);
+    return true;
+  } catch {
+    destroyQueue(queue.guildId);
+    return false;
+  }
+}
+
+function getOrCreateQueue(guild, voiceChannel, textChannel) {
+  const existing = queues.get(guild.id);
+  if (existing) {
+    if (existing.engine === 'lavalink' && !existing.destroying) {
+      existing.textChannel = textChannel;
+      return existing;
+    }
+    if (existing.connection && existing.connection.state.status !== VoiceConnectionStatus.Destroyed) {
+      existing.textChannel = textChannel;
+      return existing;
+    }
+  }
+
+  if (isLavalinkReady()) {
+    const queue = {
+      guildId: guild.id,
+      guild,
+      engine: 'lavalink',
+      voiceChannelId: voiceChannel.id,
+      textChannel,
+      nowPlayingMessage: null,
+      persistentCardMessage: null,
+      idlePromptMessage: null,
+      idleStage: 'none',
+      idleExtended: false,
+      idleReason: null,
+      connection: null,
+      player: { state: { status: AudioPlayerStatus.Idle } },
+      lavalinkPlayer: null,
+      lavalinkPaused: false,
+      lavalinkStartedAt: 0,
+      tracks: [],
+      history: [],
+      current: null,
+      lastTrack: null,
+      playedUrls: new Set(),
+      autoplay: false,
+      loopMode: 'off', // 'off' | 'track' | 'queue'
+      volume: 100, // 1-150 percent
+      activeProcs: [],
+      idleTimer: null,
+      progressTimer: null,
+      lastTickElapsedSec: -1,
+      skipping: false,
+      destroying: false,
+    };
+    queues.set(guild.id, queue);
+    return queue;
+  }
+
+  const connection = joinVoiceChannel({
+    channelId: voiceChannel.id,
+    guildId: guild.id,
+    adapterCreator: guild.voiceAdapterCreator,
+    selfDeaf: true,
+  });
+
+  const player = createAudioPlayer();
+  connection.subscribe(player);
+
+  const queue = {
+    guildId: guild.id,
+    guild,
+    engine: 'local',
+    voiceChannelId: voiceChannel.id,
+    textChannel,
+    nowPlayingMessage: null,
+    persistentCardMessage: null,
+    idlePromptMessage: null,
+    idleStage: 'none',
+    idleExtended: false,
+    idleReason: null,
+    connection,
+    player,
+    lavalinkPlayer: null,
+    lavalinkPaused: false,
+    lavalinkStartedAt: 0,
+    tracks: [],
+    history: [],
+    current: null,
+    lastTrack: null,
+    playedUrls: new Set(),
+    autoplay: false,
+    loopMode: 'off', // 'off' | 'track' | 'queue'
+    volume: 100, // 1-150 percent
+    activeProcs: [],
+    idleTimer: null,
+    progressTimer: null,
+    lastTickElapsedSec: -1,
+    skipping: false,
+    destroying: false,
+  };
+
+  attachLocalPlayerHandlers(queue);
   queues.set(guild.id, queue);
   return queue;
 }
@@ -844,7 +1055,25 @@ async function enqueueResolvedTrack(guild, voiceChannel, textChannel, track) {
     }
   }
 
-  if (queue.connection.state.status !== VoiceConnectionStatus.Ready) {
+  if (queue.engine === 'lavalink') {
+    if (!queue.lavalinkPlayer) {
+      try {
+        const llPlayer = await joinLavalinkVoice({
+          guildId: guild.id,
+          channelId: voiceChannel.id,
+          shardId: guild.shardId || 0,
+        });
+        queue.lavalinkPlayer = llPlayer;
+        attachLavalinkPlayerHandlers(queue, llPlayer);
+      } catch (err) {
+        console.warn(`[music:${guild.id}] Lavalink join failed (${err.message}); falling back to local engine.`);
+        const ok = await switchQueueToLocal(queue, voiceChannel);
+        if (!ok) {
+          throw new Error('Voice connection timed out (check bot permissions or UDP connectivity).');
+        }
+      }
+    }
+  } else if (queue.connection.state.status !== VoiceConnectionStatus.Ready) {
     try {
       await entersState(queue.connection, VoiceConnectionStatus.Ready, 15_000);
     } catch {
@@ -853,7 +1082,7 @@ async function enqueueResolvedTrack(guild, voiceChannel, textChannel, track) {
     }
   }
 
-  const isIdle = !queue.current && queue.player.state.status === AudioPlayerStatus.Idle;
+  const isIdle = !queue.current && !isQueuePaused(queue);
   queue.tracks.push(track);
 
   if (isIdle) {
@@ -896,6 +1125,10 @@ function skip(guildId) {
 
   const skipped = queue.current;
   queue.skipping = true;
+  if (queue.engine === 'lavalink' && queue.lavalinkPlayer) {
+    queue.lavalinkPlayer.stopTrack().catch(() => {});
+    return skipped;
+  }
   killActiveProcesses(queue);
   queue.player.stop(true);
   return skipped;
@@ -908,6 +1141,25 @@ function stop(guildId, options = {}) {
 function togglePause(guildId) {
   const queue = queues.get(guildId);
   if (!queue || !queue.current) return null;
+
+  if (queue.engine === 'lavalink' && queue.lavalinkPlayer) {
+    if (queue.lavalinkPaused) {
+      queue.lavalinkPaused = false;
+      updateLavalinkPlayerShim(queue);
+      queue.lavalinkPlayer.setPaused(false).catch(() => {});
+      clearIdleTimer(queue, { resetExtension: true });
+      startProgressTicker(queue);
+      void syncNowPlayingMessage(guildId);
+      return 'resumed';
+    }
+    queue.lavalinkPaused = true;
+    updateLavalinkPlayerShim(queue);
+    queue.lavalinkPlayer.setPaused(true).catch(() => {});
+    stopProgressTicker(queue);
+    scheduleIdleDisconnect(queue, 'Paused for too long.');
+    void syncNowPlayingMessage(guildId);
+    return 'paused';
+  }
 
   if (queue.player.state.status === AudioPlayerStatus.Paused) {
     queue.player.unpause();
@@ -937,8 +1189,10 @@ function setVolume(guildId, percent) {
   if (!queue) return null;
   const clamped = Math.min(150, Math.max(1, Math.round(Number(percent) || 100)));
   queue.volume = clamped;
-  if (queue.activeResource?.volume) {
-    queue.activeResource.volume.setVolume(clamped / 100);
+  if (queue.engine === 'lavalink' && queue.lavalinkPlayer) {
+    queue.lavalinkPlayer.setGlobalVolume(clamped).catch(() => {});
+  } else if (queue.activeResource?.volume) {
+    applyLocalVolume(queue.activeResource, clamped);
   }
   void syncNowPlayingMessage(guildId);
   return clamped;
@@ -1067,6 +1321,7 @@ module.exports = {
   buildYtdlpSearchArgs,
   cleanTrackTitleForSearch,
   findRelatedTrack,
+  getElapsedSec,
   isDirectUrl,
   moveTrackToTop,
   normalizeSearchEntry,

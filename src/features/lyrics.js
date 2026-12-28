@@ -205,7 +205,7 @@ function buildLyricsPayload(session) {
 
   const buttons = [
     new ButtonBuilder()
-      .setCustomId(`lyrics_page:${session.id}:${Math.max(0, page - 1)}`)
+      .setCustomId(`lyrics_page:${session.id}:prev:${Math.max(0, page - 1)}`)
       .setLabel('Prev')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(page <= 0),
@@ -215,7 +215,7 @@ function buildLyricsPayload(session) {
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(true),
     new ButtonBuilder()
-      .setCustomId(`lyrics_page:${session.id}:${Math.min(totalPages - 1, page + 1)}`)
+      .setCustomId(`lyrics_page:${session.id}:next:${Math.min(totalPages - 1, page + 1)}`)
       .setLabel('Next')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(page >= totalPages - 1),

@@ -45,6 +45,13 @@ const config = {
   musicIdleExtendMs: toPositiveInt(process.env.MUSIC_IDLE_EXTEND_SEC, 600) * 1000,
   ytdlpPath: cleanValue(process.env.YTDLP_PATH) || 'yt-dlp',
   ytdlpCookiesPath: cleanValue(process.env.YTDLP_COOKIES_PATH),
+  lavalink: {
+    enabled: Boolean(cleanValue(process.env.LAVALINK_HOST)),
+    host: cleanValue(process.env.LAVALINK_HOST),
+    port: toPositiveInt(process.env.LAVALINK_PORT, 2333),
+    password: cleanValue(process.env.LAVALINK_PASSWORD) || 'youshallnotpass',
+    secure: cleanValue(process.env.LAVALINK_SECURE).toLowerCase() === 'true',
+  },
   geminiApiKey: cleanValue(process.env.GEMINI_API_KEY),
   geminiModel: cleanValue(process.env.GEMINI_MODEL) || 'gemini-3.5-flash-lite',
   db: {

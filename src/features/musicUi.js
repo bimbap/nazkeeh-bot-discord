@@ -7,7 +7,7 @@ const {
   ButtonStyle,
   StringSelectMenuBuilder,
 } = require('discord.js');
-const { formatDuration } = require('../utils/format');
+const { formatDuration, formatElapsed } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const SEARCH_TTL_MS = 120_000;
@@ -103,13 +103,13 @@ function buildPlaybackBar(elapsedSec, durationSec, width = 10) {
   const elapsed = Math.max(0, Math.floor(Number(elapsedSec) || 0));
   const duration = Math.max(0, Math.floor(Number(durationSec) || 0));
   if (duration <= 0) {
-    return `\`${formatDuration(elapsed)} / LIVE\``;
+    return `\`${formatElapsed(elapsed)} / LIVE\``;
   }
   const clamped = Math.min(duration, elapsed);
   const ratio = Math.min(1, Math.max(0, clamped / duration));
   const marker = Math.min(width - 1, Math.floor(ratio * width));
   const bar = `${'━'.repeat(marker)}●${'─'.repeat(Math.max(0, width - marker - 1))}`;
-  return `\`${formatDuration(clamped)} / ${formatDuration(duration)}\` ${bar}`;
+  return `\`${formatElapsed(clamped)} / ${formatDuration(duration)}\` ${bar}`;
 }
 
 function buildQueueManageSelect(tracks) {
@@ -190,15 +190,22 @@ function buildLiveNowPlayingPayload({
   const vcName =
     guild?.channels?.cache?.get(queue.voiceChannelId)?.name ||
     'Voice Channel';
-  const elapsedSec = Math.floor((queue?.activeResource?.playbackDuration || 0) / 1000);
+  const elapsedSec =
+    queue?.engine === 'lavalink'
+      ? Math.floor(
+          (Number(queue?.lavalinkPlayer?.position) ||
+            (queue?.lavalinkStartedAt && !paused ? Date.now() - queue.lavalinkStartedAt : 0)) / 1000
+        )
+      : Math.floor((queue?.activeResource?.playbackDuration || 0) / 1000);
   const remainingSec = !paused && active.durationSec > 0
     ? Math.max(0, Math.floor(active.durationSec) - elapsedSec)
     : 0;
   const endsNote = !paused && remainingSec > 3
     ? ` · Ends <t:${Math.floor(Date.now() / 1000) + remainingSec}:R>`
     : '';
+  const engineLabel = queue?.engine === 'lavalink' ? 'Lavalink' : 'Local';
   const progressLine = `${buildPlaybackBar(elapsedSec, active.durationSec)}${endsNote}`;
-  const statusLine = `${progressLine}\n${formatSourceLabel(active.source)} · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\` · Autoplay \`${queue?.autoplay ? 'ON' : 'OFF'}\``;
+  const statusLine = `${progressLine}\n${formatSourceLabel(active.source)} (${engineLabel}) · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\` · Autoplay \`${queue?.autoplay ? 'ON' : 'OFF'}\``;
   const addedNote = addedCount > 1
     ? `\nQueued \`${addedCount}\` track(s) from **${truncateText(playlistName || 'Playlist', 60)}**`
     : addedTrack
@@ -361,7 +368,7 @@ function buildMusicSearchComponents(sessionId, tracks, page = 0) {
   if (pg.totalPages > 1) {
     buttons.push(
       new ButtonBuilder()
-        .setCustomId(`music_search_page:${sessionId}:${Math.max(0, pg.page - 1)}`)
+        .setCustomId(`music_search_page:${sessionId}:prev:${Math.max(0, pg.page - 1)}`)
         .setLabel('Prev')
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(pg.page <= 0),
@@ -371,7 +378,7 @@ function buildMusicSearchComponents(sessionId, tracks, page = 0) {
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(true),
       new ButtonBuilder()
-        .setCustomId(`music_search_page:${sessionId}:${Math.min(pg.totalPages - 1, pg.page + 1)}`)
+        .setCustomId(`music_search_page:${sessionId}:next:${Math.min(pg.totalPages - 1, pg.page + 1)}`)
         .setLabel('Next')
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(pg.page >= pg.totalPages - 1)

@@ -373,7 +373,9 @@ async function handleMusicPickCancel(interaction) {
 }
 
 async function handleMusicSearchPage(interaction) {
-  const [, sessionId, pageStr] = interaction.customId.split(':');
+  const parts = interaction.customId.split(':');
+  const sessionId = parts[1];
+  const pageStr = parts[parts.length - 1];
   const session = getSearchSession(sessionId);
   if (!session) {
     await interaction.reply({ content: 'This search has expired.', flags: EPHEMERAL });
@@ -1078,7 +1080,9 @@ module.exports = {
       try {
         if (id.startsWith('music_pick_cancel:')) await handleMusicPickCancel(interaction);
         else if (id.startsWith('lyrics_page:')) {
-          const [, sessionId, pageStr] = id.split(':');
+          const parts = id.split(':');
+          const sessionId = parts[1];
+          const pageStr = parts[parts.length - 1];
           const session = getLyricsSession(sessionId);
           if (!session) {
             await interaction.reply({ content: 'Lyrics session expired. Run `/music lyrics` again.', flags: EPHEMERAL });

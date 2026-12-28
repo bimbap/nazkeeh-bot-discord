@@ -14,6 +14,18 @@ function formatDuration(seconds) {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+function formatElapsed(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = Math.floor(total % 60);
+
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 function buildProgressBar(current, total, width = 10) {
   const safeTotal = Math.max(1, Number(total) || 1);
   const ratio = Math.min(1, Math.max(0, (Number(current) || 0) / safeTotal));
@@ -96,6 +108,7 @@ function formatJoinedDetail(joinedMs, serverCreatedMs = 0) {
 
 module.exports = {
   formatDuration,
+  formatElapsed,
   buildProgressBar,
   parseDurationMs,
   formatExactElapsed,

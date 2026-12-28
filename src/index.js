@@ -4,6 +4,7 @@ const { Client, Collection, GatewayIntentBits, Partials } = require('discord.js'
 const { config, requireBotCredentials } = require('./config');
 const { closePool, ensureSchema } = require('./db/pool');
 const { destroyAll } = require('./music/manager');
+const { initLavalink } = require('./music/lavalink');
 const { loadCommands, loadEvents } = require('./utils/loader');
 
 let shuttingDown = false;
@@ -58,6 +59,7 @@ async function main() {
   process.on('SIGINT', () => shutdown(client, 'SIGINT'));
   process.on('SIGTERM', () => shutdown(client, 'SIGTERM'));
 
+  initLavalink(client);
   await client.login(config.token);
 }
 
