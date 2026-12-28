@@ -81,14 +81,14 @@ module.exports = {
     }
 
     if (sub === 'channel') {
-      const target = interaction.options.getChannel('channel') || interaction.member?.voice?.channel || interaction.channel;
+      const target = interaction.options.getChannel('channel') || interaction.channel;
       setTtsTempChannel(guildId, target.id);
       const session = getTtsSession(guildId);
       const container = buildContainer({
         color: COLORS.BRAND,
         header: '## Temporary TTS Channel',
         sections: [
-          `**Channel:** ${target}\n**Voice:** \`${TTS_VOICES[session.voiceKey].label}\`\nMessages sent by members in a voice channel will be read aloud automatically (queued if music is playing).\n*Only one channel can be bound at a time; auto-clears when the bot leaves voice.*`,
+          `**Channel:** ${target}\n**Voice:** \`${TTS_VOICES[session.voiceKey].label}\`\nMessages sent by members in a voice channel will be read aloud automatically (queued if music is playing).\n*Switched directly without needing \`/speak unbind\` (max 1 channel; auto-clears when the bot leaves voice).*`,
         ],
       });
       await interaction.reply(v2Payload({ container }));

@@ -122,6 +122,13 @@ function setTtsTempChannel(guildId, channelId) {
   return state.boundChannelId;
 }
 
+function resetTtsToAutoVc(guildId) {
+  const state = ensureSessionState(guildId);
+  state.boundChannelId = null;
+  state.autoVcDisabled = false;
+  return true;
+}
+
 function unbindTtsTempChannel(guildId) {
   const state = ensureSessionState(guildId);
   const had = Boolean(state.boundChannelId) || !state.autoVcDisabled;
@@ -419,11 +426,6 @@ async function speakInVoice({ guild, voiceChannel, text, voiceKey = null }) {
     return { ok: false, error: `TTS queue is full (max ${MAX_TTS_QUEUE}).` };
   }
 
-  // Auto-bind to the active VC built-in text chat unless explicitly unbound/overridden
-  if (!state.boundChannelId && !state.autoVcDisabled) {
-    state.boundChannelId = voiceChannel.id;
-  }
-
   // Avoid colliding with active music playback: queue TTS to read after music finishes
   try {
     const musicManager = require('../music/manager');
@@ -575,6 +577,7 @@ module.exports = {
   handleTtsVoiceStateUpdate,
   hasPendingTts,
   pauseTtsForMusic,
+  resetTtsToAutoVc,
   sanitizeTtsText,
   setTtsTempChannel,
   setTtsVoice,

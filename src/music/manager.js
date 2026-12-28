@@ -330,15 +330,110 @@ async function searchTracks(rawQuery, requestedBy, limit = 25, platform = 'youtu
   }
 }
 
+const VARIANT_KEYWORDS = [
+  'karaoke', 'instrumental', 'sped up', 'slowed', 'reverb', 'nightcore',
+  '8d', 'cover', 'live', 'reaction', 'podcast', '1 hour', '10 hours',
+  'loop', 'mashup', 'remix',
+];
+
+function scoreTrackCandidate(expectedTrack, candidate) {
+  if (!expectedTrack?.title || !candidate?.title) return -Infinity;
+  const candidateCombined = `${candidate.title} ${candidate.uploader || ''}`;
+  if (!isTitleReasonableMatch(expectedTrack.title, candidateCombined)) return -Infinity;
+
+  let score = 0;
+  const expectedTitleLower = String(expectedTrack.title).toLowerCase();
+  const candTitleLower = String(candidate.title).toLowerCase();
+  const candUploaderLower = String(candidate.uploader || '').toLowerCase();
+  const expectedUploaderLower = String(expectedTrack.uploader || '').toLowerCase();
+
+  // Duration closeness check when both durations are known
+  const expDur = Number(expectedTrack.durationSec) || 0;
+  const candDur = Number(candidate.durationSec) || 0;
+  if (expDur > 0 && candDur > 0) {
+    const diff = Math.abs(expDur - candDur);
+    if (diff <= 10) score += 40;
+    else if (diff <= 25) score += 20;
+    else if (diff <= 60) score += 0;
+    else if (diff > 180) score -= 80;
+  }
+
+  // Penalize unwanted variants not requested by the original track title
+  for (const kw of VARIANT_KEYWORDS) {
+    const re = new RegExp(`\\b${kw.replace(/\s+/g, '\\s*')}\\b`, 'i');
+    if (re.test(candTitleLower) && !re.test(expectedTitleLower)) {
+      score -= 35;
+    }
+  }
+
+  // Positive signals for official / matching artist uploads
+  if (
+    candUploaderLower.endsWith('- topic') ||
+    candUploaderLower.includes('official') ||
+    (expectedUploaderLower && candUploaderLower && candUploaderLower.includes(expectedUploaderLower.split(',')[0].trim()))
+  ) {
+    score += 15;
+  }
+  if (/\bofficial\s+audio\b|\baudio\b/i.test(candTitleLower)) {
+    score += 10;
+  }
+
+  return score;
+}
+
+async function resolveBestStreamCandidates(track) {
+  const query = track.searchQuery || track.originalQuery || track.title;
+  const pickRanked = (entries) => {
+    const seen = new Set();
+    return entries
+      .map((cand) => ({ cand, score: scoreTrackCandidate(track, cand) }))
+      .filter((x) => x.score > -Infinity && x.cand?.webpageUrl)
+      .sort((a, b) => b.score - a.score)
+      .filter((x) => {
+        if (seen.has(x.cand.webpageUrl)) return false;
+        seen.add(x.cand.webpageUrl);
+        return true;
+      })
+      .slice(0, 3)
+      .map((x) => x.cand);
+  };
+
+  let ranked = [];
+  for (const searchTarget of [`ytsearch5:${query} audio`, `ytsearch5:${query}`]) {
+    try {
+      const results = await fetchSearchResults(searchTarget, query, track.requestedBy, 'youtube', 5);
+      ranked = pickRanked(results);
+      if (ranked.length > 0) break;
+    } catch {
+      // try next YouTube query variant
+    }
+  }
+
+  if (ranked.length === 0) {
+    try {
+      const scResults = await fetchSearchResults(`scsearch5:${query}`, query, track.requestedBy, 'soundcloud', 5);
+      ranked = pickRanked(scResults);
+    } catch {
+      // handled below
+    }
+  }
+
+  if (ranked.length === 0) {
+    throw new Error(`No accurate audio match found for "${track.title}".`);
+  }
+
+  const [best, ...rest] = ranked;
+  track.streamUrl = best.webpageUrl;
+  track._altStreamUrls = rest.map((c) => c.webpageUrl);
+  track.fallbackQuery = query;
+  if (!track.durationSec && best.durationSec) track.durationSec = best.durationSec;
+  if (!track.thumbnail && best.thumbnail) track.thumbnail = best.thumbnail;
+  return track;
+}
+
 async function resolveLazyStream(track) {
   if (!track || !track.lazyResolve || track.streamUrl) return track;
-  const query = track.searchQuery || track.originalQuery || track.title;
-  const resolved = await resolveTrack(query, track.requestedBy);
-  track.streamUrl = resolved.webpageUrl;
-  track.fallbackQuery = query;
-  if (!track.durationSec && resolved.durationSec) track.durationSec = resolved.durationSec;
-  if (!track.thumbnail && resolved.thumbnail) track.thumbnail = resolved.thumbnail;
-  return track;
+  return resolveBestStreamCandidates(track);
 }
 
 async function resolveTrack(rawQuery, requestedBy) {
@@ -820,14 +915,23 @@ function createAudioStream(queue, track, gen = queue.streamGen) {
     if (code && code !== 0) {
       const lastLine = ytdlpErr.trim().split('\n').slice(-1)[0] || `exit ${code}`;
       console.error(`[music:${queue.guildId}] [gen=${gen}] yt-dlp stream failed (${track.source}): ${lastLine}`);
-      const isYoutubeSource = ['youtube', 'yt music'].includes(String(track.source || '').toLowerCase());
-      if (
-        queue.current === track &&
-        (resource.playbackDuration || 0) < 3_000 &&
-        isYoutubeSource &&
-        !track.ytFailedStream
-      ) {
-        queue.fallbackTrack = { ...track, ytFailedStream: true };
+      const isYoutubeTarget =
+        /(?:youtube\.com|youtu\.be)/i.test(String(track.streamUrl || track.webpageUrl || '')) ||
+        ['youtube', 'yt music', 'spotify', 'apple music', 'deezer', 'joox'].includes(
+          String(track.source || '').toLowerCase()
+        );
+      if (queue.current === track && (resource.playbackDuration || 0) < 3_000 && isYoutubeTarget) {
+        if (Array.isArray(track._altStreamUrls) && track._altStreamUrls.length > 0) {
+          const [nextAltUrl, ...remainingAlts] = track._altStreamUrls;
+          queue.fallbackTrack = {
+            ...track,
+            streamUrl: nextAltUrl,
+            _altStreamUrls: remainingAlts,
+            _triedAlt: true,
+          };
+        } else if (!track.ytFailedStream) {
+          queue.fallbackTrack = { ...track, ytFailedStream: true };
+        }
       }
     }
   });
@@ -887,6 +991,20 @@ async function playNext(queue) {
     if (queue.fallbackTrack) {
       const failed = queue.fallbackTrack;
       queue.fallbackTrack = null;
+
+      // First retry any alternate verified YouTube match before jumping to SoundCloud
+      if (failed._triedAlt && failed.streamUrl) {
+        const retryTrack = { ...failed, _triedAlt: false };
+        console.warn(`[music:${queue.guildId}] [gen=${gen}] Retrying alternate matched URL for "${retryTrack.title}"...`);
+        queue.current = retryTrack;
+        queue.lastTickElapsedSec = -1;
+        queue.connection?.subscribe?.(queue.player);
+        const resource = createAudioStream(queue, retryTrack, gen);
+        queue.player.play(resource);
+        startProgressTicker(queue);
+        void syncNowPlayingMessage(queue.guildId);
+        return;
+      }
 
       const searchCandidates = [];
       if (failed.originalQuery && !/^https?:\/\//i.test(failed.originalQuery)) {
@@ -1747,6 +1865,7 @@ module.exports = {
   normalizeSearchEntry,
   resolveLazyStream,
   resolvePersistentCard,
+  scoreTrackCandidate,
   searchTracks,
   toggleAutoplay,
   unbindPersistentCard,

@@ -855,7 +855,16 @@ function runSmokeTest() {
   tts.setTtsTempChannel('test_g', 'vc_chat_1');
   assert.equal(tts.pauseTtsForMusic('test_g'), true);
   assert.equal(tts.getTtsSession('test_g').boundChannelId, 'vc_chat_1', 'pauseTtsForMusic must keep bound channel');
+  assert.equal(tts.resetTtsToAutoVc('test_g'), true);
+  assert.equal(tts.getTtsSession('test_g').boundChannelId, null, 'resetTtsToAutoVc must restore auto-VC mode');
   assert.equal(tts.stopTtsSession('test_g', { keepConnection: true }), true);
+  // Accurate track candidate scoring
+  const baseTrack = { title: 'About You - The 1975', uploader: 'The 1975', durationSec: 326 };
+  const sOfficial = musicManager.scoreTrackCandidate(baseTrack, { title: 'The 1975 - About You (Official Audio)', uploader: 'The 1975 - Topic', durationSec: 327 });
+  const sSped = musicManager.scoreTrackCandidate(baseTrack, { title: 'The 1975 - About You (sped up 1 hour)', uploader: 'random', durationSec: 3600 });
+  const sUnrel = musicManager.scoreTrackCandidate(baseTrack, { title: 'Completely Different Song', uploader: 'Other', durationSec: 326 });
+  assert.ok(sOfficial > sSped, 'Official audio matching duration must beat sped up 1 hour variant');
+  assert.equal(sUnrel, -Infinity, 'Unrelated track must be rejected');
   const speakSubs = new Map((cmdMap.get('speak').options || []).map((o) => [o.name, o]));
   assert.equal(speakSubs.size, 5, '/speak must expose 5 subcommands');
   const speakChTypes = speakSubs.get('channel').options[0].channel_types || [];

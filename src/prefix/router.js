@@ -74,6 +74,7 @@ const {
 const {
   TTS_VOICES,
   getTtsSession,
+  resetTtsToAutoVc,
   setTtsTempChannel,
   speakInVoice,
   stopTtsSession,
@@ -884,10 +885,19 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     if (first === 'channel') {
-      const target = message.member?.voice?.channel || channel;
+      const subArg = (args[1] || '').toLowerCase();
+      if (subArg === 'vc' || subArg === 'auto') {
+        resetTtsToAutoVc(guild.id);
+        await message.reply('TTS switched back to auto-follow the active Voice Channel text chat.').catch(() => {});
+        return true;
+      }
+      const target =
+        message.mentions.channels.first() ||
+        (args[1] && guild.channels.cache.get(args[1].replace(/[<#>]/g, ''))) ||
+        channel;
       setTtsTempChannel(guild.id, target.id);
       const session = getTtsSession(guild.id);
-      await message.reply(`Temporary TTS channel bound to ${target} (**${TTS_VOICES[session.voiceKey].label}**). Auto-clears on leave.`).catch(() => {});
+      await message.reply(`TTS moved directly to ${target} (**${TTS_VOICES[session.voiceKey].label}**). No unbind needed; auto-clears on leave.`).catch(() => {});
       return true;
     }
     const voiceChannel = message.member?.voice?.channel;
