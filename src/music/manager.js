@@ -1,0 +1,614 @@
+'use strict';
+
+const fs = require('node:fs');
+const { spawn } = require('node:child_process');
+const {
+  AudioPlayerStatus,
+  StreamType,
+  VoiceConnectionStatus,
+  createAudioPlayer,
+  createAudioResource,
+  entersState,
+  joinVoiceChannel,
+} = require('@discordjs/voice');
+const ffmpegPath = require('ffmpeg-static');
+const { config } = require('../config');
+const {
+  generateVoiceKickMessage,
+  generateVoiceMoveMessage,
+  generateVoiceMuteMessage,
+  generateVoiceUnmuteMessage,
+} = require('../social/persona');
+
+const queues = new Map();
+
+function buildYtdlpBaseArgs() {
+  return [
+    '--no-playlist',
+    '--no-warnings',
+    '--no-cache-dir',
+    '--force-ipv4',
+    '--js-runtimes', 'node',
+    '--extractor-args', 'youtube:player_client=android,web_embedded,tv,web',
+    ...buildCookieArgs(),
+  ];
+}
+
+function cleanTrackTitleForSearch(title) {
+  return String(title || '')
+    .replace(/\[[^\]]*\]|\([^)]*\)/g, ' ')
+    .replace(/\|.*$/g, ' ')
+    .replace(/\b(official|music|video|mv|audio|lyrics?|lyric|hd|4k|full)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function runCommandJson(binary, args, timeoutMs = 25000) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error('Track lookup timed out. Please try again.'));
+    }, timeoutMs);
+
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString();
+    });
+
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      if (error.code === 'ENOENT') {
+        reject(new Error(`Missing "${binary}" binary. Install yt-dlp on the host to enable /play.`));
+        return;
+      }
+      reject(error);
+    });
+
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        const detail = stderr.trim().split('\n').slice(-1)[0] || `exit code ${code}`;
+        reject(new Error(`yt-dlp failed: ${detail}`));
+        return;
+      }
+      try {
+        resolve(JSON.parse(stdout));
+      } catch {
+        reject(new Error('Could not parse track metadata from yt-dlp output.'));
+      }
+    });
+  });
+}
+
+function buildCookieArgs() {
+  if (config.ytdlpCookiesPath && fs.existsSync(config.ytdlpCookiesPath)) {
+    return ['--cookies', config.ytdlpCookiesPath];
+  }
+  return [];
+}
+
+async function fetchTrackInfo(target, rawQuery, requestedBy, source) {
+  const args = [
+    '--dump-single-json',
+    '--skip-download',
+    ...buildYtdlpBaseArgs(),
+    target,
+  ];
+
+  const data = await runCommandJson(config.ytdlpPath, args);
+  const entry = Array.isArray(data.entries) ? data.entries[0] : data;
+
+  if (!entry || (!entry.webpage_url && !entry.url)) {
+    throw new Error('No playable track found for that query.');
+  }
+
+  return {
+    title: entry.title || 'Unknown Title',
+    webpageUrl: entry.webpage_url || entry.original_url || rawQuery,
+    originalQuery: rawQuery,
+    durationSec: Number(entry.duration) || 0,
+    thumbnail: entry.thumbnail || null,
+    requestedBy,
+    source,
+  };
+}
+
+async function resolveTrack(rawQuery, requestedBy) {
+  const isUrl = /^https?:\/\//i.test(rawQuery);
+  if (isUrl) {
+    return fetchTrackInfo(rawQuery, rawQuery, requestedBy, 'direct');
+  }
+
+  try {
+    return await fetchTrackInfo(`ytsearch1:${rawQuery}`, rawQuery, requestedBy, 'youtube');
+  } catch (ytError) {
+    console.warn(`[music] YouTube lookup failed (${ytError.message}); retrying on SoundCloud...`);
+    return fetchTrackInfo(`scsearch1:${rawQuery}`, rawQuery, requestedBy, 'soundcloud');
+  }
+}
+
+function killActiveProcesses(queue) {
+  for (const proc of queue.activeProcs) {
+    if (proc && !proc.killed) {
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // Ignore already-exited child processes
+      }
+    }
+  }
+  queue.activeProcs = [];
+}
+
+function clearIdleTimer(queue) {
+  if (queue.idleTimer) {
+    clearTimeout(queue.idleTimer);
+    queue.idleTimer = null;
+  }
+}
+
+function scheduleIdleDisconnect(queue) {
+  clearIdleTimer(queue);
+  queue.idleTimer = setTimeout(() => {
+    destroyQueue(queue.guildId);
+  }, config.musicIdleTimeoutMs);
+}
+
+function destroyQueue(guildId) {
+  const queue = queues.get(guildId);
+  if (!queue) return false;
+
+  clearIdleTimer(queue);
+  queue.destroying = true;
+  queue.tracks = [];
+  queue.current = null;
+  killActiveProcesses(queue);
+
+  try {
+    queue.player.stop(true);
+  } catch {
+    // Ignore stop errors during teardown
+  }
+
+  try {
+    if (queue.connection.state.status !== VoiceConnectionStatus.Destroyed) {
+      queue.connection.destroy();
+    }
+  } catch {
+    // Ignore already-destroyed connections
+  }
+
+  queues.delete(guildId);
+  return true;
+}
+
+function resolveFfmpegBinary() {
+  if (ffmpegPath && fs.existsSync(ffmpegPath)) {
+    return ffmpegPath;
+  }
+  return 'ffmpeg';
+}
+
+function createAudioStream(queue, track) {
+  const ffmpegBinary = resolveFfmpegBinary();
+
+  const ytdlp = spawn(
+    config.ytdlpPath,
+    [
+      '-f', 'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best',
+      '-o', '-',
+      ...buildYtdlpBaseArgs(),
+      track.webpageUrl,
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] }
+  );
+
+  const ffmpeg = spawn(
+    ffmpegBinary,
+    [
+      '-loglevel', 'error',
+      '-i', 'pipe:0',
+      '-vn',
+      '-c:a', 'libopus',
+      '-b:a', '128k',
+      '-ar', '48000',
+      '-ac', '2',
+      '-f', 'ogg',
+      'pipe:1',
+    ],
+    { stdio: ['pipe', 'pipe', 'pipe'] }
+  );
+
+  let ytdlpErr = '';
+  let ffmpegErr = '';
+
+  ytdlp.stderr.on('data', (chunk) => {
+    ytdlpErr += chunk.toString();
+    if (ytdlpErr.length > 2000) ytdlpErr = ytdlpErr.slice(-2000);
+  });
+  ffmpeg.stderr.on('data', (chunk) => {
+    ffmpegErr += chunk.toString();
+    if (ffmpegErr.length > 2000) ffmpegErr = ffmpegErr.slice(-2000);
+  });
+
+  ytdlp.on('error', (error) => {
+    if (!queue.destroying) {
+      console.error(`[music:${queue.guildId}] yt-dlp spawn error:`, error.message);
+    }
+  });
+  ffmpeg.on('error', (error) => {
+    if (!queue.destroying) {
+      console.error(`[music:${queue.guildId}] ffmpeg spawn error:`, error.message);
+    }
+  });
+
+  ytdlp.stdout.on('error', () => {});
+  ffmpeg.stdin.on('error', () => {});
+  ytdlp.stdout.pipe(ffmpeg.stdin);
+
+  queue.activeProcs = [ytdlp, ffmpeg];
+
+  const resource = createAudioResource(ffmpeg.stdout, {
+    inputType: StreamType.OggOpus,
+    inlineVolume: true,
+  });
+  if (resource.volume) {
+    resource.volume.setVolume((queue.volume || 100) / 100);
+  }
+  queue.activeResource = resource;
+
+  ytdlp.on('close', (code) => {
+    if (code && code !== 0 && !queue.skipping && !queue.destroying) {
+      const lastLine = ytdlpErr.trim().split('\n').slice(-1)[0] || `exit ${code}`;
+      console.error(`[music:${queue.guildId}] yt-dlp stream failed (${track.source}): ${lastLine}`);
+      if (
+        (queue.activeResource?.playbackDuration || 0) === 0 &&
+        track.source === 'youtube' &&
+        !track.ytFailedStream
+      ) {
+        queue.fallbackTrack = { ...track, ytFailedStream: true };
+      }
+    }
+  });
+
+  ffmpeg.on('close', (code) => {
+    if (code && code !== 0 && !queue.skipping && !queue.destroying) {
+      const lastLine = ffmpegErr.trim().split('\n').slice(-1)[0] || `exit ${code}`;
+      console.error(`[music:${queue.guildId}] ffmpeg failed: ${lastLine}`);
+    }
+  });
+
+  return resource;
+}
+
+async function playNext(queue) {
+  if (queue.destroying) return;
+  killActiveProcesses(queue);
+
+  if (queue.fallbackTrack) {
+    const failed = queue.fallbackTrack;
+    queue.fallbackTrack = null;
+
+    const searchCandidates = [];
+    if (failed.originalQuery && !/^https?:\/\//i.test(failed.originalQuery)) {
+      searchCandidates.push(failed.originalQuery.trim());
+    }
+    const cleanedTitle = cleanTrackTitleForSearch(failed.title);
+    if (cleanedTitle && !searchCandidates.includes(cleanedTitle)) {
+      searchCandidates.push(cleanedTitle);
+    }
+
+    for (const candidate of searchCandidates) {
+      try {
+        console.warn(`[music:${queue.guildId}] Retrying "${candidate}" via SoundCloud fallback...`);
+        const scTrack = await fetchTrackInfo(
+          `scsearch1:${candidate}`,
+          candidate,
+          failed.requestedBy,
+          'soundcloud'
+        );
+        scTrack.ytFailedStream = true;
+        queue.current = scTrack;
+        const resource = createAudioStream(queue, scTrack);
+        queue.player.play(resource);
+        if (queue.textChannel && typeof queue.textChannel.send === 'function') {
+          queue.textChannel
+            .send(`🔄 YouTube diblokir (403) — otomatis dialihkan ke **SoundCloud**: **${scTrack.title}**`)
+            .catch(() => {});
+        }
+        return;
+      } catch (scError) {
+        console.error(`[music:${queue.guildId}] SoundCloud fallback failed (${candidate}):`, scError.message);
+      }
+    }
+
+    if (queue.textChannel && typeof queue.textChannel.send === 'function') {
+      queue.textChannel
+        .send(`⚠️ Gagal memutar **${failed.title}** (YouTube 403 & SoundCloud tidak ditemukan). Coba judul lain atau URL SoundCloud.`)
+        .catch(() => {});
+    }
+  }
+
+  let nextTrack = null;
+  if (queue.loopMode === 'track' && queue.current && !queue.skipping) {
+    nextTrack = queue.current;
+  } else {
+    if (queue.loopMode === 'queue' && queue.current) {
+      queue.tracks.push(queue.current);
+    }
+    nextTrack = queue.tracks.shift() || null;
+  }
+
+  queue.skipping = false;
+
+  if (!nextTrack) {
+    queue.current = null;
+    scheduleIdleDisconnect(queue);
+    return;
+  }
+
+  clearIdleTimer(queue);
+  queue.current = nextTrack;
+
+  try {
+    const resource = createAudioStream(queue, nextTrack);
+    queue.player.play(resource);
+  } catch (error) {
+    console.error(`[music:${queue.guildId}] Failed to start track:`, error.message);
+    playNext(queue);
+  }
+}
+
+function getOrCreateQueue(guild, voiceChannel, textChannel) {
+  const existing = queues.get(guild.id);
+  if (existing && existing.connection.state.status !== VoiceConnectionStatus.Destroyed) {
+    existing.textChannel = textChannel;
+    return existing;
+  }
+
+  const connection = joinVoiceChannel({
+    channelId: voiceChannel.id,
+    guildId: guild.id,
+    adapterCreator: guild.voiceAdapterCreator,
+    selfDeaf: true,
+  });
+
+  const player = createAudioPlayer();
+  connection.subscribe(player);
+
+  const queue = {
+    guildId: guild.id,
+    voiceChannelId: voiceChannel.id,
+    textChannel,
+    connection,
+    player,
+    tracks: [],
+    current: null,
+    loopMode: 'off', // 'off' | 'track' | 'queue'
+    volume: 100, // 1-150 percent
+    activeProcs: [],
+    idleTimer: null,
+    skipping: false,
+    destroying: false,
+  };
+
+  player.on(AudioPlayerStatus.Playing, () => {
+    console.log(`[music:${guild.id}] Playing: ${queue.current?.title || 'unknown'}`);
+  });
+
+  player.on(AudioPlayerStatus.Idle, () => {
+    playNext(queue);
+  });
+
+  player.on('error', (error) => {
+    console.error(`[music:${guild.id}] Player error:`, error.message);
+    playNext(queue);
+  });
+
+  connection.on('error', (error) => {
+    console.error(`[music:${guild.id}] Voice connection error:`, error.message);
+  });
+
+  connection.on('stateChange', (oldState, newState) => {
+    if (newState.status === VoiceConnectionStatus.Ready && oldState.status !== newState.status) {
+      console.log(`[music:${guild.id}] Voice connected (Ready)`);
+    }
+  });
+
+  connection.on(VoiceConnectionStatus.Disconnected, async () => {
+    try {
+      await Promise.race([
+        entersState(connection, VoiceConnectionStatus.Signalling, 5000),
+        entersState(connection, VoiceConnectionStatus.Connecting, 5000),
+      ]);
+    } catch {
+      destroyQueue(guild.id);
+    }
+  });
+
+  queues.set(guild.id, queue);
+  return queue;
+}
+
+async function enqueue(guild, voiceChannel, textChannel, rawQuery, requestedBy) {
+  const track = await resolveTrack(rawQuery, requestedBy);
+  const queue = getOrCreateQueue(guild, voiceChannel, textChannel);
+
+  if (queue.connection.state.status !== VoiceConnectionStatus.Ready) {
+    try {
+      await entersState(queue.connection, VoiceConnectionStatus.Ready, 15_000);
+    } catch {
+      destroyQueue(guild.id);
+      throw new Error('Voice connection timed out (check bot permissions or UDP connectivity).');
+    }
+  }
+
+  const isIdle = !queue.current && queue.player.state.status === AudioPlayerStatus.Idle;
+  queue.tracks.push(track);
+
+  if (isIdle) {
+    await playNext(queue);
+    return { track: queue.current || track, startedImmediately: true, position: 0 };
+  }
+
+  return { track, startedImmediately: false, position: queue.tracks.length };
+}
+
+function skip(guildId) {
+  const queue = queues.get(guildId);
+  if (!queue || !queue.current) return null;
+
+  const skipped = queue.current;
+  queue.skipping = true;
+  killActiveProcesses(queue);
+  queue.player.stop(true);
+  return skipped;
+}
+
+function stop(guildId) {
+  return destroyQueue(guildId);
+}
+
+function togglePause(guildId) {
+  const queue = queues.get(guildId);
+  if (!queue || !queue.current) return null;
+
+  if (queue.player.state.status === AudioPlayerStatus.Paused) {
+    queue.player.unpause();
+    return 'resumed';
+  }
+
+  queue.player.pause();
+  return 'paused';
+}
+
+function setLoop(guildId, mode) {
+  const queue = queues.get(guildId);
+  if (!queue) return null;
+  queue.loopMode = mode;
+  return queue.loopMode;
+}
+
+function setVolume(guildId, percent) {
+  const queue = queues.get(guildId);
+  if (!queue) return null;
+  const clamped = Math.min(150, Math.max(1, Math.round(Number(percent) || 100)));
+  queue.volume = clamped;
+  if (queue.activeResource?.volume) {
+    queue.activeResource.volume.setVolume(clamped / 100);
+  }
+  return clamped;
+}
+
+function shuffle(guildId) {
+  const queue = queues.get(guildId);
+  if (!queue) return null;
+  if (queue.tracks.length < 2) return 0;
+
+  for (let i = queue.tracks.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [queue.tracks[i], queue.tracks[j]] = [queue.tracks[j], queue.tracks[i]];
+  }
+  return queue.tracks.length;
+}
+
+function removeTrack(guildId, oneBasedPosition) {
+  const queue = queues.get(guildId);
+  if (!queue || queue.tracks.length === 0) return null;
+
+  const index = Math.floor(Number(oneBasedPosition)) - 1;
+  if (!Number.isInteger(index) || index < 0 || index >= queue.tracks.length) {
+    return null;
+  }
+
+  const [removed] = queue.tracks.splice(index, 1);
+  return removed;
+}
+
+function getQueue(guildId) {
+  return queues.get(guildId) || null;
+}
+
+function handleVoiceStateUpdate(oldState, newState) {
+  const guildId = oldState.guild?.id || newState.guild?.id;
+  if (!guildId) return;
+
+  const queue = queues.get(guildId);
+  if (!queue) return;
+
+  const botId = oldState.client?.user?.id || newState.client?.user?.id;
+  if (botId && oldState.id === botId) {
+    if (oldState.channelId && !newState.channelId) {
+      const wasPlaying = Boolean(queue.current || queue.tracks.length > 0);
+      const notifyChannel = queue.textChannel;
+      const trackTitle = queue.current?.title || '';
+      const wasIntentional = queue.destroying;
+      destroyQueue(guildId);
+
+      if (!wasIntentional && wasPlaying && notifyChannel && typeof notifyChannel.send === 'function') {
+        notifyChannel
+          .send(generateVoiceKickMessage(trackTitle))
+          .catch(() => {});
+      }
+      return;
+    }
+
+    if (newState.channelId && newState.channelId !== oldState.channelId) {
+      queue.voiceChannelId = newState.channelId;
+      if (queue.current && queue.textChannel && typeof queue.textChannel.send === 'function') {
+        const targetName = newState.channel?.name || 'VC lain';
+        queue.textChannel
+          .send(generateVoiceMoveMessage(targetName, queue.current.title))
+          .catch(() => {});
+      }
+    }
+
+    if (newState.channelId && !oldState.serverMute && newState.serverMute && queue.current && queue.textChannel) {
+      queue.textChannel
+        .send(generateVoiceMuteMessage(queue.current.title))
+        .catch(() => {});
+    } else if (newState.channelId && oldState.serverMute && !newState.serverMute && queue.current && queue.textChannel) {
+      queue.textChannel
+        .send(generateVoiceUnmuteMessage())
+        .catch(() => {});
+    }
+    return;
+  }
+
+  const channel = oldState.guild.channels.cache.get(queue.voiceChannelId);
+  if (!channel || !channel.isVoiceBased()) return;
+
+  const humanCount = channel.members.filter((member) => !member.user.bot).size;
+  if (humanCount === 0) {
+    scheduleIdleDisconnect(queue);
+  } else if (queue.current) {
+    clearIdleTimer(queue);
+  }
+}
+
+function destroyAll() {
+  for (const guildId of [...queues.keys()]) {
+    destroyQueue(guildId);
+  }
+}
+
+module.exports = {
+  cleanTrackTitleForSearch,
+  enqueue,
+  skip,
+  stop,
+  togglePause,
+  setLoop,
+  setVolume,
+  shuffle,
+  removeTrack,
+  getQueue,
+  handleVoiceStateUpdate,
+  destroyAll,
+};

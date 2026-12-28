@@ -1,0 +1,164 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { PassThrough } = require('node:stream');
+const { StreamType, createAudioResource, generateDependencyReport } = require('@discordjs/voice');
+const { loadCommands, loadEvents } = require('../src/utils/loader');
+const { calculateDailyReward, calculateLevelFromXp, xpForLevel } = require('../src/db/repository');
+const { buildProgressBar, formatDuration } = require('../src/utils/format');
+const musicManager = require('../src/music/manager');
+const { buildPoolConfig } = require('../src/db/pool');
+const {
+  classifyMessage,
+  generateAmbientReply,
+  generateContextReply,
+} = require('../src/social/contextIndex');
+const {
+  findMatchingCustomReply,
+  generateVoiceKickMessage,
+  generateVoiceMoveMessage,
+  generateVoiceMuteMessage,
+  generateVoiceUnmuteMessage,
+} = require('../src/social/persona');
+const { buildPollButtons, buildPollContainer } = require('../src/features/poll');
+const { pickUniqueWinners } = require('../src/features/giveaway');
+const { buildMusicControlRow, buildMusicQuickSelect } = require('../src/features/musicUi');
+const { COLORS, buildContainer } = require('../src/ui/v2');
+
+function runSmokeTest() {
+  const commands = loadCommands();
+  assert.equal(commands.length, 11, `Expected 11 top-level commands, got ${commands.length}`);
+
+  const seenNames = new Set();
+  for (const cmd of commands) {
+    const json = cmd.data.toJSON();
+    assert.ok(json.name && json.description, `Command missing name/description: ${cmd.filePath}`);
+    assert.ok(json.name.length <= 32, `Command name too long: ${json.name}`);
+    assert.ok(json.description.length <= 100, `Command description too long: ${json.name}`);
+    assert.ok(!seenNames.has(json.name), `Duplicate command name: ${json.name}`);
+    seenNames.add(json.name);
+  }
+
+  const events = loadEvents();
+  assert.equal(events.length, 8, `Expected 8 event handlers, got ${events.length}`);
+
+  // Music manager exports & stdout regression check
+  assert.equal(typeof musicManager.shuffle, 'function');
+  assert.equal(typeof musicManager.removeTrack, 'function');
+  assert.equal(typeof musicManager.setVolume, 'function');
+  const managerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'music', 'manager.js'), 'utf8');
+  assert.ok(!managerSrc.includes("ffmpeg.stdout.on('data'"), 'Do not attach flowing data listener on ffmpeg.stdout');
+  assert.equal(
+    musicManager.cleanTrackTitleForSearch('RADWIMPS - Yuzutsu [Official Music Video]'),
+    'RADWIMPS - Yuzutsu'
+  );
+
+  // Schema table check
+  const schemaPath = path.resolve(__dirname, '..', 'schema.sql');
+  const schemaSql = fs.readFileSync(schemaPath, 'utf8');
+  for (const table of [
+    'warnings',
+    'guild_settings',
+    'user_levels',
+    'level_roles',
+    'xp_ignored_channels',
+    'custom_replies',
+    'afk_users',
+    'temp_voice_channels',
+    'polls',
+    'giveaways',
+  ]) {
+    assert.ok(schemaSql.includes(`discord_bot.${table}`), `schema.sql missing discord_bot.${table}`);
+  }
+  assert.ok(schemaSql.includes('ambient_chatter_enabled'), 'schema.sql missing ambient_chatter_enabled');
+  assert.ok(schemaSql.includes('image_url'), 'schema.sql missing image_url');
+
+  // Components V2 Container check (no ASCII dash dividers!)
+  const sampleJson = buildContainer({
+    color: COLORS.BRAND,
+    header: '## Nazkeeh Squad',
+    sections: ['Owner: demo', 'Channels: 10'],
+    footer: 'ID: 123',
+  }).toJSON();
+  assert.equal(sampleJson.type, 17, 'ContainerBuilder type must be 17');
+  assert.ok(sampleJson.components.some((c) => c.type === 14), 'Must contain native Separator type 14');
+  assert.ok(!JSON.stringify(sampleJson).includes('───'), 'Must not contain ASCII dash divider strings');
+
+  // Bilingual context-index assertions (using dummy mention ID)
+  assert.equal(classifyMessage('<@123456789012345678>').intent, 'empty_mention');
+  assert.equal(classifyMessage('<@123456789012345678> assalamualaikum').intent, 'islamic_greeting');
+  assert.equal(classifyMessage('<@123456789012345678> celek ya').intent, 'roast_banter');
+  assert.equal(classifyMessage('<@123456789012345678> apasi lu').intent, 'roast_banter');
+  assert.equal(classifyMessage('<@123456789012345678> bisa ngerjain metopen ga').intent, 'kuliah_tugas');
+  const enRoast = classifyMessage('<@123456789012345678> you are stupid bro');
+  assert.equal(enRoast.intent, 'roast_banter');
+  assert.equal(enRoast.lang, 'en');
+  assert.ok(generateContextReply('<@123456789012345678> mending nasi padang atau mie ayam?').length > 0);
+  assert.ok(generateAmbientReply('Halo', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
+  assert.ok(generateAmbientReply('Hello', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
+  assert.equal(generateAmbientReply('Halo guys ini kalimat panjang banget buat chat biasa', '<@123456789012345678>', 'ch1'), null);
+
+  // Voice reactions & custom replies
+  assert.ok(generateVoiceKickMessage('Yuzutsu').length > 0);
+  assert.ok(generateVoiceMuteMessage('Yuzutsu').length > 0);
+  assert.ok(generateVoiceUnmuteMessage().length > 0);
+  assert.ok(generateVoiceMoveMessage('Chilling', 'Yuzutsu').length > 0);
+  const custom = [{ trigger_text: 'kopi', reply_text: 'Gas ngopi!', image_url: 'https://example.com/a.png' }];
+  assert.deepEqual(findMatchingCustomReply('pengen kopi nih', custom), {
+    replyText: 'Gas ngopi!',
+    imageUrl: 'https://example.com/a.png',
+  });
+  assert.equal(findMatchingCustomReply('kopitiam enak', custom), null);
+
+  // Poll / Giveaway / Music UI
+  const pollJson = buildPollContainer({ question: 'Mabar?', options: ['Valo', 'MC'], votes: { u1: 0, u2: 1, u3: 0 } }).toJSON();
+  assert.ok(JSON.stringify(pollJson).includes('67%'));
+  assert.equal(buildPollButtons(['A', 'B', 'C']).components.length, 3);
+  assert.equal(buildMusicControlRow().components.length, 4);
+  assert.equal(buildMusicQuickSelect().components.length, 1);
+  const winners = pickUniqueWinners(['u1', 'u1', 'u2', 'u3'], 2);
+  assert.equal(new Set(winners).size, 2);
+
+  // XP & Daily math
+  assert.equal(xpForLevel(0), 100);
+  assert.equal(xpForLevel(1), 155);
+  assert.deepEqual(calculateLevelFromXp(255), { level: 2, xpIntoLevel: 0, xpNeededForNext: 220 });
+  assert.equal(calculateDailyReward(1), 125);
+  assert.equal(calculateDailyReward(7), 275);
+  assert.equal(formatDuration(3661), '1:01:01');
+  const bar = buildProgressBar(50, 100, 10);
+  assert.equal(bar.length, 10);
+  assert.ok(bar.includes('▰') && bar.includes('▱'));
+
+  // Inline volume AudioResource sanity check (destroy streams so process exits immediately!)
+  const pass = new PassThrough();
+  const testRes = createAudioResource(pass, { inputType: StreamType.OggOpus, inlineVolume: true });
+  testRes.volume.setVolume(0.5);
+  pass.destroy();
+  testRes.playStream.destroy();
+
+  // Voice dependency report check
+  const voiceReport = generateDependencyReport();
+  assert.ok(voiceReport.includes('@discordjs/voice: 0.19'), 'Expected @discordjs/voice 0.19.x');
+  assert.ok(/libsodium-wrappers:\s+\d|@noble\/ciphers:\s+\d|sodium-native:\s+\d/.test(voiceReport));
+
+  // PostgreSQL SSL check
+  const poolCfg = buildPoolConfig();
+  assert.deepEqual(poolCfg.ssl, { rejectUnauthorized: false });
+  if (poolCfg.connectionString) {
+    assert.ok(!poolCfg.connectionString.includes('sslmode='));
+  }
+
+  // Optional parent monorepo ecosystem check (skipped when cloned standalone)
+  const ecosystemPath = path.resolve(__dirname, '..', '..', '..', 'apps', 'ecosystem.config.cjs');
+  if (fs.existsSync(ecosystemPath)) {
+    const ecosystem = require(ecosystemPath);
+    assert.ok(Array.isArray(ecosystem.apps));
+  }
+
+  console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 10 tables, Components V2, bilingual context-index, voice 0.19`);
+}
+
+runSmokeTest();

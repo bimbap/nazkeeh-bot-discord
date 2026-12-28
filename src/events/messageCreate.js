@@ -1,0 +1,216 @@
+'use strict';
+
+const { Events } = require('discord.js');
+const { config } = require('../config');
+const {
+  addXp,
+  clearAfk,
+  getAfkUsers,
+  getEarnedLevelRoles,
+  isXpChannelIgnored,
+} = require('../db/repository');
+const {
+  getCachedCustomReplies,
+  getCachedGuildSettings,
+} = require('../social/cache');
+const {
+  findMatchingCustomReply,
+  generateAmbientReply,
+  generateLevelUpMessage,
+  generateMentionReply,
+} = require('../social/persona');
+const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
+
+const xpCooldowns = new Map();
+const mentionCooldowns = new Map();
+const customReplyCooldowns = new Map();
+const ambientCooldowns = new Map();
+
+const MAX_COOLDOWN_ENTRIES = 10000;
+const MENTION_COOLDOWN_MS = 4_000;
+const CUSTOM_REPLY_COOLDOWN_MS = 20_000;
+const AMBIENT_COOLDOWN_MS = 45_000;
+
+function pruneMap(map, now, maxSize = MAX_COOLDOWN_ENTRIES) {
+  if (map.size <= maxSize) return;
+  for (const [key, expiresAt] of map.entries()) {
+    if (expiresAt <= now) map.delete(key);
+  }
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function handleAfk(message) {
+  const removed = await clearAfk(message.guild.id, message.author.id);
+  if (removed) {
+    await message.reply({
+      content: `Welcome back ${message.author}! Status AFK kamu sudah dicabut.`,
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+  }
+
+  const mentionedIds = [
+    ...new Set(
+      [...message.mentions.users.values()]
+        .filter((u) => !u.bot && u.id !== message.author.id)
+        .map((u) => u.id)
+    ),
+  ];
+  if (mentionedIds.length === 0) return;
+
+  const afkRows = await getAfkUsers(message.guild.id, mentionedIds);
+  if (afkRows.length === 0) return;
+
+  const lines = afkRows.map((row) => {
+    const sinceTs = Math.floor(new Date(row.set_at).getTime() / 1000);
+    return `• <@${row.user_id}> sedang AFK (<t:${sinceTs}:R>): **${row.reason}**`;
+  });
+
+  await message.reply({
+    content: lines.join('\n'),
+    allowedMentions: { repliedUser: false, users: [] },
+  }).catch(() => {});
+}
+
+async function handleChatter(message, now) {
+  const settings = await getCachedGuildSettings(message.guild.id);
+  if (settings?.chatter_enabled === false) return;
+
+  const isDirectMention =
+    !message.mentions.everyone &&
+    message.client.user &&
+    message.mentions.has(message.client.user);
+
+  if (isDirectMention) {
+    const mKey = `${message.guild.id}:${message.author.id}`;
+    if (now < (mentionCooldowns.get(mKey) || 0)) return;
+    mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
+    pruneMap(mentionCooldowns, now, 5000);
+
+    const replyText = generateMentionReply(message.content, {
+      channelId: message.channel.id,
+    });
+    await message.channel.sendTyping().catch(() => {});
+    await sleep(450);
+    await message.reply({
+      content: replyText,
+      allowedMentions: { repliedUser: true },
+    }).catch(() => {});
+    return;
+  }
+
+  if (/\bgood bot\b/i.test(message.content)) {
+    await message.react('❤️').catch(() => {});
+  }
+
+  // Ambient greetings (e.g. plain "Halo", "Hi", "Hello", "Assalamualaikum")
+  if (settings?.ambient_chatter_enabled !== false) {
+    const aKey = message.channel.id;
+    if (now >= (ambientCooldowns.get(aKey) || 0)) {
+      const ambient = generateAmbientReply(message.content, `${message.author}`, message.channel.id);
+      if (ambient) {
+        ambientCooldowns.set(aKey, now + AMBIENT_COOLDOWN_MS);
+        pruneMap(ambientCooldowns, now, 2000);
+        await message.reply({
+          content: ambient,
+          allowedMentions: { repliedUser: true },
+        }).catch(() => {});
+        return;
+      }
+    }
+  }
+
+  // Server-configured custom triggers (text or Components V2 image card)
+  const cKey = message.channel.id;
+  if (now < (customReplyCooldowns.get(cKey) || 0)) return;
+
+  const customReplies = await getCachedCustomReplies(message.guild.id);
+  const matched = findMatchingCustomReply(message.content, customReplies);
+  if (!matched) return;
+
+  customReplyCooldowns.set(cKey, now + CUSTOM_REPLY_COOLDOWN_MS);
+  pruneMap(customReplyCooldowns, now, 2000);
+
+  if (matched.imageUrl) {
+    const container = buildContainer({
+      color: COLORS.BRAND,
+      sections: [matched.replyText],
+      mediaUrl: matched.imageUrl,
+    });
+    await message.reply({
+      ...v2Payload({ container }),
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return;
+  }
+
+  await message.reply({
+    content: matched.replyText,
+    allowedMentions: { repliedUser: false },
+  }).catch(() => {});
+}
+
+async function handleXp(message, now) {
+  const cooldownKey = `${message.guild.id}:${message.author.id}`;
+  if (now < (xpCooldowns.get(cooldownKey) || 0)) return;
+
+  xpCooldowns.set(cooldownKey, now + config.xpCooldownMs);
+  pruneMap(xpCooldowns, now);
+
+  const ignored = await isXpChannelIgnored(message.guild.id, message.channel.id);
+  if (ignored) return;
+
+  const deltaXp = Math.floor(Math.random() * 11) + 15; // 15-25 XP per eligible message
+  const result = await addXp(message.guild.id, message.author.id, deltaXp);
+  if (!result.leveledUp) return;
+
+  const unlockedRoles = [];
+  const rewards = await getEarnedLevelRoles(message.guild.id, result.level);
+  for (const reward of rewards) {
+    if (!message.member?.roles.cache.has(reward.roleId)) {
+      try {
+        await message.member.roles.add(reward.roleId, `Reached level ${result.level}`);
+        unlockedRoles.push(`<@&${reward.roleId}>`);
+      } catch (roleError) {
+        console.error('[xp] Failed to assign level role:', roleError.message);
+      }
+    }
+  }
+
+  const announcement = generateLevelUpMessage(
+    `${message.author}`,
+    result.level,
+    unlockedRoles,
+    message.channel.id
+  );
+  await message.channel.send(announcement).catch(() => {});
+}
+
+module.exports = {
+  name: Events.MessageCreate,
+
+  async execute(message) {
+    if (message.author.bot || !message.guild) return;
+    const now = Date.now();
+
+    try {
+      await handleAfk(message);
+    } catch (error) {
+      console.error('[afk] Failed to process AFK:', error.message);
+    }
+
+    try {
+      await handleChatter(message, now);
+    } catch (error) {
+      console.error('[chatter] Failed to process message:', error.message);
+    }
+
+    try {
+      await handleXp(message, now);
+    } catch (error) {
+      console.error('[xp] Failed to award XP:', error.message);
+    }
+  },
+};

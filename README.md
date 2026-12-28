@@ -1,0 +1,78 @@
+# Nazkeeh Guard (`v3.0.0`)
+
+Modern community Discord bot built with **`discord.js` v14 (Components V2)**, **Node.js 20+**, **PostgreSQL**, and **`@discordjs/voice` v0.19** (DAVE E2EE + `libsodium` + native `OggOpus`).
+
+Inspired by the original [`Ikkaru/Nazkeeh-Bot-v13`](https://github.com/Ikkaru/Nazkeeh-Bot-v13), completely rebuilt with clean categorized slash commands, native divider UI cards, interactive dropdown menus, and a bilingual **Indonesian / English** weighted context-index persona.
+
+## Highlights
+
+- **Native Components V2 UI**: Clean Dyno-style `ContainerBuilder` + `SeparatorBuilder` dividers + `SectionBuilder` thumbnails + muted `-#` footers (zero `─────` ASCII dashes).
+- **11 Clean Categorized Command Groups**: Neat `/category subcommand` structure (plus `/myinfo` shortcut).
+- **Interactive Dropdowns & Buttons**: Inspect menus for `/server info`, `/user info`, `/myinfo`, `/level leaderboard`, `/help`, and `/music` transport buttons + quick volume/loop select menu.
+- **Bilingual Weighted Context-Index Persona**: Understands **Indonesian & English** intents (roasts/banter, campus/thesis, gaming, sleep, food/coffee, mood, questions, `A atau B` choices, greetings) with anti-repeat memory per channel — plus optional **ambient replies** to plain greetings (`Halo`, `Hi`, `Hello`, `Assalamualaikum`) and custom image triggers.
+- **Modern Voice Streaming**: `@discordjs/voice` `0.19.2` + `@snazzah/davey` (DAVE E2EE) + `libsodium-wrappers` + `yt-dlp` (`--js-runtimes node`) + automatic **SoundCloud fallback** + live `/music volume` (`1–150%`) + playful kick/mute/unmute/move reactions.
+- **Restart-Safe PostgreSQL Storage**: All 10 tables live inside an isolated `discord_bot` schema with a strict `pg.Pool({ max: 3 })` footprint.
+
+## Command Groups (11 Top-Level Slash Commands)
+
+| Command | Subcommands & Description |
+|---|---|
+| **`/server`** | `info`, `status`, `icon`, `roles`, `emojis` — server overview with accurate human/bot counts & inspect dropdown |
+| **`/user`** | `info [target]`, `banner [target]`, `avatar [target]` — member card with profile/XP/roles/media dropdown |
+| **`/myinfo`** | Standalone personal dashboard (rank, XP bar, daily streak, warnings, AFK status & roles) |
+| **`/music`** | `play`, `pause`, `skip`, `stop`, `volume [1..150]`, `queue`, `nowplaying`, `loop`, `shuffle`, `remove` |
+| **`/level`** | `rank`, `leaderboard`, `daily`, `rewards`, `reward-add`, `reward-remove`, `ignore-channel`, `unignore-channel` |
+| **`/mod`** | `warn-add`, `warn-list`, `warn-clear`, `purge`, `timeout`, `kick`, `ban`, `addemoji`, `embed` |
+| **`/setup`** | `welcome-*`, `auditlog-*`, `autorole-*`, `tempvc-*`, `rolepanel` *(Manage Server)* |
+| **`/chatter`** | `toggle`, `ambient-toggle`, `add [image_url]`, `remove`, `list` *(Manage Server)* |
+| **`/event`** | `poll`, `giveaway-start`, `giveaway-end`, `giveaway-reroll` |
+| **`/fun`** | `afk [reason]`, `gun [user]` |
+| **`/help`** | Interactive Components V2 Command Center with category dropdown |
+
+## Quick Start
+
+### 1. Prerequisites
+- **Node.js** `>= 20` (tested on Node 24 LTS)
+- **PostgreSQL** `15+` (schema auto-created via `schema.sql` on startup)
+- **`ffmpeg`** and **`yt-dlp`** in `PATH` (for `/music play`)
+
+### 2. Install & Configure
+```bash
+git clone https://github.com/bimbap/nazkeeh-bot-discord.git
+cd nazkeeh-bot-discord
+npm install
+cp .env.example .env
+```
+
+Edit `.env`:
+```env
+DISCORD_TOKEN=your_bot_token_here
+DISCORD_CLIENT_ID=your_application_client_id
+DISCORD_GUILD_ID=optional_guild_id_for_instant_sync
+DATABASE_URL=postgresql://user:password@host:5432/dbname
+```
+
+> Enable **Server Members Intent** and **Message Content Intent** under **Discord Developer Portal → Bot → Privileged Gateway Intents**.
+
+### 3. Verify, Deploy Slash Commands & Run
+```bash
+npm test
+npm run deploy-commands
+npm start
+```
+
+### 4. Linux / Ubuntu Helper Scripts
+```bash
+chmod +x scripts/*.sh
+bash scripts/install.sh   # Installs prod deps, ffmpeg & yt-dlp
+bash scripts/init-db.sh   # Applies isolated discord_bot schema manually
+```
+
+## Database Schema (`discord_bot.*`)
+
+10 isolated tables created automatically on startup:
+`warnings`, `guild_settings`, `user_levels`, `level_roles`, `xp_ignored_channels`, `custom_replies`, `afk_users`, `temp_voice_channels`, `polls`, `giveaways`.
+
+## License
+
+MIT © [bimbap](https://github.com/bimbap)

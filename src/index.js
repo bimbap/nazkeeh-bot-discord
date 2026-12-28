@@ -1,0 +1,64 @@
+'use strict';
+
+const { Client, Collection, GatewayIntentBits } = require('discord.js');
+const { config, requireBotCredentials } = require('./config');
+const { closePool, ensureSchema } = require('./db/pool');
+const { destroyAll } = require('./music/manager');
+const { loadCommands, loadEvents } = require('./utils/loader');
+
+let shuttingDown = false;
+
+async function shutdown(client, signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  console.log(`[bot] Received ${signal}. Shutting down gracefully...`);
+  destroyAll();
+  try {
+    client.destroy();
+  } catch {
+    // Ignore destroy errors
+  }
+  await closePool().catch(() => {});
+  process.exit(0);
+}
+
+async function main() {
+  requireBotCredentials();
+
+  await ensureSchema();
+  console.log('[db] Isolated discord_bot schema verified.');
+
+  const client = new Client({
+    intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMembers,
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.GuildVoiceStates,
+      GatewayIntentBits.MessageContent,
+    ],
+  });
+
+  client.commands = new Collection();
+  for (const command of loadCommands()) {
+    client.commands.set(command.data.name, command);
+  }
+
+  for (const event of loadEvents()) {
+    if (event.once) {
+      client.once(event.name, (...args) => event.execute(...args));
+    } else {
+      client.on(event.name, (...args) => event.execute(...args));
+    }
+  }
+
+  process.on('SIGINT', () => shutdown(client, 'SIGINT'));
+  process.on('SIGTERM', () => shutdown(client, 'SIGTERM'));
+
+  await client.login(config.token);
+}
+
+main().catch((error) => {
+  console.error('[bot] Fatal startup error:', error);
+  process.exit(1);
+});

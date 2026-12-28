@@ -1,0 +1,217 @@
+'use strict';
+
+const {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ChannelType,
+  PermissionFlagsBits,
+  SlashCommandBuilder,
+} = require('discord.js');
+const {
+  disableAuditLogChannel,
+  disableAutoRole,
+  disableTempVc,
+  disableWelcomeChannel,
+  getGuildSettings,
+  setAuditLogChannel,
+  setAutoRole,
+  setTempVcConfig,
+  setWelcomeChannel,
+} = require('../db/repository');
+const { invalidateChatterCache } = require('../social/cache');
+const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
+
+module.exports = {
+  data: new SlashCommandBuilder()
+    .setName('setup')
+    .setDescription('Configure welcome, audit log, auto-role, Temp VC & button role panels.')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((sub) =>
+      sub
+        .setName('welcome-set')
+        .setDescription('Set the welcome channel and optional custom message.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addStringOption((opt) => opt.setName('message').setDescription('Supports {user}, {server}, {memberCount}.'))
+    )
+    .addSubcommand((sub) => sub.setName('welcome-check').setDescription('Show current welcome channel.'))
+    .addSubcommand((sub) => sub.setName('welcome-disable').setDescription('Disable welcome messages.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('auditlog-set')
+        .setDescription('Set audit log channel (deletes, edits, leaves).')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+    )
+    .addSubcommand((sub) => sub.setName('auditlog-check').setDescription('Show current audit log channel.'))
+    .addSubcommand((sub) => sub.setName('auditlog-disable').setDescription('Disable audit logging.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('autorole-set')
+        .setDescription('Auto-assign a role when new members join.')
+        .addRoleOption((opt) => opt.setName('role').setDescription('Role to assign.').setRequired(true))
+    )
+    .addSubcommand((sub) => sub.setName('autorole-check').setDescription('Show current join auto-role.'))
+    .addSubcommand((sub) => sub.setName('autorole-disable').setDescription('Disable join auto-role.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('tempvc-set')
+        .setDescription('Set Join-to-Create voice trigger channel.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Voice trigger channel.').addChannelTypes(ChannelType.GuildVoice).setRequired(true))
+        .addChannelOption((opt) => opt.setName('category').setDescription('Optional category.').addChannelTypes(ChannelType.GuildCategory))
+    )
+    .addSubcommand((sub) => sub.setName('tempvc-check').setDescription('Show current Temp VC config.'))
+    .addSubcommand((sub) => sub.setName('tempvc-disable').setDescription('Disable Temp VC.'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('rolepanel')
+        .setDescription('Post a button-based self-assignable role panel (1-5 roles).')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Destination channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addStringOption((opt) => opt.setName('title').setDescription('Panel title.').setRequired(true))
+        .addRoleOption((opt) => opt.setName('role1').setDescription('Role 1.').setRequired(true))
+        .addRoleOption((opt) => opt.setName('role2').setDescription('Role 2.'))
+        .addRoleOption((opt) => opt.setName('role3').setDescription('Role 3.'))
+        .addRoleOption((opt) => opt.setName('role4').setDescription('Role 4.'))
+        .addRoleOption((opt) => opt.setName('role5').setDescription('Role 5.'))
+        .addStringOption((opt) => opt.setName('description').setDescription('Optional description.'))
+    ),
+
+  async execute(interaction) {
+    const sub = interaction.options.getSubcommand();
+    const guildId = interaction.guildId;
+    const settings = await getGuildSettings(guildId);
+
+    if (sub === 'welcome-set') {
+      const ch = interaction.options.getChannel('channel', true);
+      const msg = interaction.options.getString('message');
+      await setWelcomeChannel(guildId, ch.id, msg);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `Welcome channel set to ${ch}.`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'welcome-check') {
+      const template = settings?.welcome_message || 'Haloo {user}, selamat datang di **{server}**! Santai aja di sini, kamu member ke-#{memberCount} kita 🎉';
+      await interaction.reply({
+        content: settings?.welcome_channel_id
+          ? `Welcome channel: <#${settings.welcome_channel_id}>\nTemplate: \`${template}\``
+          : 'Welcome channel is currently disabled.',
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+    if (sub === 'welcome-disable') {
+      await disableWelcomeChannel(guildId);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: 'Welcome messages disabled.', flags: EPHEMERAL });
+      return;
+    }
+
+    if (sub === 'auditlog-set') {
+      const ch = interaction.options.getChannel('channel', true);
+      await setAuditLogChannel(guildId, ch.id);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `Audit log channel set to ${ch}.`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'auditlog-check') {
+      await interaction.reply({
+        content: settings?.audit_log_channel_id ? `Audit log: <#${settings.audit_log_channel_id}>` : 'Audit logging is disabled.',
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+    if (sub === 'auditlog-disable') {
+      await disableAuditLogChannel(guildId);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: 'Audit logging disabled.', flags: EPHEMERAL });
+      return;
+    }
+
+    if (sub === 'autorole-set') {
+      const role = interaction.options.getRole('role', true);
+      const botMember = interaction.guild.members.me;
+      if (role.managed || role.id === guildId || (botMember && role.position >= botMember.roles.highest.position)) {
+        await interaction.reply({ content: `Cannot assign ${role} (managed or above bot role).`, flags: EPHEMERAL });
+        return;
+      }
+      await setAutoRole(guildId, role.id);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `Auto-role set to ${role}.`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'autorole-check') {
+      await interaction.reply({
+        content: settings?.auto_role_id ? `Auto-role: <@&${settings.auto_role_id}>` : 'Auto-role is disabled.',
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+    if (sub === 'autorole-disable') {
+      await disableAutoRole(guildId);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: 'Auto-role disabled.', flags: EPHEMERAL });
+      return;
+    }
+
+    if (sub === 'tempvc-set') {
+      const ch = interaction.options.getChannel('channel', true);
+      const cat = interaction.options.getChannel('category');
+      await setTempVcConfig(guildId, ch.id, cat ? cat.id : null);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `Temp VC trigger set to ${ch}${cat ? ` (category: **${cat.name}**)` : ''}.`, flags: EPHEMERAL });
+      return;
+    }
+    if (sub === 'tempvc-check') {
+      await interaction.reply({
+        content: settings?.temp_vc_channel_id
+          ? `Trigger VC: <#${settings.temp_vc_channel_id}>\nCategory: ${settings.temp_vc_category_id ? `<#${settings.temp_vc_category_id}>` : 'Same as trigger'}`
+          : 'Temp VC is disabled.',
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+    if (sub === 'tempvc-disable') {
+      await disableTempVc(guildId);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: 'Temp VC disabled.', flags: EPHEMERAL });
+      return;
+    }
+
+    // rolepanel
+    const channel = interaction.options.getChannel('channel', true);
+    const title = interaction.options.getString('title', true);
+    const description = interaction.options.getString('description') || 'Click a button below to toggle your roles.';
+    const roles = [];
+    const seen = new Set();
+    for (let i = 1; i <= 5; i += 1) {
+      const role = interaction.options.getRole(`role${i}`);
+      if (role && !seen.has(role.id)) {
+        seen.add(role.id);
+        roles.push(role);
+      }
+    }
+    const botMember = interaction.guild.members.me;
+    for (const role of roles) {
+      if (role.managed || role.id === guildId || (botMember && role.position >= botMember.roles.highest.position)) {
+        await interaction.reply({ content: `Cannot manage ${role}.`, flags: EPHEMERAL });
+        return;
+      }
+    }
+
+    const container = buildContainer({
+      color: COLORS.BRAND,
+      header: `## ${title.slice(0, 200)}`,
+      sections: [description, roles.map((r) => `• ${r}`).join('\n')],
+      footer: 'Self-assignable role panel',
+    });
+    const row = new ActionRowBuilder().addComponents(
+      roles.map((r) =>
+        new ButtonBuilder()
+          .setCustomId(`role_toggle:${r.id}`)
+          .setLabel(r.name.slice(0, 80))
+          .setStyle(ButtonStyle.Secondary)
+      )
+    );
+    await channel.send(v2Payload({ container, actionRows: [row] }));
+    await interaction.reply({ content: `Role panel sent to ${channel}.`, flags: EPHEMERAL });
+  },
+};
