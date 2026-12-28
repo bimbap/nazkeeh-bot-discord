@@ -16,7 +16,7 @@ const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 
 module.exports = {
   data: new SlashCommandBuilder()
-    .setName('tts')
+    .setName('speak')
     .setDescription('Neural text-to-speech in voice (default Indonesian male voice).')
     .addSubcommand((sub) =>
       sub

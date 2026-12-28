@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS discord_bot.guild_settings (
   weekly_role_id VARCHAR(32),
   weekly_last_recap_at TIMESTAMPTZ,
   voice_xp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-  default_music_volume INTEGER NOT NULL DEFAULT 100,
+  default_music_volume INTEGER NOT NULL DEFAULT 50,
   music_channel_id VARCHAR(32),
   music_channel_message_id VARCHAR(32),
   ticket_category_id VARCHAR(32),

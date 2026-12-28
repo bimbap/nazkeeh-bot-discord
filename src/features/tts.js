@@ -247,8 +247,8 @@ function playBufferThroughFfmpeg(state, mp3Buffer, { maleShift = false } = {}) {
     }
 
     const filters = maleShift
-      ? 'aresample=48000,asetrate=48000*0.84,aresample=48000,atempo=1.19,adelay=350|350,apad=pad_dur=0.25'
-      : 'aresample=48000,adelay=350|350,apad=pad_dur=0.25';
+      ? 'aresample=48000,asetrate=48000*0.84,aresample=48000,atempo=1.19,volume=-5dB,adelay=350|350,apad=pad_dur=0.25'
+      : 'aresample=48000,volume=-5dB,adelay=350|350,apad=pad_dur=0.25';
 
     const ffmpeg = spawn(
       resolveFfmpegBinary(),

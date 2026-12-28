@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.23.1** **Pro gain staging** (`highpass=f=20,volume=-6dB`, calibrated `100% = -6dB` curve, default volume `50%`) removes clipping & overdrive on music and TTS. Renamed `/tts` → **`/speak`** (keeps `n!tts` & `n!speak`) so it never collides with Discord built-in `/tts`.',
         '**v3.23.0** Added interactive **5-platform search switcher** dropdown (`YouTube`, `SoundCloud`, `YT Music`, `Deezer`, `Apple Music`) right on the Search Results card and `/music play [platform]`.',
         '**v3.22.0** Replaced hanging `edge-tts` with live HTTP **TikTok Neural TTS + Google TTS** (default male ID voice via FFmpeg pitch shift, `-f mp3`, `350ms` lead-in). Added strict **SoundCloud title-match guard** (stops random song hijacks), fuller `dynaudnorm` audio curve, and **`Romaji / Latin`** toggle for JP/KR/ZH lyrics.',
         '**v3.21.2** Seamless **zero-disconnect TTS ↔ Music voice handoff** (reuses live `VoiceConnection` instead of destroying & rejoining) plus TTS `ffmpeg` stderr diagnostics.',
-        '**v3.21.1** Switched default audio to **native `@discordjs/opus` 128kbps single-pass Raw PCM** (`setBitrate(128000)` + `setFEC(true)` + `setPLP(0.05)`) for music & TTS, eliminating Shoukaku/DAVE voice handshake collisions. Lavalink is now strictly opt-in via `LAVALINK_ENABLED=true`.',
       ],
       footer: `v${BOT_VERSION}`,
     });

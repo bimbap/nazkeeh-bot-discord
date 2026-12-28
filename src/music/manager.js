@@ -412,8 +412,10 @@ function isTitleReasonableMatch(expectedTitle, candidateTitle) {
 
 function applyLocalVolume(resource, percent) {
   if (!resource?.volume) return;
-  const clamped = Math.min(150, Math.max(1, Number(percent) || 100));
-  resource.volume.setVolume(Math.pow(clamped / 100, 1.25));
+  const clamped = Math.min(150, Math.max(1, Number(percent) || 50));
+  // Calibrated headroom: 100% = 0.50 linear (-6dB), 150% = ~0.86 (never clips 1.0)
+  const gain = Math.min(0.9, Math.pow(clamped / 100, 1.35) * 0.5);
+  resource.volume.setVolume(gain);
 }
 
 function startProgressTicker(queue) {
@@ -675,7 +677,7 @@ function createAudioStream(queue, track) {
       '-loglevel', 'error',
       '-i', 'pipe:0',
       '-vn',
-      '-af', 'highpass=f=20,dynaudnorm=f=150:g=15:p=0.92:m=5,alimiter=limit=0.95',
+      '-af', 'highpass=f=20,volume=-6dB',
       '-ar', '48000',
       '-ac', '2',
       '-f', 's16le',
@@ -1204,7 +1206,7 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
       playedUrls: new Set(),
       autoplay: false,
       loopMode: 'off', // 'off' | 'track' | 'queue'
-      volume: 100, // 1-150 percent
+      volume: 50, // 1-150 percent
       activeProcs: [],
       idleTimer: null,
       progressTimer: null,

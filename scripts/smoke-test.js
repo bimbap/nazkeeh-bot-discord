@@ -836,8 +836,8 @@ function runSmokeTest() {
   assert.equal(tts.unbindTtsTempChannel('test_g'), true);
   assert.equal(tts.getTtsSession('test_g').boundChannelId, null);
   assert.equal(tts.stopTtsSession('test_g', { keepConnection: true }), true);
-  const ttsSubs = new Map((cmdMap.get('tts').options || []).map((o) => [o.name, o]));
-  assert.equal(ttsSubs.size, 5, '/tts must expose 5 subcommands');
+  const speakSubs = new Map((cmdMap.get('speak').options || []).map((o) => [o.name, o]));
+  assert.equal(speakSubs.size, 5, '/speak must expose 5 subcommands');
 
   // Single-pass Raw PCM + logarithmic volume + 128kbps Opus encoder tuning sanity check
   const rawPass = new PassThrough();

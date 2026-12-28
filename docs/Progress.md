@@ -4,6 +4,7 @@
 
 | Version | Highlights |
 |---|---|
+| **`v3.23.1`** | **Pro gain staging** (`highpass=f=20,volume=-6dB`, calibrated `100% = 0.50 linear` curve, default volume `50%`, TTS `volume=-5dB`) eliminating overdrive/clipping. Renamed `/tts` → **`/speak`** (keeps `n!tts` & `n!speak` prefix aliases) to prevent collision with Discord built-in `/tts`. |
 | **`v3.23.0`** | Added interactive **5-platform search switcher** dropdown (`YouTube`, `SoundCloud`, `YT Music`, `Deezer`, `Apple Music`) right inside the Search Results card (`music_search_platform:`) and expanded `/music play [platform]` choices to all 5 platforms. |
 | **`v3.22.0`** | Replaced hanging `edge-tts-universal` with verified HTTP **TikTok Neural TTS + Google TTS** (male ID pitch shift, `-f mp3`, `350ms` lead-in, `30s` watchdog). Added **SoundCloud title-similarity guard** (`isTitleReasonableMatch`) to prevent random fallback tracks + fuller `dynaudnorm` audio curve + **`Romaji / Latin`** toggle for JP/KR/ZH lyrics. |
 | **`v3.21.2`** | Fixed **TTS → Music disconnect/timeout race condition** via zero-disconnect `VoiceConnection` handoff (`keepConnection: true` + `getVoiceConnection()` reuse in both `tts.js` and `manager.js`), guarded against duplicate connection listeners, and added TTS `ffmpeg` stderr & playback byte diagnostics. |

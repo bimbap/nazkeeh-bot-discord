@@ -36,7 +36,7 @@ const CATEGORIES = [
     requiredPerm: null,
     commands: [
       { name: 'music', perm: null },
-      { name: 'tts', perm: null },
+      { name: 'speak', perm: null },
     ],
   },
   {
@@ -118,7 +118,7 @@ const TEXT_COMMANDS = {
     ['move / top <pos>', 'Move a queued track to #1'],
     ['remove / rm <pos>', 'Remove a queued track by position'],
     ['lyrics / ly [query]', 'Show lyrics for current or searched song'],
-    ['tts <text>', 'Speak text in voice (default male ID voice)'],
+    ['tts / speak <text>', 'Speak text in voice (default male ID voice)'],
     ['tts channel', 'Bind current text channel temporarily for TTS'],
     ['tts stop', 'Stop TTS, unbind channel, and disconnect'],
   ],

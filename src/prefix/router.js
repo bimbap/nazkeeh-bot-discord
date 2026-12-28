@@ -650,7 +650,7 @@ async function handlePrefixCommand(message, settings) {
     }
   }
 
-  if (command === 'tts') {
+  if (command === 'tts' || command === 'speak') {
     const first = (args[0] || '').toLowerCase();
     if (!rawArgs) {
       await message.reply(`Usage: \`${prefix}tts <text>\`, \`${prefix}tts channel\`, or \`${prefix}tts stop\``).catch(() => {});
