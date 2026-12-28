@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.17.0** Added adaptive **`/chatter mode campur`** (warm & helpful when chill, sharp `gua/lu` banter when provoked/dared, temp `0.8`) and stacked the animated GIF avatar cleanly above the animated banner in `README.md`.',
         '**v3.16.5** QA cleanup: removed 7 unused imports across `interactionCreate.js` & `router.js`, polished README hero (side-by-side avatar + banner, centered capitalized badges), and synced architecture docs.',
         '**v3.16.4** Replaced inline status dots with clean colon + monospace badges (`ON` / `OFF` / `ONLINE` / `OFFLINE`) across all config & status cards (kept the round cursor on the music bar).',
         '**v3.16.3** Isolated AI context history on `/chatter mode` switch (`markModeSwitched`) to stop tone bleed, and sharpened `santai` (`aku/kamu`, warm/helpful, temp `0.65`) vs `tongkrongan` (`gua/lu`, savage banter, temp `0.95`).',
-        '**v3.16.2** Flexible multi-word ambient greetings (`halo dunia`, `pagi semua`, `hello world`, `assalamualaikum wr wb`, up to 5 words) routed through the active Gemini AI persona & `/chatter mode` (`tongkrongan` / `santai`).',
       ],
       footer: `v${BOT_VERSION}`,
     });

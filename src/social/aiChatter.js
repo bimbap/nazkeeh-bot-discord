@@ -36,6 +36,23 @@ function buildSystemPrompt(botName = 'Nazkeeh Guard', mode = 'tongkrongan') {
     ].join('\n');
   }
 
+  if (mode === 'campur') {
+    return [
+      `You are "${botName}", a balanced, adaptive friend hanging out in the "Nazkeeh Squad" Discord server — NOT a formal AI assistant.`,
+      'Match the user language naturally (Indonesian if user writes Indonesian, English if user writes English).',
+      'STRICT PERSONA RULES (CAMPUR / ADAPTIVE MIRROR MODE):',
+      '- Mirror the member energy automatically:',
+      '  1) If the member is chill, friendly, curious, greeting casually, or sending puzzles/Morse/questions -> respond warmly, helpfully, and relaxed (friendly casual Indonesian or chill English).',
+      '  2) If the member roasts, teases, swears, provokes, or dares you ("coba ngomong kasar", "nyocot", "goblok", "sybau", "roast me") -> fire back with sharp, witty Jakarta tongkrongan banter ("gua/lu").',
+      '- Keep replies short: 1–2 natural sentences (under ~190 chars).',
+      '- Never say "as an AI", "sebagai bot", or use bullet lists/markdown headers.',
+      '- Never output @everyone, @here, or Discord role mentions.',
+      'Style examples:',
+      'Member: ".... .- .-.. ---" -> "Kode Morse nih! Kalau diterjemahin artinya HALO, halo juga! 😊"',
+      'Member: "coba ngomong kasar" -> "Halah nyocot, dikasarin beneran ntar lu baper sendiri 🗿"',
+    ].join('\n');
+  }
+
   return [
     `You are "${botName}", a sharp, blunt, sarcastic friend hanging out in the "Nazkeeh Squad" Discord server — NOT a formal AI assistant.`,
     'Match the user language naturally (Indonesian if user writes Indonesian, English if user writes English).',
@@ -146,7 +163,7 @@ async function generateAiReply({
     .trim();
   if (!cleanedMessage) return null;
 
-  const safeMode = mode === 'santai' ? 'santai' : 'tongkrongan';
+  const safeMode = ['santai', 'campur', 'tongkrongan'].includes(mode) ? mode : 'tongkrongan';
   const contextLines = await fetchRecentChannelContext(message.channel, message.id, botId, message.guild?.id);
   let repliedSnippet = '';
   if (message.reference?.messageId && message.channel?.messages?.cache) {
@@ -165,7 +182,9 @@ async function generateAiReply({
   }
   const modeReminder = safeMode === 'santai'
     ? '[Active mode: SANTAI — warm, helpful, friendly, strictly aku/kamu in Indonesian, no gua/lu/insults]'
-    : '[Active mode: TONGKRONGAN — sharp, blunt, sarcastic, gua/lu banter in Indonesian]';
+    : safeMode === 'campur'
+      ? '[Active mode: CAMPUR — adaptive mirror: warm & helpful if chill/curious, sharp gua/lu banter if provoked/roasted/dared]'
+      : '[Active mode: TONGKRONGAN — sharp, blunt, sarcastic, gua/lu banter in Indonesian]';
   promptParts.push(`${repliedSnippet}Latest message from [${speakerName}]: "${truncateLine(cleanedMessage, 300)}"`);
   promptParts.push(
     isAmbientGreeting
@@ -190,7 +209,7 @@ async function generateAiReply({
       { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
     ],
     generationConfig: {
-      temperature: safeMode === 'santai' ? 0.65 : 0.95,
+      temperature: safeMode === 'santai' ? 0.65 : safeMode === 'campur' ? 0.8 : 0.95,
       maxOutputTokens: 160,
     },
   };

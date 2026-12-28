@@ -1,20 +1,22 @@
 <p align="center">
-  <img src="./public/assets/nazkeeh-avatar-blink.gif" height="185" alt="Nazkeeh Guard Avatar" />
-  &nbsp;&nbsp;
-  <img src="./public/assets/nazkeeh-banner-cozy-animated-680x240.gif" height="185" alt="Nazkeeh Guard Banner" />
+  <img src="./public/assets/nazkeeh-avatar-blink.gif" width="128" alt="Nazkeeh Guard Avatar" />
+</p>
+
+<p align="center">
+  <img src="./public/assets/nazkeeh-banner-cozy-animated-680x240.gif" width="680" alt="Nazkeeh Guard Banner" />
 </p>
 
 <h1 align="center">Nazkeeh Guard</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v3.16.5-5865F2" alt="Version v3.16.5" />
+  <img src="https://img.shields.io/badge/Version-v3.17.0-5865F2" alt="Version v3.17.0" />
   <img src="https://img.shields.io/badge/Discord.js-v14-5865F2" alt="Discord.js v14" />
   <img src="https://img.shields.io/badge/Node.js-20%2B-339933" alt="Node.js 20+" />
   <img src="https://img.shields.io/badge/AI_Persona-Gemini-4285F4" alt="AI Persona Gemini" />
 </p>
 
 <p align="center">
-  <strong>Latest Release:</strong> <code>v3.16.5</code>
+  <strong>Latest Release:</strong> <code>v3.17.0</code>
 </p>
 
 A community Discord bot focused on voice playback, permission-gated moderation, leveling, interactive events, and bilingual (Indonesian / English) context-aware replies.
@@ -25,7 +27,7 @@ A community Discord bot focused on voice playback, permission-gated moderation, 
 - **Moderation & Auto-Mod** — `24` mod subcommands (warns, escalation, purge, softban, tempban, voice mod, lock/unlock, announce, broadcast) plus opt-in auto-mod filters (invites, mentions, anti-spam flood, blocked words) and honeypot trap.
 - **Leveling & Community** — Message & opt-in voice XP, leaderboards, daily streaks, role rewards, starboard, self-assignable roles, multi join auto-roles, role persist, suggestions, birthdays, weekly recaps, and server tags.
 - **Events & Utilities** — Polls, restart-safe giveaways, personal reminders, keyword DM highlights, deleted/edited snipe, mini-games (Connect 4 & Minesweeper), AFK status, welcome/goodbye cards, verification, tickets, and temporary voice channels.
-- **Bilingual Persona** — Hybrid **Gemini AI persona** (`gemini-3.5-flash-lite`, optional via `GEMINI_API_KEY` + `/chatter ai-toggle`) with switchable **`/chatter mode`** (`tongkrongan` / `santai`), reading recent channel context on mention/reply (including `@OFF` direct replies), with automatic fallback to the 2020–2026 ID/EN context-index (stays silent on unmatched text).
+- **Bilingual Persona** — Hybrid **Gemini AI persona** (`gemini-3.5-flash-lite`, optional via `GEMINI_API_KEY` + `/chatter ai-toggle`) with switchable **`/chatter mode`** (`tongkrongan` / `santai` / `campur`), reading recent channel context on mention/reply (including `@OFF` direct replies), with automatic fallback to the 2020–2026 ID/EN context-index (stays silent on unmatched text).
 - **Dual Interface** — Native Discord Components V2 cards, Koya-style `/help` with dual dropdowns, clickable slash pills & pagination, plus a customizable per-server text prefix (`n!` by default).
 
 ## Documentation

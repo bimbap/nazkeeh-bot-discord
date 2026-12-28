@@ -837,7 +837,7 @@ function generateAmbientReply(rawText, userMention, channelId = 'global', mode =
   if (!key) return null;
 
   const bucket = AMBIENT_GREETINGS[key];
-  const safeMode = mode === 'santai' ? 'santai' : 'tongkrongan';
+  const safeMode = mode === 'santai' || mode === 'campur' ? 'santai' : 'tongkrongan';
   const pool = bucket.replies[safeMode] || bucket.replies.tongkrongan;
   const template = pickNonRepeating(pool, `ambient_${channelId}_${key}_${safeMode}`);
   return template.replaceAll('{user}', userMention);

@@ -21,7 +21,7 @@
 | Games & Fun (`/game`, `/fun`) | Connect 4 (`6×7`), Minesweeper (`4×4`), RPS, 8-Ball, Coin Flip, Color, AFK, Gun meme | Public |
 | Help (`/help`) | Koya-style dual dropdowns, clickable `</cmd:id>` pills, `Slash`/`Text` toggle, pagination, live autocomplete | Public (permission-filtered) |
 | Moderation (`/mod`, `/automod`) | `24` subcommands incl. warns, escalation, purge, timeout, softban, tempban, voice mod, lock, announce, broadcast + opt-in auto-mod (`invites`, `mentions`, `spam`, `words`) | `Moderate Members` / `Manage Server` |
-| Server Config (`/setup`, `/autorole`, `/automessage`, `/modules`, `/chatter`, `/giveaway`) | Prefix, welcome/goodbye, audit log, Temp VC, starboard, verify & ticket panels, multi auto-roles, role persist, scheduled messages, opt-in modules (incl. `#music-request`), hybrid AI persona & `/chatter mode` (`tongkrongan`/`santai`), chatter triggers, giveaways | `Manage Server` |
+| Server Config (`/setup`, `/autorole`, `/automessage`, `/modules`, `/chatter`, `/giveaway`) | Prefix, welcome/goodbye, audit log, Temp VC, starboard, verify & ticket panels, multi auto-roles, role persist, scheduled messages, opt-in modules (incl. `#music-request`), hybrid AI persona & `/chatter mode` (`tongkrongan`/`santai`/`campur`), chatter triggers, giveaways | `Manage Server` |
 | Prefix Router (`n!`) | Text command mirrors for general, music, snipe, and staff moderation | Per-command runtime checks |
 
 ## Non-Functional Requirements

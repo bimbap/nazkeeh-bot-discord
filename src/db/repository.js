@@ -1469,7 +1469,7 @@ async function setAiChatterEnabled(guildId, enabled) {
 }
 
 async function setChatterMode(guildId, mode) {
-  const safeMode = mode === 'santai' ? 'santai' : 'tongkrongan';
+  const safeMode = ['tongkrongan', 'santai', 'campur'].includes(mode) ? mode : 'tongkrongan';
   return upsertGuildColumn(guildId, 'chatter_mode', safeMode);
 }
 

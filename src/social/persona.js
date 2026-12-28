@@ -2,6 +2,7 @@
 
 const { ActivityType } = require('discord.js');
 const {
+  classifyMessage,
   generateAmbientReply,
   generateContextReply,
   matchesAmbientGreeting,
@@ -63,9 +64,17 @@ function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const ADAPTIVE_BANTER_INTENTS = new Set(['roast_banter', 'dare_challenge', 'disappointed']);
+
 function generateMentionReply(rawText = '', options = {}) {
   if (options?.mode === 'santai') {
     return generateLegacyContextReply(rawText, options);
+  }
+  if (options?.mode === 'campur') {
+    const { intent } = classifyMessage(rawText);
+    return ADAPTIVE_BANTER_INTENTS.has(intent)
+      ? generateContextReply(rawText, options)
+      : generateLegacyContextReply(rawText, options);
   }
   return generateContextReply(rawText, options);
 }

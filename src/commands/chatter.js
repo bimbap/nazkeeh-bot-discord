@@ -44,7 +44,7 @@ module.exports = {
     .addSubcommand((sub) =>
       sub
         .setName('mode')
-        .setDescription('Switch chatter persona tone (tongkrongan vs santai).')
+        .setDescription('Switch chatter persona tone (tongkrongan / santai / campur).')
         .addStringOption((opt) =>
           opt
             .setName('style')
@@ -52,7 +52,8 @@ module.exports = {
             .setRequired(true)
             .addChoices(
               { name: 'Tongkrongan (Savage)', value: 'tongkrongan' },
-              { name: 'Santai (Friendly)', value: 'santai' }
+              { name: 'Santai (Friendly)', value: 'santai' },
+              { name: 'Campur (Adaptive)', value: 'campur' }
             )
         )
     )
@@ -197,7 +198,9 @@ module.exports = {
       : aiOn
         ? `\`ON\` (\`${config.geminiModel}\`)`
         : '`OFF`';
-    const personaMode = settings?.chatter_mode === 'santai' ? 'santai' : 'tongkrongan';
+    const personaMode = ['santai', 'campur'].includes(settings?.chatter_mode)
+      ? settings.chatter_mode
+      : 'tongkrongan';
     const listText = replies.length > 0
       ? replies.map((r) => `• **\`${r.trigger_text}\`** → ${r.reply_text.slice(0, 80)}${r.image_url ? ' 🖼️' : ''}`).join('\n').slice(0, 3500)
       : 'No custom triggers yet. Add one with `/chatter add`.';

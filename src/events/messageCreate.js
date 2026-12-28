@@ -110,7 +110,7 @@ async function handleChatter(message, now, settings) {
     const mKey = `${message.guild.id}:${message.author.id}`;
     if (now < (mentionCooldowns.get(mKey) || 0)) return;
 
-    const mode = settings?.chatter_mode === 'santai' ? 'santai' : 'tongkrongan';
+    const mode = ['santai', 'campur'].includes(settings?.chatter_mode) ? settings.chatter_mode : 'tongkrongan';
     const stripped = String(message.content || '').replace(/<@!?\d+>/g, '').trim();
     const willCallAi = Boolean(config.geminiApiKey && settings?.ai_chatter_enabled !== false && stripped.length > 0);
     let replyText = null;
@@ -166,7 +166,7 @@ async function handleChatter(message, now, settings) {
       pruneMap(ambientUserCooldowns, now, 5000);
       pruneMap(ambientChannelCooldowns, now, 2000);
 
-      const mode = settings?.chatter_mode === 'santai' ? 'santai' : 'tongkrongan';
+      const mode = ['santai', 'campur'].includes(settings?.chatter_mode) ? settings.chatter_mode : 'tongkrongan';
       let replyText = null;
       if (config.geminiApiKey && settings?.ai_chatter_enabled !== false) {
         await message.channel.sendTyping().catch(() => {});

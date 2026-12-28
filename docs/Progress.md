@@ -4,6 +4,7 @@
 
 | Version | Highlights |
 |---|---|
+| **`v3.17.0`** | Added adaptive **`/chatter mode campur`** (mirrors energy: warm & helpful when chill/curious, sharp `gua/lu` banter when roasted/provoked/dared; temp `0.8`, rule-based intent routing in `persona.js`) and stacked the animated GIF avatar centered above the animated GIF banner in `README.md`. |
 | **`v3.16.5`** | QA cleanup: removed 7 unused imports left from the v3.13.0 music refactor (`interactionCreate.js`, `router.js`), redesigned `README.md` hero (side-by-side avatar + animated banner, centered title & capitalized badges incl. `AI Persona Gemini`), and synced `docs/Architecture.md` with `markModeSwitched()` & temperature tuning. |
 | **`v3.16.4`** | Replaced all inline `●` / `○` status dots with clean colon + monospace code badges (`` **Label:** `ON` `` / `` `OFF` `` / `` `ONLINE` `` / `` `OFFLINE` ``) across all 8 config/status commands (`/chatter`, `/automod`, `/autorole`, `/bot`, `/server`, `/modules`, `/setup`, `/myinfo`), keeping `●` exclusively for the music playback bar cursor (`━━━●──────`). Updated `docs/Design.md` and added regression check in `smoke-test.js`. |
 | **`v3.16.3`** | Fixed `/chatter mode` tone bleed: added `markModeSwitched(guildId)` to exclude prior bot messages sent before a mode switch from Gemini channel context, added explicit pronoun locks + few-shot style examples + temperature tuning (`santai`: `0.65`, warm/helpful `aku/kamu`, forbids `gua/lu`/insults; `tongkrongan`: `0.95`, sharp `gua/lu` banter), and reinforced the active mode on every user turn. |

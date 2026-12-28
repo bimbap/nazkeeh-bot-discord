@@ -531,7 +531,7 @@ function runSmokeTest() {
   const chatterSubs = new Map((cmdMap.get('chatter').options || []).map((o) => [o.name, o]));
   assert.ok(chatterSubs.has('ai-toggle'), '/chatter must expose ai-toggle subcommand');
   assert.ok(chatterSubs.has('mode'), '/chatter must expose mode subcommand');
-  assert.equal(chatterSubs.get('mode').options[0].choices.length, 2, '/chatter mode style must have 2 choices');
+  assert.equal(chatterSubs.get('mode').options[0].choices.length, 3, '/chatter mode style must have 3 choices');
   const schemaText = fs.readFileSync(path.resolve(__dirname, '..', 'schema.sql'), 'utf8');
   assert.ok(schemaText.includes('ai_chatter_enabled') && schemaText.includes('chatter_mode'));
   assert.notEqual(
@@ -539,11 +539,18 @@ function runSmokeTest() {
     aiChatter.buildSystemPrompt('Nazkeeh Guard', 'santai'),
     'AI system prompt must differ between tongkrongan and santai modes'
   );
+  assert.ok(aiChatter.buildSystemPrompt('Nazkeeh Guard', 'campur').includes('ADAPTIVE'));
+  assert.notEqual(
+    aiChatter.buildSystemPrompt('Nazkeeh Guard', 'campur'),
+    aiChatter.buildSystemPrompt('Nazkeeh Guard', 'tongkrongan')
+  );
   assert.equal(typeof aiChatter.markModeSwitched, 'function');
   assert.ok(aiChatter.buildSystemPrompt('Nazkeeh Guard', 'santai').includes('STRICTLY FORBIDDEN words'));
   assert.ok(aiChatter.buildSystemPrompt('Nazkeeh Guard', 'tongkrongan').includes('ALWAYS use "gua" and "lu"'));
   assert.ok(generateMentionReply('<@123456789012345678> coba ngomong kasar', { mode: 'tongkrongan' }), 'tongkrongan fallback reply must exist');
   assert.ok(generateMentionReply('<@123456789012345678> coba ngomong kasar', { mode: 'santai' }), 'santai fallback reply must exist');
+  assert.ok(generateMentionReply('<@123456789012345678> coba ngomong kasar', { mode: 'campur' }), 'campur banter fallback reply must exist');
+  assert.ok(generateMentionReply('<@123456789012345678> halo', { mode: 'campur' }), 'campur friendly fallback reply must exist');
   assert.ok(generateAmbientReply('Halo', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
   assert.ok(generateAmbientReply('hiiii', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
   assert.ok(generateAmbientReply('punten', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
