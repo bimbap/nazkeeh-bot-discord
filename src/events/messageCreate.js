@@ -21,6 +21,7 @@ const {
 } = require('../social/persona');
 const { handlePrefixCommand } = require('../prefix/router');
 const { enforceAutomod } = require('../features/automod');
+const { processHighlights, recordChannelActivity } = require('../features/highlights');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const xpCooldowns = new Map();
@@ -214,8 +215,12 @@ module.exports = {
       settings = await getCachedGuildSettings(message.guild.id);
       const blocked = await enforceAutomod(message, settings);
       if (blocked) return;
+      recordChannelActivity(message.channel.id, message.author.id, now);
       const handled = await handlePrefixCommand(message, settings);
       if (handled) return;
+      void processHighlights(message).catch((err) => {
+        console.error('[highlights]', err.message);
+      });
     } catch (error) {
       console.error('[prefix] Failed to handle prefix command:', error.message);
     }

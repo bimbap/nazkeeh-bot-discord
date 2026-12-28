@@ -6,6 +6,7 @@ const {
   addWarning,
   claimDailyXp,
   createReminder,
+  createTempBan,
   getEarnedLevelRoles,
   getSelfRoles,
   getTag,
@@ -401,6 +402,51 @@ async function handlePrefixCommand(message, settings) {
       detail: 'Purged 1d',
       reason,
       color: COLORS.WARNING,
+    });
+    return true;
+  }
+
+  if (command === 'tempban') {
+    if (!hasPerm(message, PermissionFlagsBits.BanMembers)) {
+      await replyDenied(message, 'Ban Members');
+      return true;
+    }
+    const target = await resolveTargetUser(message, args[0]);
+    const rawDuration = args[1];
+    const durationMs = parseDurationMs(rawDuration);
+    const reason = args.slice(2).join(' ').trim() || 'No reason provided.';
+    if (!target || !durationMs || durationMs < 5 * 60_000 || durationMs > 365 * 86_400_000) {
+      await message.reply(`Usage: \`${prefix}tempban <@user|id> <5m-365d> [reason]\``).catch(() => {});
+      return true;
+    }
+    const member = await guild.members.fetch(target.id).catch(() => null);
+    const check = checkModHierarchy(message.member, target.id, member, guild);
+    if (!check.ok) {
+      await message.reply(check.reason).catch(() => {});
+      return true;
+    }
+    if (member && !member.bannable) {
+      await message.reply('Cannot tempban this member.').catch(() => {});
+      return true;
+    }
+    const unbanAt = new Date(Date.now() + durationMs);
+    await guild.members.ban(target.id, { reason: `[Tempban ${rawDuration}] ${reason}` });
+    await createTempBan({
+      guildId: guild.id,
+      userId: target.id,
+      moderatorId: author.id,
+      reason,
+      unbanAt,
+    });
+    const ts = Math.floor(unbanAt.getTime() / 1000);
+    await message.reply(`Tempbanned **${target.tag}** (unban <t:${ts}:R>).`).catch(() => {});
+    void logModAction(guild, {
+      action: 'Tempban',
+      moderator: `${author} (\`${author.id}\`)`,
+      target: `${target.tag} (\`${target.id}\`)`,
+      detail: `Duration ${rawDuration}`,
+      reason,
+      color: COLORS.DANGER,
     });
     return true;
   }

@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS discord_bot.guild_settings (
   automod_flood_limit INTEGER NOT NULL DEFAULT 0,
   automod_flood_window_sec INTEGER NOT NULL DEFAULT 5,
   automod_flood_timeout_min INTEGER NOT NULL DEFAULT 0,
+  role_persist_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   ticket_category_id VARCHAR(32),
   ticket_support_role_id VARCHAR(32),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -91,6 +92,9 @@ ALTER TABLE discord_bot.guild_settings
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS automod_flood_timeout_min INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS role_persist_enabled BOOLEAN NOT NULL DEFAULT FALSE;
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS ticket_category_id VARCHAR(32);
@@ -237,3 +241,72 @@ CREATE TABLE IF NOT EXISTS discord_bot.tickets (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   closed_at TIMESTAMPTZ
 );
+
+CREATE TABLE IF NOT EXISTS discord_bot.autoroles (
+  guild_id VARCHAR(32) NOT NULL,
+  role_id VARCHAR(32) NOT NULL,
+  delay_minutes INTEGER NOT NULL DEFAULT 0,
+  humans_only BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (guild_id, role_id)
+);
+
+CREATE TABLE IF NOT EXISTS discord_bot.pending_autoroles (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id VARCHAR(32) NOT NULL,
+  user_id VARCHAR(32) NOT NULL,
+  role_id VARCHAR(32) NOT NULL,
+  grant_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_discord_pending_autoroles_due
+  ON discord_bot.pending_autoroles (grant_at ASC);
+
+CREATE TABLE IF NOT EXISTS discord_bot.persisted_roles (
+  guild_id VARCHAR(32) NOT NULL,
+  user_id VARCHAR(32) NOT NULL,
+  role_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (guild_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS discord_bot.highlights (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id VARCHAR(32) NOT NULL,
+  user_id VARCHAR(32) NOT NULL,
+  keyword VARCHAR(40) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (guild_id, user_id, keyword)
+);
+
+CREATE INDEX IF NOT EXISTS idx_discord_highlights_guild
+  ON discord_bot.highlights (guild_id);
+
+CREATE TABLE IF NOT EXISTS discord_bot.temp_bans (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id VARCHAR(32) NOT NULL,
+  user_id VARCHAR(32) NOT NULL,
+  moderator_id VARCHAR(32) NOT NULL,
+  reason TEXT NOT NULL DEFAULT 'Tempban',
+  unban_at TIMESTAMPTZ NOT NULL,
+  unbanned BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_discord_temp_bans_due
+  ON discord_bot.temp_bans (unbanned, unban_at ASC);
+
+CREATE TABLE IF NOT EXISTS discord_bot.auto_messages (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id VARCHAR(32) NOT NULL,
+  channel_id VARCHAR(32) NOT NULL,
+  title VARCHAR(200),
+  content TEXT NOT NULL,
+  interval_sec INTEGER NOT NULL,
+  next_run_at TIMESTAMPTZ NOT NULL,
+  created_by VARCHAR(32) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_discord_auto_messages_due
+  ON discord_bot.auto_messages (next_run_at ASC);

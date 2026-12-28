@@ -82,6 +82,7 @@ async function getGuildSettings(guildId) {
             starboard_channel_id, starboard_threshold,
             automod_anti_invite, automod_max_mentions, automod_bad_words,
             automod_flood_limit, automod_flood_window_sec, automod_flood_timeout_min,
+            role_persist_enabled,
             ticket_category_id, ticket_support_role_id, updated_at
      FROM discord_bot.guild_settings
      WHERE guild_id = $1`,
@@ -1052,6 +1053,269 @@ async function isSelfRole(guildId, roleId) {
   return (res.rowCount || 0) > 0;
 }
 
+// --- Multi Auto-Roles & Role Persist ---
+async function setRolePersistEnabled(guildId, enabled) {
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, role_persist_enabled, updated_at)
+     VALUES ($1, $2, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       role_persist_enabled = EXCLUDED.role_persist_enabled,
+       updated_at = NOW()
+     RETURNING guild_id, role_persist_enabled`,
+    [guildId, Boolean(enabled)]
+  );
+  return res.rows[0];
+}
+
+async function addAutorole(guildId, roleId, delayMinutes = 0, humansOnly = true) {
+  const existing = await query(
+    `SELECT 1 FROM discord_bot.autoroles WHERE guild_id = $1 AND role_id = $2`,
+    [guildId, roleId]
+  );
+  if (existing.rowCount === 0) {
+    const cnt = await query(
+      `SELECT COUNT(*)::int AS cnt FROM discord_bot.autoroles WHERE guild_id = $1`,
+      [guildId]
+    );
+    if ((cnt.rows[0]?.cnt || 0) >= 10) {
+      throw new Error('Maximum of 10 auto-roles per server reached.');
+    }
+  }
+  const safeDelay = Math.min(1440, Math.max(0, Math.floor(Number(delayMinutes) || 0)));
+  const res = await query(
+    `INSERT INTO discord_bot.autoroles (guild_id, role_id, delay_minutes, humans_only)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (guild_id, role_id) DO UPDATE SET
+       delay_minutes = EXCLUDED.delay_minutes,
+       humans_only = EXCLUDED.humans_only
+     RETURNING *`,
+    [guildId, roleId, safeDelay, Boolean(humansOnly)]
+  );
+  return res.rows[0];
+}
+
+async function removeAutorole(guildId, roleId) {
+  const res = await query(
+    `DELETE FROM discord_bot.autoroles WHERE guild_id = $1 AND role_id = $2`,
+    [guildId, roleId]
+  );
+  return (res.rowCount || 0) > 0;
+}
+
+async function getAutoroles(guildId) {
+  const res = await query(
+    `SELECT role_id, delay_minutes, humans_only
+     FROM discord_bot.autoroles
+     WHERE guild_id = $1
+     ORDER BY created_at ASC`,
+    [guildId]
+  );
+  return res.rows;
+}
+
+async function schedulePendingAutorole(guildId, userId, roleId, grantAt) {
+  await query(
+    `INSERT INTO discord_bot.pending_autoroles (guild_id, user_id, role_id, grant_at)
+     VALUES ($1, $2, $3, $4)`,
+    [guildId, userId, roleId, grantAt]
+  );
+}
+
+async function getDuePendingAutoroles() {
+  const res = await query(
+    `SELECT id, guild_id, user_id, role_id
+     FROM discord_bot.pending_autoroles
+     WHERE grant_at <= NOW()
+     ORDER BY grant_at ASC
+     LIMIT 50`
+  );
+  return res.rows;
+}
+
+async function deletePendingAutorole(id) {
+  await query(`DELETE FROM discord_bot.pending_autoroles WHERE id = $1`, [id]);
+}
+
+async function savePersistedRoles(guildId, userId, roleIds) {
+  const clean = [...new Set((Array.isArray(roleIds) ? roleIds : []).filter(Boolean))].slice(0, 50);
+  await query(
+    `INSERT INTO discord_bot.persisted_roles (guild_id, user_id, role_ids, updated_at)
+     VALUES ($1, $2, $3::jsonb, NOW())
+     ON CONFLICT (guild_id, user_id) DO UPDATE SET
+       role_ids = EXCLUDED.role_ids,
+       updated_at = NOW()`,
+    [guildId, userId, JSON.stringify(clean)]
+  );
+}
+
+async function getPersistedRoles(guildId, userId) {
+  const res = await query(
+    `SELECT role_ids FROM discord_bot.persisted_roles WHERE guild_id = $1 AND user_id = $2`,
+    [guildId, userId]
+  );
+  return Array.isArray(res.rows[0]?.role_ids) ? res.rows[0].role_ids : [];
+}
+
+async function clearPersistedRoles(guildId, userId) {
+  const res = await query(
+    `DELETE FROM discord_bot.persisted_roles WHERE guild_id = $1 AND user_id = $2`,
+    [guildId, userId]
+  );
+  return (res.rowCount || 0) > 0;
+}
+
+// --- Highlights ---
+async function addHighlight(guildId, userId, keyword) {
+  const clean = String(keyword || '').trim().toLowerCase();
+  if (clean.length < 2 || clean.length > 40) {
+    throw new Error('Keyword must be between 2 and 40 characters.');
+  }
+  const existing = await query(
+    `SELECT 1 FROM discord_bot.highlights WHERE guild_id = $1 AND user_id = $2 AND keyword = $3`,
+    [guildId, userId, clean]
+  );
+  if (existing.rowCount > 0) return { keyword: clean, duplicate: true };
+  const cnt = await query(
+    `SELECT COUNT(*)::int AS cnt FROM discord_bot.highlights WHERE guild_id = $1 AND user_id = $2`,
+    [guildId, userId]
+  );
+  if ((cnt.rows[0]?.cnt || 0) >= 10) {
+    throw new Error('Maximum of 10 highlights per server reached.');
+  }
+  const res = await query(
+    `INSERT INTO discord_bot.highlights (guild_id, user_id, keyword)
+     VALUES ($1, $2, $3)
+     RETURNING id, keyword`,
+    [guildId, userId, clean]
+  );
+  return { ...res.rows[0], duplicate: false };
+}
+
+async function removeHighlight(guildId, userId, keyword) {
+  const clean = String(keyword || '').trim().toLowerCase();
+  const res = await query(
+    `DELETE FROM discord_bot.highlights WHERE guild_id = $1 AND user_id = $2 AND keyword = $3`,
+    [guildId, userId, clean]
+  );
+  return (res.rowCount || 0) > 0;
+}
+
+async function clearUserHighlights(guildId, userId) {
+  const res = await query(
+    `DELETE FROM discord_bot.highlights WHERE guild_id = $1 AND user_id = $2`,
+    [guildId, userId]
+  );
+  return res.rowCount || 0;
+}
+
+async function getUserHighlights(guildId, userId) {
+  const res = await query(
+    `SELECT keyword, created_at
+     FROM discord_bot.highlights
+     WHERE guild_id = $1 AND user_id = $2
+     ORDER BY keyword ASC`,
+    [guildId, userId]
+  );
+  return res.rows;
+}
+
+async function getGuildHighlights(guildId) {
+  const res = await query(
+    `SELECT user_id, keyword
+     FROM discord_bot.highlights
+     WHERE guild_id = $1`,
+    [guildId]
+  );
+  return res.rows;
+}
+
+// --- Temp-Bans ---
+async function createTempBan({ guildId, userId, moderatorId, reason, unbanAt }) {
+  const res = await query(
+    `INSERT INTO discord_bot.temp_bans (guild_id, user_id, moderator_id, reason, unban_at)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING *`,
+    [guildId, userId, moderatorId, String(reason || 'Tempban').slice(0, 500), unbanAt]
+  );
+  return res.rows[0];
+}
+
+async function getDueTempBans() {
+  const res = await query(
+    `SELECT * FROM discord_bot.temp_bans
+     WHERE unbanned = FALSE AND unban_at <= NOW()
+     ORDER BY unban_at ASC
+     LIMIT 25`
+  );
+  return res.rows;
+}
+
+async function markTempBanUnbanned(id) {
+  await query(`UPDATE discord_bot.temp_bans SET unbanned = TRUE WHERE id = $1`, [id]);
+}
+
+// --- Scheduled Auto-Messages ---
+async function createAutoMessage({ guildId, channelId, title = null, content, intervalSec, nextRunAt, createdBy }) {
+  const cnt = await query(
+    `SELECT COUNT(*)::int AS cnt FROM discord_bot.auto_messages WHERE guild_id = $1`,
+    [guildId]
+  );
+  if ((cnt.rows[0]?.cnt || 0) >= 10) {
+    throw new Error('Maximum of 10 scheduled auto-messages per server reached.');
+  }
+  const res = await query(
+    `INSERT INTO discord_bot.auto_messages (guild_id, channel_id, title, content, interval_sec, next_run_at, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     RETURNING *`,
+    [
+      guildId,
+      channelId,
+      title ? String(title).slice(0, 200) : null,
+      String(content || '').slice(0, 1800),
+      Math.max(1800, Math.floor(Number(intervalSec) || 3600)),
+      nextRunAt,
+      createdBy,
+    ]
+  );
+  return res.rows[0];
+}
+
+async function getAutoMessages(guildId) {
+  const res = await query(
+    `SELECT id, channel_id, title, content, interval_sec, next_run_at
+     FROM discord_bot.auto_messages
+     WHERE guild_id = $1
+     ORDER BY id ASC`,
+    [guildId]
+  );
+  return res.rows;
+}
+
+async function deleteAutoMessage(guildId, id) {
+  const res = await query(
+    `DELETE FROM discord_bot.auto_messages WHERE guild_id = $1 AND id = $2`,
+    [guildId, id]
+  );
+  return (res.rowCount || 0) > 0;
+}
+
+async function getDueAutoMessages() {
+  const res = await query(
+    `SELECT * FROM discord_bot.auto_messages
+     WHERE next_run_at <= NOW()
+     ORDER BY next_run_at ASC
+     LIMIT 25`
+  );
+  return res.rows;
+}
+
+async function advanceAutoMessage(id, nextRunAt) {
+  await query(
+    `UPDATE discord_bot.auto_messages SET next_run_at = $2 WHERE id = $1`,
+    [id, nextRunAt]
+  );
+}
+
 module.exports = {
   xpForLevel,
   calculateLevelFromXp,
@@ -1098,6 +1362,29 @@ module.exports = {
   removeSelfRole,
   getSelfRoles,
   isSelfRole,
+  setRolePersistEnabled,
+  addAutorole,
+  removeAutorole,
+  getAutoroles,
+  schedulePendingAutorole,
+  getDuePendingAutoroles,
+  deletePendingAutorole,
+  savePersistedRoles,
+  getPersistedRoles,
+  clearPersistedRoles,
+  addHighlight,
+  removeHighlight,
+  clearUserHighlights,
+  getUserHighlights,
+  getGuildHighlights,
+  createTempBan,
+  getDueTempBans,
+  markTempBanUnbanned,
+  createAutoMessage,
+  getAutoMessages,
+  deleteAutoMessage,
+  getDueAutoMessages,
+  advanceAutoMessage,
   setLevelRole,
   removeLevelRole,
   getLevelRoles,

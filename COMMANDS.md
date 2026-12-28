@@ -15,6 +15,7 @@ Staff and admin commands are hidden automatically from members who lack the requ
 | `/music` | `action`: `Play`, `Pause`, `Skip`, `Stop`, `Queue`, `Now Playing`, `Shuffle`, `Volume`, `Loop`, `Remove` · `query` · `number` | Voice music playback, queue controls, and interactive track picker for keyword searches. |
 | `/level` | `menu`: `Rank`, `Leaderboard`, `Daily`, `Rewards` · `user` | Check XP rank, leaderboard, daily streak, and reward roles. |
 | `/remind` | `set`, `list`, `cancel` | Schedule restart-safe personal reminders (`1m`–`30d`). |
+| `/highlight` | `add`, `list`, `remove`, `clear` | Get DM alerts when subscribed keywords are mentioned (private channels excluded). |
 | `/tag` | `name` *(live autocomplete)* | View a server snippet/FAQ or list all tags. |
 | `/poll` | `question` · `option1`–`option4` | Post an interactive button poll (2–4 options). |
 | `/fun` | `menu`: `AFK`, `Gun`, `8-Ball`, `Coin Flip`, `Rock Paper Scissors`, `Color` | AFK status, avatar meme, 8-ball, coin flip, interactive RPS, and color preview. |
@@ -26,8 +27,10 @@ Visible only to members with the required Discord permissions.
 
 | Command | Required Permission | Actions |
 |---|---|---|
-| `/mod` | `Moderate Members` *(per-action checks apply)* | `warn-add`, `warn-list`, `warn-clear`, `purge`, `timeout`, `untimeout`, `kick`, `ban`, `unban`, `softban`, `moderations`, `listmods`, `announce`, `broadcast`, `say`, `slowmode`, `lock`, `unlock`, `nick`, `role`, `addemoji`, `embed` |
+| `/mod` | `Moderate Members` *(per-action checks apply)* | `warn-add`, `warn-list`, `warn-clear`, `purge`, `timeout`, `untimeout`, `kick`, `ban`, `unban`, `softban`, `tempban`, `voice`, `moderations`, `listmods`, `announce`, `broadcast`, `say`, `slowmode`, `lock`, `unlock`, `nick`, `role`, `addemoji`, `embed` |
 | `/automod` | `Manage Server` | `status`, `invites`, `mentions`, `spam`, `word-add`, `word-remove` |
+| `/autorole` | `Manage Server` | `status`, `add` *(multi, delay, humans-only)*, `remove`, `persist-toggle`, `persist-clear` |
+| `/automessage` | `Manage Server` | `add`, `list`, `remove` *(repeating scheduled messages)* |
 | `/setup` | `Manage Server` | `status`, `prefix-set`, `welcome-set/disable`, `goodbye-set/disable`, `auditlog-set/disable`, `autorole-set/disable`, `tempvc-set/disable`, `starboard-set/disable`, `selfrole-add/remove`, `level-reward-add/remove`, `xp-ignore/unignore`, `rolepanel`, `verify-panel`, `ticket-panel` |
 | `/chatter` | `Manage Server` | `toggle`, `ambient-toggle`, `add`, `remove`, `list`, `tag-set`, `tag-delete` |
 | `/giveaway` | `Manage Server` | `start`, `end`, `reroll` |
@@ -42,4 +45,4 @@ Default prefix: **`n!`** *(change per server via `/setup prefix-set` or `n!prefi
 | **Profile & XP** | `myinfo [overview\|level\|roles\|permissions\|warnings\|media]`, `user [@user]`, `roles`, `rank [@user]`, `lb` (`leaderboard`), `daily`, `afk [reason]`, `remind <delay> <msg>`, `tag [name]` |
 | **Fun** | `8ball <question>`, `flip` (`coinflip`), `color [hex]` |
 | **Music** | `play` (`p`) `<url\|query>`, `search <query>`, `pause`, `skip` (`s`), `stop`, `queue` (`q`), `np`, `vol` (`volume`) `[1-150]`, `shuffle`, `loop <off\|track\|queue>` |
-| **Staff** *(permission-checked)* | `prefix [new]`, `purge` (`clear`) `<1-100>`, `warn <@user> <reason>`, `timeout <@user> <min> [reason]`, `untimeout <@user>`, `kick <@user> [reason]`, `ban <@user> [reason]`, `softban <@user> [reason]`, `slowmode <0-21600>`, `lock [reason]`, `unlock`, `say <msg>`, `announce <title> \| <msg>`, `nick <@user> [nick]` |
+| **Staff** *(permission-checked)* | `prefix [new]`, `purge` (`clear`) `<1-100>`, `warn <@user> <reason>`, `timeout <@user> <min> [reason]`, `untimeout <@user>`, `kick <@user> [reason]`, `ban <@user> [reason]`, `softban <@user> [reason]`, `tempban <@user> <dur> [reason]`, `slowmode <0-21600>`, `lock [reason]`, `unlock`, `say <msg>`, `announce <title> \| <msg>`, `nick <@user> [nick]` |

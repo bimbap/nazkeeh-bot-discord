@@ -6,9 +6,10 @@ const {
   SlashCommandBuilder,
   parseEmoji,
 } = require('discord.js');
-const { addWarning, clearWarnings, getWarnings } = require('../db/repository');
+const { addWarning, clearWarnings, createTempBan, getWarnings } = require('../db/repository');
 const { logModAction } = require('../features/auditLog');
 const { checkModHierarchy } = require('../utils/permissions');
+const { parseDurationMs } = require('../utils/format');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
@@ -105,6 +106,37 @@ module.exports = {
         .setDescription('Ban and immediately unban to purge recent spam messages.')
         .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
         .addIntegerOption((opt) => opt.setName('delete_days').setDescription('Days to purge (1-7, default 1).').setMinValue(1).setMaxValue(7))
+        .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('tempban')
+        .setDescription('Temporarily ban a member with automatic unban.')
+        .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
+        .addStringOption((opt) => opt.setName('duration').setDescription('Duration (e.g. 1h, 1d, 7d; min 5m).').setRequired(true))
+        .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
+        .addIntegerOption((opt) => opt.setName('delete_days').setDescription('Delete message history (0-7 days).').setMinValue(0).setMaxValue(7))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('voice')
+        .setDescription('Voice channel moderation (mute, deafen, kick, move).')
+        .addStringOption((opt) =>
+          opt
+            .setName('action')
+            .setDescription('Voice action.')
+            .setRequired(true)
+            .addChoices(
+              { name: 'Mute', value: 'mute' },
+              { name: 'Unmute', value: 'unmute' },
+              { name: 'Deafen', value: 'deafen' },
+              { name: 'Undeafen', value: 'undeafen' },
+              { name: 'Kick from VC', value: 'kick' },
+              { name: 'Move', value: 'move' }
+            )
+        )
+        .addUserOption((opt) => opt.setName('target').setDescription('Member in voice.').setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Destination VC (for Move).').addChannelTypes(ChannelType.GuildVoice, ChannelType.GuildStageVoice))
         .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
     )
     .addSubcommand((sub) =>
@@ -523,6 +555,132 @@ module.exports = {
         moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
         target: `${targetUser.tag} (\`${targetUser.id}\`)`,
         detail: `Purged ${deleteDays}d`,
+        reason,
+        color: COLORS.WARNING,
+      });
+      return;
+    }
+
+    if (sub === 'tempban') {
+      const denied = requirePerm(interaction, PermissionFlagsBits.BanMembers, 'Ban Members');
+      if (denied) {
+        await interaction.reply({ content: denied, flags: EPHEMERAL });
+        return;
+      }
+      const targetUser = interaction.options.getUser('target', true);
+      const rawDuration = interaction.options.getString('duration', true);
+      const reason = interaction.options.getString('reason') || 'No reason provided.';
+      const deleteDays = interaction.options.getInteger('delete_days') || 0;
+      const durationMs = parseDurationMs(rawDuration);
+      if (!durationMs || durationMs < 5 * 60_000 || durationMs > 365 * 86_400_000) {
+        await interaction.reply({
+          content: 'Invalid duration. Use between `5m` and `365d` (e.g. `1h`, `1d`, `7d`).',
+          flags: EPHEMERAL,
+        });
+        return;
+      }
+      const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+      const check = checkModHierarchy(interaction.member, targetUser.id, member, interaction.guild);
+      if (!check.ok) {
+        await interaction.reply({ content: check.reason, flags: EPHEMERAL });
+        return;
+      }
+      if (member && !member.bannable) {
+        await interaction.reply({ content: 'Cannot tempban this member (higher role or missing perms).', flags: EPHEMERAL });
+        return;
+      }
+      const unbanAt = new Date(Date.now() + durationMs);
+      await interaction.guild.members.ban(targetUser.id, {
+        reason: `[Tempban ${rawDuration}] ${reason}`,
+        deleteMessageSeconds: deleteDays * 86400,
+      });
+      await createTempBan({
+        guildId: interaction.guildId,
+        userId: targetUser.id,
+        moderatorId: interaction.user.id,
+        reason,
+        unbanAt,
+      });
+      const ts = Math.floor(unbanAt.getTime() / 1000);
+      const container = buildContainer({
+        color: COLORS.DANGER,
+        header: '## Member Tempbanned',
+        sections: [
+          `**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user} · **Unban** <t:${ts}:R>`,
+          `**Reason** ${reason}`,
+        ],
+      });
+      await interaction.reply(v2Payload({ container }));
+      void logModAction(interaction.guild, {
+        action: 'Tempban',
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${targetUser.tag} (\`${targetUser.id}\`)`,
+        detail: `Duration ${rawDuration} (unban <t:${ts}:f>)`,
+        reason,
+        color: COLORS.DANGER,
+      });
+      return;
+    }
+
+    if (sub === 'voice') {
+      const action = interaction.options.getString('action', true);
+      const permMap = {
+        mute: [PermissionFlagsBits.MuteMembers, 'Mute Members'],
+        unmute: [PermissionFlagsBits.MuteMembers, 'Mute Members'],
+        deafen: [PermissionFlagsBits.DeafenMembers, 'Deafen Members'],
+        undeafen: [PermissionFlagsBits.DeafenMembers, 'Deafen Members'],
+        kick: [PermissionFlagsBits.MoveMembers, 'Move Members'],
+        move: [PermissionFlagsBits.MoveMembers, 'Move Members'],
+      };
+      const [permFlag, permLabel] = permMap[action];
+      const denied = requirePerm(interaction, permFlag, permLabel);
+      if (denied) {
+        await interaction.reply({ content: denied, flags: EPHEMERAL });
+        return;
+      }
+      const targetUser = interaction.options.getUser('target', true);
+      const destChannel = interaction.options.getChannel('channel');
+      const reason = interaction.options.getString('reason') || 'Voice moderation';
+      const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+      if (!member) {
+        await interaction.reply({ content: 'Member not found in this server.', flags: EPHEMERAL });
+        return;
+      }
+      const check = checkModHierarchy(interaction.member, targetUser.id, member, interaction.guild);
+      if (!check.ok) {
+        await interaction.reply({ content: check.reason, flags: EPHEMERAL });
+        return;
+      }
+      if (!member.voice?.channelId) {
+        await interaction.reply({ content: `**${targetUser.tag}** is not in a voice channel.`, flags: EPHEMERAL });
+        return;
+      }
+      if (action === 'move' && !destChannel) {
+        await interaction.reply({ content: 'Specify a destination `channel` for Move.', flags: EPHEMERAL });
+        return;
+      }
+
+      if (action === 'mute') await member.voice.setMute(true, reason);
+      else if (action === 'unmute') await member.voice.setMute(false, reason);
+      else if (action === 'deafen') await member.voice.setDeaf(true, reason);
+      else if (action === 'undeafen') await member.voice.setDeaf(false, reason);
+      else if (action === 'kick') await member.voice.disconnect(reason);
+      else if (action === 'move') await member.voice.setChannel(destChannel, reason);
+
+      const labelMap = {
+        mute: `Server-muted **${targetUser.tag}**.`,
+        unmute: `Server-unmuted **${targetUser.tag}**.`,
+        deafen: `Server-deafened **${targetUser.tag}**.`,
+        undeafen: `Server-undeafened **${targetUser.tag}**.`,
+        kick: `Disconnected **${targetUser.tag}** from voice.`,
+        move: `Moved **${targetUser.tag}** to ${destChannel}.`,
+      };
+      await interaction.reply({ content: labelMap[action], flags: EPHEMERAL });
+      void logModAction(interaction.guild, {
+        action: `Voice · ${action.charAt(0).toUpperCase() + action.slice(1)}`,
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${targetUser.tag} (\`${targetUser.id}\`)`,
+        detail: action === 'move' ? `To ${destChannel}` : undefined,
         reason,
         color: COLORS.WARNING,
       });

@@ -1,6 +1,7 @@
 'use strict';
 
 const { Events } = require('discord.js');
+const { savePersistedRoles } = require('../db/repository');
 const { getCachedGuildSettings } = require('../social/cache');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -11,6 +12,17 @@ module.exports = {
     try {
       const settings = await getCachedGuildSettings(member.guild.id);
       if (!settings) return;
+
+      if (settings.role_persist_enabled && !member.user.bot) {
+        const roleIds = member.roles.cache
+          .filter((r) => !r.managed && r.id !== member.guild.id)
+          .map((r) => r.id);
+        await savePersistedRoles(member.guild.id, member.id, roleIds).catch(() => {});
+      }
+
+      const joinedNote = member.joinedTimestamp
+        ? `\n**Joined** <t:${Math.floor(member.joinedTimestamp / 1000)}:R>`
+        : '';
 
       if (settings.goodbye_channel_id) {
         const byeChannel = member.guild.channels.cache.get(settings.goodbye_channel_id);
@@ -26,7 +38,7 @@ module.exports = {
             color: COLORS.NEUTRAL,
             header: '## Goodbye',
             thumbnailUrl: member.user.displayAvatarURL({ size: 256 }),
-            sections: [description],
+            sections: [`${description}${joinedNote}`],
             footer: `ID ${member.id}`,
           });
           await byeChannel.send(v2Payload({ container: byeContainer })).catch(() => {});
@@ -41,7 +53,7 @@ module.exports = {
         color: COLORS.NEUTRAL,
         header: '## Member Left',
         thumbnailUrl: member.user.displayAvatarURL({ size: 256 }),
-        sections: [`**Member** ${member.user.tag} (\`${member.id}\`)\n**Remaining** \`${member.guild.memberCount}\``],
+        sections: [`**Member** ${member.user.tag} (\`${member.id}\`)\n**Remaining** \`${member.guild.memberCount}\`${joinedNote}`],
         footer: 'Audit Log',
       });
 

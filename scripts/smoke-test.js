@@ -10,6 +10,7 @@ const { loadCommands, loadEvents } = require('../src/utils/loader');
 const { buildHelpMenu, autocomplete: helpAutocomplete } = require('../src/commands/help');
 const { autocomplete: tagAutocomplete } = require('../src/commands/tag');
 const { evaluateAutomod, evaluateFlood, resetFloodTracker } = require('../src/features/automod');
+const { matchesHighlightKeyword } = require('../src/features/highlights');
 const { buildUserInspectMenu } = require('../src/commands/user');
 const { parsePrefixCommand } = require('../src/prefix/router');
 const { checkModHierarchy } = require('../src/utils/permissions');
@@ -45,7 +46,7 @@ const { COLORS, buildContainer } = require('../src/ui/v2');
 
 function runSmokeTest() {
   const commands = loadCommands();
-  assert.equal(commands.length, 17, `Expected 17 top-level commands, got ${commands.length}`);
+  assert.equal(commands.length, 20, `Expected 20 top-level commands, got ${commands.length}`);
 
   const seenNames = new Set();
   for (const cmd of commands) {
@@ -81,7 +82,7 @@ function runSmokeTest() {
   assert.ok(myinfoPicker, '/myinfo must expose optional menu choice picker with 6 choices');
 
   // Permission-gated staff commands must declare default_member_permissions
-  for (const name of ['mod', 'setup', 'chatter', 'giveaway', 'automod']) {
+  for (const name of ['mod', 'setup', 'chatter', 'giveaway', 'automod', 'autorole', 'automessage']) {
     const json = cmdMap.get(name);
     assert.ok(json, `Missing staff command /${name}`);
     assert.ok(json.default_member_permissions, `/${name} must declare default_member_permissions`);
@@ -113,6 +114,12 @@ function runSmokeTest() {
   assert.equal(evaluateFlood('g1', 'u2', floodCfg, 4000).triggered, true);
   assert.equal(evaluateFlood('g1', 'u2', floodCfg, 9001).triggered, false);
   resetFloodTracker();
+
+  // Highlight keyword whole-word matcher checks
+  assert.equal(matchesHighlightKeyword('Ayo mabar Genshin malem ini!', 'genshin'), true);
+  assert.equal(matchesHighlightKeyword('Testing C++ build', 'c++'), true);
+  assert.equal(matchesHighlightKeyword('catastrophe happened', 'cat'), false);
+  assert.equal(matchesHighlightKeyword('hi', 'a'), false);
 
   // Ensure repo link is NOT exposed inside /bot command
   const botSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'bot.js'), 'utf8');
@@ -223,9 +230,17 @@ function runSmokeTest() {
     'self_roles',
     'starboard_entries',
     'tickets',
+    'autoroles',
+    'pending_autoroles',
+    'persisted_roles',
+    'highlights',
+    'temp_bans',
+    'auto_messages',
   ]) {
     assert.ok(schemaSql.includes(`discord_bot.${table}`), `schema.sql missing discord_bot.${table}`);
   }
+  assert.ok(schemaSql.includes('role_persist_enabled INTEGER') === false);
+  assert.ok(schemaSql.includes('role_persist_enabled BOOLEAN NOT NULL DEFAULT FALSE'), 'schema.sql missing role_persist_enabled default false');
   assert.ok(schemaSql.includes('ambient_chatter_enabled'), 'schema.sql missing ambient_chatter_enabled');
   assert.ok(schemaSql.includes('image_url'), 'schema.sql missing image_url');
   assert.ok(schemaSql.includes('command_prefix'), 'schema.sql missing command_prefix');
@@ -376,7 +391,7 @@ function runSmokeTest() {
     assert.ok(Array.isArray(ecosystem.apps));
   }
 
-  console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 15 tables, Components V2, bilingual context-index, voice 0.19`);
+  console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 21 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 
 runSmokeTest();
