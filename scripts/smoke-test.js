@@ -186,6 +186,21 @@ function runSmokeTest() {
   const textBtnRow = textHelp.components[textHelp.components.length - 1].toJSON().components;
   assert.equal(textBtnRow[1].style, 1, 'Text mode button must be Primary (style 1)');
 
+  const musicHelp = buildHelpPayload(mockClient, {
+    mode: 'slash',
+    category: 'music',
+    command: 'music',
+    page: 0,
+    memberPermissions: new PermissionsBitField(0n),
+  });
+  assert.ok(JSON.stringify(musicHelp.components[0].toJSON()).includes('</music:999> `action:play`'), 'Choice commands must render clickable slash pill');
+
+  // QA v3.9.2 regression checks
+  const repoSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'db', 'repository.js'), 'utf8');
+  assert.ok(repoSrc.includes('ALLOWED_GUILD_COLUMNS'), 'repository.js must whitelist upsertGuildColumn names');
+  const modSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'modules.js'), 'utf8');
+  assert.ok(modSrc.includes('roleBlocked(') && modSrc.includes('missingChannelPerms('), 'modules.js must validate role hierarchy and channel perms');
+
   // User inspect menu hides warnings tab unless viewer is self or moderator
   const publicUserMenu = buildUserInspectMenu('123', { canViewWarnings: false }).toJSON();
   assert.ok(!publicUserMenu.components[0].options.some((o) => o.value === 'warnings'));

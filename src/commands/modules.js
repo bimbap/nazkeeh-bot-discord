@@ -16,6 +16,20 @@ const { runWeeklyRecapForGuild } = require('../features/scheduler');
 const { invalidateChatterCache } = require('../social/cache');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 
+function roleBlocked(role, guildId, botMember) {
+  return role.managed || role.id === guildId || Boolean(botMember && role.position >= botMember.roles.highest.position);
+}
+
+function missingChannelPerms(channel, botMember, requireManage = false) {
+  if (!channel || !botMember) return null;
+  const perms = channel.permissionsFor(botMember);
+  const missing = [];
+  if (!perms?.has(PermissionFlagsBits.ViewChannel)) missing.push('View Channel');
+  if (!perms?.has(PermissionFlagsBits.SendMessages)) missing.push('Send Messages');
+  if (requireManage && !perms?.has(PermissionFlagsBits.ManageMessages)) missing.push('Manage Messages');
+  return missing.length > 0 ? `Bot is missing permission(s) in ${channel}: **${missing.join(', ')}**.` : null;
+}
+
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('modules')
@@ -102,8 +116,14 @@ module.exports = {
     const sub = interaction.options.getSubcommand();
     const guildId = interaction.guildId;
     const ch = interaction.options.getChannel('channel');
+    const botMember = interaction.guild.members.me;
 
     if (sub === 'suggest-set') {
+      const err = missingChannelPerms(ch, botMember);
+      if (err) {
+        await interaction.reply({ content: err, flags: EPHEMERAL });
+        return;
+      }
       await setSuggestChannel(guildId, ch.id);
       invalidateChatterCache(guildId);
       await interaction.reply({ content: `Suggestion Box enabled in ${ch}.`, flags: EPHEMERAL });
@@ -116,6 +136,11 @@ module.exports = {
       return;
     }
     if (sub === 'counting-set') {
+      const err = missingChannelPerms(ch, botMember);
+      if (err) {
+        await interaction.reply({ content: err, flags: EPHEMERAL });
+        return;
+      }
       await setCountingChannel(guildId, ch.id);
       invalidateChatterCache(guildId);
       await interaction.reply({ content: `Counting Game enabled in ${ch}. Start with \`1\`.`, flags: EPHEMERAL });
@@ -140,6 +165,11 @@ module.exports = {
       return;
     }
     if (sub === 'honeypot-set') {
+      const err = missingChannelPerms(ch, botMember, true);
+      if (err) {
+        await interaction.reply({ content: err, flags: EPHEMERAL });
+        return;
+      }
       const action = interaction.options.getString('action') || 'timeout';
       await setHoneypotConfig(guildId, ch.id, action);
       invalidateChatterCache(guildId);
@@ -153,7 +183,16 @@ module.exports = {
       return;
     }
     if (sub === 'booster-set') {
+      const err = missingChannelPerms(ch, botMember);
+      if (err) {
+        await interaction.reply({ content: err, flags: EPHEMERAL });
+        return;
+      }
       const role = interaction.options.getRole('role');
+      if (role && roleBlocked(role, guildId, botMember)) {
+        await interaction.reply({ content: `Cannot manage ${role} (managed or above bot role).`, flags: EPHEMERAL });
+        return;
+      }
       const msg = interaction.options.getString('message');
       await setBoosterConfig(guildId, ch.id, role ? role.id : null, msg || null);
       invalidateChatterCache(guildId);
@@ -167,6 +206,11 @@ module.exports = {
       return;
     }
     if (sub === 'birthday-set') {
+      const err = missingChannelPerms(ch, botMember);
+      if (err) {
+        await interaction.reply({ content: err, flags: EPHEMERAL });
+        return;
+      }
       await setBirthdayChannel(guildId, ch.id);
       invalidateChatterCache(guildId);
       await interaction.reply({ content: `Birthday wishes enabled in ${ch}.`, flags: EPHEMERAL });
@@ -179,7 +223,16 @@ module.exports = {
       return;
     }
     if (sub === 'weekly-set') {
+      const err = missingChannelPerms(ch, botMember);
+      if (err) {
+        await interaction.reply({ content: err, flags: EPHEMERAL });
+        return;
+      }
       const role = interaction.options.getRole('role');
+      if (role && roleBlocked(role, guildId, botMember)) {
+        await interaction.reply({ content: `Cannot manage ${role} (managed or above bot role).`, flags: EPHEMERAL });
+        return;
+      }
       await setWeeklyRecapConfig(guildId, ch.id, role ? role.id : null);
       invalidateChatterCache(guildId);
       await interaction.reply({ content: `Weekly Recap set in ${ch}${role ? ` (role ${role})` : ''}.`, flags: EPHEMERAL });

@@ -1355,7 +1355,17 @@ async function getVoiceXpGuildIds() {
 }
 
 // --- Opt-In Module Setters ---
+const ALLOWED_GUILD_COLUMNS = new Set([
+  'suggest_channel_id',
+  'counting_channel_id',
+  'birthday_channel_id',
+  'voice_xp_enabled',
+]);
+
 async function upsertGuildColumn(guildId, column, value) {
+  if (!ALLOWED_GUILD_COLUMNS.has(column)) {
+    throw new Error(`Unsupported guild column: ${column}`);
+  }
   const res = await query(
     `INSERT INTO discord_bot.guild_settings (guild_id, ${column}, updated_at)
      VALUES ($1, $2, NOW())

@@ -359,7 +359,7 @@ function buildHelpPayload(
       items = subs.map((o) => `${formatSlashMention(client, json.name, o.name)} ${o.description}`);
     } else if (choiceOpt) {
       listTitle = 'Options';
-      items = choiceOpt.choices.map((c) => `\`/${json.name} ${choiceOpt.name}:${c.value}\` — ${c.name}`);
+      items = choiceOpt.choices.map((c) => `${formatSlashMention(client, json.name)} \`${choiceOpt.name}:${c.value}\` — ${c.name}`);
     } else {
       items = [`${formatSlashMention(client, json.name)} ${json.description}`];
     }

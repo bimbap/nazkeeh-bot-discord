@@ -61,6 +61,15 @@ module.exports = {
       }
 
       const idea = interaction.options.getString('idea', true).trim();
+      if (!idea) {
+        await interaction.reply({ content: 'Suggestion cannot be empty.', flags: EPHEMERAL });
+        return;
+      }
+      const botPerms = channel.permissionsFor(interaction.guild.members.me);
+      if (!botPerms?.has(PermissionFlagsBits.ViewChannel) || !botPerms?.has(PermissionFlagsBits.SendMessages)) {
+        await interaction.reply({ content: `Bot needs **View Channel** and **Send Messages** in ${channel}.`, flags: EPHEMERAL });
+        return;
+      }
       await interaction.deferReply({ flags: EPHEMERAL });
       const row = await createSuggestion({
         guildId: interaction.guildId,

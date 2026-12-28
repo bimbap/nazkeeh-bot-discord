@@ -11,6 +11,7 @@ const {
   getSelfRoles,
   getTag,
   getTags,
+  getWarningCount,
   setAfk,
   setCommandPrefix,
 } = require('../db/repository');
@@ -703,10 +704,22 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     const record = await addWarning(guild.id, target.id, author.id, reason);
+    const warnTotal = await getWarningCount(guild.id, target.id).catch(() => 0);
+    let escalationNote = '';
+    if (targetMember && settings) {
+      if (settings.warn_kick_threshold > 0 && warnTotal >= settings.warn_kick_threshold && targetMember.kickable) {
+        await targetMember.kick(`Warning threshold reached (${warnTotal})`).catch(() => {});
+        escalationNote = `\n**Auto-Escalation** Kicked (${warnTotal} warnings)`;
+      } else if (settings.warn_timeout_threshold > 0 && warnTotal >= settings.warn_timeout_threshold && targetMember.moderatable) {
+        const mins = Math.max(5, Number(settings.warn_timeout_minutes) || 60);
+        await targetMember.timeout(mins * 60_000, `Warning threshold reached (${warnTotal})`).catch(() => {});
+        escalationNote = `\n**Auto-Escalation** Timed out \`${mins}m\` (${warnTotal} warnings)`;
+      }
+    }
     const container = buildContainer({
       color: COLORS.DANGER,
       header: `## Warning #${record.id}`,
-      sections: [`**Member** ${target} (\`${target.id}\`)\n**Mod** ${author}`, `**Reason** ${record.reason}`],
+      sections: [`**Member** ${target} (\`${target.id}\`)\n**Mod** ${author} · **Total** \`${warnTotal}\`${escalationNote}`, `**Reason** ${record.reason}`],
     });
     await channel.send(v2Payload({ container })).catch(() => {});
     void logModAction(guild, {

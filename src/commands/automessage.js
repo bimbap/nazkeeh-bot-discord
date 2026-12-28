@@ -49,6 +49,15 @@ module.exports = {
       const channel = interaction.options.getChannel('channel', true);
       const rawInterval = interaction.options.getString('interval', true);
       const content = interaction.options.getString('message', true).trim();
+      if (!content) {
+        await interaction.reply({ content: 'Message cannot be empty.', flags: EPHEMERAL });
+        return;
+      }
+      const botPerms = channel.permissionsFor(interaction.guild.members.me);
+      if (!botPerms?.has(PermissionFlagsBits.ViewChannel) || !botPerms?.has(PermissionFlagsBits.SendMessages)) {
+        await interaction.reply({ content: `Bot needs **View Channel** and **Send Messages** in ${channel}.`, flags: EPHEMERAL });
+        return;
+      }
       const title = interaction.options.getString('title');
       const intervalMs = parseDurationMs(rawInterval);
 

@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.9.2** Clickable slash pills on choice commands in `/help`, `n!warn` escalation parity, module role/channel guards, SQL column whitelist.',
+        '**v3.9.1** Fixed subcommand-parent and un-deployed slash mention fallbacks in `/help`.',
         '**v3.9.0** Redesigned `/help` with Koya-style dual dropdowns, clickable slash mentions, Slash/Text toggle, 6 clean categories, and pagination.',
         '**v3.8.0** Added all 10 opt-in MEE6 modules (`/modules`, `/snipe`, `/suggest`, `/game`, `/birthday`, escalation, honeypot, booster, weekly recap, voice XP) + music `15%`/`25%` presets.',
-        '**v3.7.0** Added Dyno suite: `/autorole` (multi + delay + role persist), `/highlight` (keyword DM alerts), `/mod tempban`, `/mod voice`, and `/automessage`.',
-        '**v3.6.3** Added opt-in rapid-message anti-spam (`/automod spam`, off by default).',
       ],
       footer: `v${BOT_VERSION}`,
     });
