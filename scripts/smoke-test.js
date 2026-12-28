@@ -866,7 +866,8 @@ function runSmokeTest() {
   assert.ok(sOfficial > sSped, 'Official audio matching duration must beat sped up 1 hour variant');
   assert.equal(sUnrel, -Infinity, 'Unrelated track must be rejected');
   const speakSubs = new Map((cmdMap.get('speak').options || []).map((o) => [o.name, o]));
-  assert.equal(speakSubs.size, 5, '/speak must expose 5 subcommands');
+  assert.equal(speakSubs.size, 6, '/speak must expose 6 subcommands');
+  assert.ok(speakSubs.has('auto'), '/speak must expose auto subcommand');
   const speakChTypes = speakSubs.get('channel').options[0].channel_types || [];
   assert.ok(speakChTypes.includes(2) && speakChTypes.includes(0), '/speak channel must accept both voice (2) and text (0) channels');
 

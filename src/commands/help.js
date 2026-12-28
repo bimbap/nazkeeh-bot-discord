@@ -121,7 +121,7 @@ const TEXT_COMMANDS = {
     ['remove / rm <pos>', 'Remove a queued track by position'],
     ['lyrics / ly [query]', 'Show lyrics for current or searched song'],
     ['speak / tts <text>', 'Speak text in voice (queued if music is playing)'],
-    ['speak / tts channel', 'Bind VC or text channel temporarily for auto-TTS'],
+    ['speak / tts channel [#ch|auto]', 'Move auto-TTS directly to any channel or back to VC'],
     ['speak / tts unbind', 'Disable temporary/auto-VC TTS for this session'],
     ['speak / tts stop', 'Stop TTS, unbind channel, and disconnect'],
   ],

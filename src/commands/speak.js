@@ -6,6 +6,7 @@ const {
   TTS_VOICES,
   TTS_VOICE_CHOICES,
   getTtsSession,
+  resetTtsToAutoVc,
   setTtsTempChannel,
   setTtsVoice,
   speakInVoice,
@@ -51,13 +52,16 @@ module.exports = {
     .addSubcommand((sub) =>
       sub
         .setName('channel')
-        .setDescription('Temporarily bind ONE voice or text channel for auto-TTS (clears on leave).')
+        .setDescription('Move auto-TTS to a voice or text channel (no unbind needed; clears on leave).')
         .addChannelOption((opt) =>
           opt
             .setName('channel')
-            .setDescription('Voice or text channel to bind (default: your VC or current channel).')
+            .setDescription('Target voice or text channel (default: current channel).')
             .addChannelTypes(ChannelType.GuildVoice, ChannelType.GuildText)
         )
+    )
+    .addSubcommand((sub) =>
+      sub.setName('auto').setDescription('Switch auto-TTS back to follow the active voice channel text chat.')
     )
     .addSubcommand((sub) =>
       sub.setName('unbind').setDescription('Unbind the temporary auto-TTS channel.')
@@ -92,6 +96,15 @@ module.exports = {
         ],
       });
       await interaction.reply(v2Payload({ container }));
+      return;
+    }
+
+    if (sub === 'auto') {
+      resetTtsToAutoVc(guildId);
+      await interaction.reply({
+        content: 'Auto-TTS switched back to follow the active voice channel text chat.',
+        flags: EPHEMERAL,
+      });
       return;
     }
 
