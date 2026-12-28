@@ -403,11 +403,13 @@ function runSmokeTest() {
   assert.equal(bar.length, 10);
   assert.ok(bar.includes('▰') && bar.includes('▱'));
 
-  // Ensure private docs/ folder stays gitignored and ops .sh scripts live in altare/scripts/discord-bot/
-  const gitignore = fs.readFileSync(path.resolve(__dirname, '..', '.gitignore'), 'utf8');
-  assert.ok(/^docs\/$/m.test(gitignore.replace(/\r/g, '')), '.gitignore must ignore docs/');
-  assert.ok(!fs.existsSync(path.resolve(__dirname, 'install.sh')), 'install.sh should live in altare/scripts/discord-bot/');
-  assert.ok(!fs.existsSync(path.resolve(__dirname, 'init-db.sh')), 'init-db.sh should live in altare/scripts/discord-bot/');
+  // Ensure docs/ files exist cleanly and ops .sh scripts live outside this public repo
+  for (const docFile of ['PRD.md', 'Architecture.md', 'Design.md', 'Rules.md', 'Progress.md']) {
+    const docPath = path.resolve(__dirname, '..', 'docs', docFile);
+    assert.ok(fs.existsSync(docPath), `Missing docs/${docFile}`);
+  }
+  assert.ok(!fs.existsSync(path.resolve(__dirname, 'install.sh')), 'install.sh should live outside public repo');
+  assert.ok(!fs.existsSync(path.resolve(__dirname, 'init-db.sh')), 'init-db.sh should live outside public repo');
 
   // Role hierarchy guard checks
   const mockGuild = { ownerId: 'owner1' };

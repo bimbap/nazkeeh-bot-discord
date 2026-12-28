@@ -1,0 +1,32 @@
+# Product Requirements — Nazkeeh Guard
+
+## Overview
+
+**Nazkeeh Guard** is a modular community Discord bot built for **Nazkeeh Squad**. It combines voice music streaming, moderation tools, leveling/XP progression, interactive events, server automation, and a bilingual (Indonesian / English) context-aware persona inside a single lightweight Node.js service.
+
+## Goals
+
+- Provide a clean, minimalist Discord UI using native **Components V2** containers that render sharply on both desktop and `360px` mobile screens.
+- Enforce strict permission gating so regular members only see and invoke features they are authorized to use.
+- Support both global slash commands (`/`, unlocking Discord's `Supports Commands </>` badge) and a customizable per-server text prefix (default `n!`).
+- Maintain zero disruption to sibling services sharing the host environment via an isolated database schema and low connection pool cap.
+
+## Functional Modules
+
+| Module | Scope | Access |
+|---|---|---|
+| Info & Profile (`/bot`, `/server`, `/user`, `/myinfo`, `/roles`, `/birthday`) | Bot telemetry, server overview, member profiles, self-assignable roles, and birthdays | Public (`warnings` self/mod only) |
+| Music (`/music`) | Interactive search picker (5 results), play, pause/resume, skip, stop, queue, shuffle, volume (`1–150%`, presets `15%/25%/50%/100%`), loop, remove | Public (same-VC check) |
+| Community (`/level`, `/poll`, `/suggest`, `/remind`, `/highlight`, `/tag`, `/snipe`) | XP ranks, daily streak, polls, suggestion box, reminders (`1m–30d`, cap `15`), keyword DM alerts, tags, deleted/edited snipe | Public (`suggest review` requires `Manage Server`) |
+| Games & Fun (`/game`, `/fun`) | Connect 4 (`6×7`), Minesweeper (`4×4`), RPS, 8-Ball, Coin Flip, Color, AFK, Gun meme | Public |
+| Help (`/help`) | Koya-style dual dropdowns, clickable `</cmd:id>` pills, `Slash`/`Text` toggle, pagination, live autocomplete | Public (permission-filtered) |
+| Moderation (`/mod`, `/automod`) | `24` subcommands incl. warns, escalation, purge, timeout, softban, tempban, voice mod, lock, announce, broadcast + opt-in auto-mod (`invites`, `mentions`, `spam`, `words`) | `Moderate Members` / `Manage Server` |
+| Server Config (`/setup`, `/autorole`, `/automessage`, `/modules`, `/chatter`, `/giveaway`) | Prefix, welcome/goodbye, audit log, Temp VC, starboard, verify & ticket panels, multi auto-roles, role persist, scheduled messages, opt-in modules, chatter triggers, giveaways | `Manage Server` |
+| Prefix Router (`n!`) | Text command mirrors for general, music, snipe, and staff moderation | Per-command runtime checks |
+
+## Non-Functional Requirements
+
+- **Responsiveness:** Commands executing DB or network fetches defer replies immediately to stay safely under Discord's 3-second interaction deadline.
+- **Mobile Layout:** Progress bars default to `10` blocks; card metadata lines stay concise (`<= 44` chars) to avoid jagged wrapping on phones.
+- **Memory & DB Footprint:** Single PM2 process capped at `256 MB`, PostgreSQL pool capped at `max: 3`.
+- **Confidentiality:** `.env` keys, tokens, cookies, production hostnames, guild IDs, and internal deployment scripts are strictly excluded from the public repository.
