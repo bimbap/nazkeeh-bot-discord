@@ -1,16 +1,21 @@
 <p align="center">
-  <img src="./public/assets/nazkeeh-banner-cozy-animated-680x240.gif" width="680" alt="Nazkeeh Guard" />
+  <img src="./public/assets/nazkeeh-avatar-blink.gif" height="185" alt="Nazkeeh Guard Avatar" />
+  &nbsp;&nbsp;
+  <img src="./public/assets/nazkeeh-banner-cozy-animated-680x240.gif" height="185" alt="Nazkeeh Guard Banner" />
 </p>
 
-# Nazkeeh Guard
+<h1 align="center">Nazkeeh Guard</h1>
 
-<p align="left">
-  <img src="https://img.shields.io/badge/version-v3.16.4-5865F2" alt="Version v3.16.4" />
-  <img src="https://img.shields.io/badge/discord.js-v14-5865F2" alt="discord.js v14" />
-  <img src="https://img.shields.io/badge/node-20%2B-339933" alt="Node.js 20+" />
+<p align="center">
+  <img src="https://img.shields.io/badge/Version-v3.16.5-5865F2" alt="Version v3.16.5" />
+  <img src="https://img.shields.io/badge/Discord.js-v14-5865F2" alt="Discord.js v14" />
+  <img src="https://img.shields.io/badge/Node.js-20%2B-339933" alt="Node.js 20+" />
+  <img src="https://img.shields.io/badge/AI_Persona-Gemini-4285F4" alt="AI Persona Gemini" />
 </p>
 
-**Latest Release:** `v3.16.4`
+<p align="center">
+  <strong>Latest Release:</strong> <code>v3.16.5</code>
+</p>
 
 A community Discord bot focused on voice playback, permission-gated moderation, leveling, interactive events, and bilingual (Indonesian / English) context-aware replies.
 
@@ -37,6 +42,7 @@ A community Discord bot focused on voice playback, permission-gated moderation, 
 - **Runtime:** Node.js 20+
 - **Framework:** `discord.js` v14 (Components V2)
 - **Audio:** `@discordjs/voice` v0.19 (DAVE E2EE)
+- **AI Persona:** Gemini API (`gemini-3.5-flash-lite`, optional)
 - **Storage:** PostgreSQL
 
 ## License

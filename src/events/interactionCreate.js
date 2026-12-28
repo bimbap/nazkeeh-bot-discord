@@ -53,11 +53,8 @@ const { buildLeaderboardContainer, buildLeaderboardMenu } = require('../commands
 const {
   buildIdleExtendedPayload,
   buildLiveNowPlayingPayload,
-  buildMusicControlRow,
-  buildMusicQuickSelect,
   buildMusicSearchComponents,
   buildMusicSearchContainer,
-  buildMusicTrackContainer,
   buildPlaybackEndedPayload,
   createSearchSession,
   deleteSearchSession,

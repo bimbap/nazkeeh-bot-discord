@@ -35,11 +35,8 @@ const {
 const { buildLeaderboardContainer, buildLeaderboardMenu } = require('../commands/level');
 const {
   buildLiveNowPlayingPayload,
-  buildMusicControlRow,
-  buildMusicQuickSelect,
   buildMusicSearchComponents,
   buildMusicSearchContainer,
-  buildMusicTrackContainer,
   createSearchSession,
 } = require('../features/musicUi');
 const { getDeletedSnipe, getEditedSnipe } = require('../features/snipe');
@@ -63,7 +60,7 @@ const {
 const { invalidateChatterCache } = require('../social/cache');
 const { logModAction } = require('../features/auditLog');
 const { checkModHierarchy } = require('../utils/permissions');
-const { formatDuration, parseDurationMs } = require('../utils/format');
+const { parseDurationMs } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const DEFAULT_PREFIX = config.defaultPrefix || 'n!';
