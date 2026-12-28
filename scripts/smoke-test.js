@@ -825,6 +825,7 @@ function runSmokeTest() {
   assert.equal(tts.getTtsSession('test_g').boundChannelId, 'ch_2', 'TTS must only bind one channel at a time');
   assert.equal(tts.unbindTtsTempChannel('test_g'), true);
   assert.equal(tts.getTtsSession('test_g').boundChannelId, null);
+  assert.equal(tts.stopTtsSession('test_g', { keepConnection: true }), true);
   const ttsSubs = new Map((cmdMap.get('tts').options || []).map((o) => [o.name, o]));
   assert.equal(ttsSubs.size, 5, '/tts must expose 5 subcommands');
 

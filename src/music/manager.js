@@ -9,6 +9,7 @@ const {
   createAudioPlayer,
   createAudioResource,
   entersState,
+  getVoiceConnection,
   joinVoiceChannel,
 } = require('@discordjs/voice');
 const ffmpegPath = require('ffmpeg-static');
@@ -510,7 +511,7 @@ function extendIdleSession(guildId) {
   return { ok: true, leaveTs };
 }
 
-function destroyQueue(guildId, reason = 'Disconnected.', { purgeCard = false } = {}) {
+function destroyQueue(guildId, reason = 'Disconnected.', { purgeCard = false, keepConnection = false } = {}) {
   const queue = queues.get(guildId);
   if (!queue) return false;
 
@@ -550,7 +551,7 @@ function destroyQueue(guildId, reason = 'Disconnected.', { purgeCard = false } =
     }
 
     try {
-      if (queue.connection && queue.connection.state.status !== VoiceConnectionStatus.Destroyed) {
+      if (!keepConnection && queue.connection && queue.connection.state.status !== VoiceConnectionStatus.Destroyed) {
         queue.connection.destroy();
       }
     } catch {
@@ -864,26 +865,29 @@ function attachLocalPlayerHandlers(queue) {
     if (queue.engine === 'local') playNext(queue);
   });
 
-  connection.on('error', (error) => {
-    console.error(`[music:${guild.id}] Voice connection error:`, error.message);
-  });
+  if (!connection._nazkeehMusicBound) {
+    connection._nazkeehMusicBound = true;
+    connection.on('error', (error) => {
+      console.error(`[music:${guild.id}] Voice connection error:`, error.message);
+    });
 
-  connection.on('stateChange', (oldState, newState) => {
-    if (newState.status === VoiceConnectionStatus.Ready && oldState.status !== newState.status) {
-      console.log(`[music:${guild.id}] Voice connected (Ready)`);
-    }
-  });
+    connection.on('stateChange', (oldState, newState) => {
+      if (newState.status === VoiceConnectionStatus.Ready && oldState.status !== newState.status) {
+        console.log(`[music:${guild.id}] Voice connected (Ready)`);
+      }
+    });
 
-  connection.on(VoiceConnectionStatus.Disconnected, async () => {
-    try {
-      await Promise.race([
-        entersState(connection, VoiceConnectionStatus.Signalling, 5000),
-        entersState(connection, VoiceConnectionStatus.Connecting, 5000),
-      ]);
-    } catch {
-      destroyQueue(guild.id);
-    }
-  });
+    connection.on(VoiceConnectionStatus.Disconnected, async () => {
+      try {
+        await Promise.race([
+          entersState(connection, VoiceConnectionStatus.Signalling, 5000),
+          entersState(connection, VoiceConnectionStatus.Connecting, 5000),
+        ]);
+      } catch {
+        destroyQueue(guild.id);
+      }
+    });
+  }
 }
 
 function extractDirectStreamUrl(webpageUrl, timeoutMs = 15_000) {
@@ -1120,12 +1124,20 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
     return queue;
   }
 
-  const connection = joinVoiceChannel({
-    channelId: voiceChannel.id,
-    guildId: guild.id,
-    adapterCreator: guild.voiceAdapterCreator,
-    selfDeaf: true,
-  });
+  const existingConn = getVoiceConnection(guild.id);
+  const canReuse =
+    existingConn &&
+    existingConn.state.status !== VoiceConnectionStatus.Destroyed &&
+    existingConn.joinConfig?.channelId === voiceChannel.id;
+
+  const connection = canReuse
+    ? existingConn
+    : joinVoiceChannel({
+        channelId: voiceChannel.id,
+        guildId: guild.id,
+        adapterCreator: guild.voiceAdapterCreator,
+        selfDeaf: true,
+      });
 
   const player = createAudioPlayer();
   connection.subscribe(player);
@@ -1170,9 +1182,9 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
 
 async function enqueueResolvedTrack(guild, voiceChannel, textChannel, track) {
   try {
-    // Stop any active TTS session before music joins voice (lazy require avoids circular dep)
+    // Hand off any active TTS voice connection cleanly without disconnecting
     const { stopTtsSession } = require('../features/tts');
-    stopTtsSession(guild.id);
+    stopTtsSession(guild.id, { keepConnection: true });
   } catch {
     // Ignore if TTS module not loaded
   }

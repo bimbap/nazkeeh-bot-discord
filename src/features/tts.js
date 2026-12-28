@@ -9,6 +9,7 @@ const {
   createAudioPlayer,
   createAudioResource,
   entersState,
+  getVoiceConnection,
   joinVoiceChannel,
 } = require('@discordjs/voice');
 const ffmpegPath = require('ffmpeg-static');
@@ -146,7 +147,7 @@ function killActiveProc(state) {
   if (state) state.activeProc = null;
 }
 
-function stopTtsSession(guildId) {
+function stopTtsSession(guildId, { keepConnection = false } = {}) {
   const state = sessions.get(guildId);
   if (!state) return false;
 
@@ -155,6 +156,7 @@ function stopTtsSession(guildId) {
   state.queue = [];
   state.speaking = false;
   state.boundChannelId = null;
+  const prevVoiceChannelId = state.voiceChannelId;
   state.voiceChannelId = null;
 
   try {
@@ -164,14 +166,23 @@ function stopTtsSession(guildId) {
   }
   state.player = null;
 
+  const conn = state.connection;
+  state.connection = null;
+
+  if (keepConnection && conn && conn.state.status !== VoiceConnectionStatus.Destroyed) {
+    if (state.voiceKey === DEFAULT_VOICE_KEY) {
+      sessions.delete(guildId);
+    }
+    return { connection: conn, voiceChannelId: prevVoiceChannelId };
+  }
+
   try {
-    if (state.connection && state.connection.state.status !== VoiceConnectionStatus.Destroyed) {
-      state.connection.destroy();
+    if (conn && conn.state.status !== VoiceConnectionStatus.Destroyed) {
+      conn.destroy();
     }
   } catch {
     // ignore
   }
-  state.connection = null;
 
   // Keep only the user's chosen voice preference cleanly if non-default
   if (state.voiceKey === DEFAULT_VOICE_KEY) {
@@ -245,10 +256,21 @@ function playBufferThroughFfmpeg(state, mp3Buffer) {
     );
     state.activeProc = ffmpeg;
 
+    let ffmpegErr = '';
+    ffmpeg.stderr.on('data', (chunk) => {
+      ffmpegErr += chunk.toString();
+      if (ffmpegErr.length > 1000) ffmpegErr = ffmpegErr.slice(-1000);
+    });
     ffmpeg.stdin.on('error', () => {});
-    ffmpeg.on('error', () => {
+    ffmpeg.on('error', (err) => {
+      console.error(`[tts:${state.guildId}] ffmpeg spawn error:`, err?.message || err);
       if (state.activeProc === ffmpeg) state.activeProc = null;
       resolve();
+    });
+    ffmpeg.on('close', (code) => {
+      if (code && code !== 0 && ffmpegErr.trim()) {
+        console.error(`[tts:${state.guildId}] ffmpeg failed (${code}): ${ffmpegErr.trim().split('\n').slice(-1)[0]}`);
+      }
     });
 
     const resource = createAudioResource(ffmpeg.stdout, {
@@ -296,6 +318,7 @@ async function drainTtsQueue(state) {
       try {
         const buffer = await synthesizeTtsBuffer(item.text, item.voiceKey);
         if (!state.connection || !state.player) break;
+        console.log(`[tts:${state.guildId}] Speaking (${buffer.length}B, ${item.voiceKey})`);
         await playBufferThroughFfmpeg(state, buffer);
       } catch (err) {
         console.warn(`[tts:${state.guildId}] Synthesis/playback error:`, err?.message || err);
@@ -321,7 +344,7 @@ async function speakInVoice({ guild, voiceChannel, text, voiceKey = null }) {
       return { ok: false, error: 'Music is currently playing. Stop music first before using TTS.' };
     }
     if (musicQueue) {
-      musicManager.stop(guild.id);
+      musicManager.stop(guild.id, { keepConnection: true });
     }
   } catch {
     // ignore
@@ -339,23 +362,33 @@ async function speakInVoice({ guild, voiceChannel, text, voiceKey = null }) {
     if (state.connection && state.connection.state.status !== VoiceConnectionStatus.Destroyed) {
       try { state.connection.destroy(); } catch { /* ignore */ }
     }
-    const connection = joinVoiceChannel({
-      channelId: voiceChannel.id,
-      guildId: guild.id,
-      adapterCreator: guild.voiceAdapterCreator,
-      selfDeaf: true,
-    });
+    const existingConn = getVoiceConnection(guild.id);
+    const canReuse =
+      existingConn &&
+      existingConn.state.status !== VoiceConnectionStatus.Destroyed &&
+      existingConn.joinConfig?.channelId === voiceChannel.id;
+
+    const connection = canReuse
+      ? existingConn
+      : joinVoiceChannel({
+          channelId: voiceChannel.id,
+          guildId: guild.id,
+          adapterCreator: guild.voiceAdapterCreator,
+          selfDeaf: true,
+        });
     const player = createAudioPlayer();
     connection.subscribe(player);
     state.connection = connection;
     state.player = player;
     state.voiceChannelId = voiceChannel.id;
 
-    try {
-      await entersState(connection, VoiceConnectionStatus.Ready, 15_000);
-    } catch {
-      stopTtsSession(guild.id);
-      return { ok: false, error: 'Could not connect to voice channel.' };
+    if (connection.state.status !== VoiceConnectionStatus.Ready) {
+      try {
+        await entersState(connection, VoiceConnectionStatus.Ready, 15_000);
+      } catch {
+        stopTtsSession(guild.id);
+        return { ok: false, error: 'Could not connect to voice channel.' };
+      }
     }
   }
 
