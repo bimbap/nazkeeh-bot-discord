@@ -24,12 +24,14 @@ const { generateAiReply } = require('../social/aiChatter');
 const { handlePrefixCommand } = require('../prefix/router');
 const { enforceAutomod } = require('../features/automod');
 const { handleCountingMessage } = require('../features/counting');
+const { handleWordchainMessage } = require('../features/wordchain');
 const { handleMusicRequestMessage } = require('../features/musicRequestChannel');
 const { logModAction } = require('../features/auditLog');
 const { processHighlights, recordChannelActivity } = require('../features/highlights');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const xpCooldowns = new Map();
+const ggCooldowns = new Map();
 const mentionCooldowns = new Map();
 const customReplyCooldowns = new Map();
 const ambientUserCooldowns = new Map();
@@ -40,6 +42,7 @@ const MENTION_COOLDOWN_MS = 4_000;
 const CUSTOM_REPLY_COOLDOWN_MS = 20_000;
 const AMBIENT_USER_COOLDOWN_MS = 12_000;
 const AMBIENT_CHANNEL_BURST_MS = 5_000;
+const GG_COOLDOWN_MS = 5 * 60_000;
 
 function pruneMap(map, now, maxSize = MAX_COOLDOWN_ENTRIES) {
   if (map.size <= maxSize) return;
@@ -228,19 +231,8 @@ async function handleChatter(message, now, settings) {
   }).catch(() => {});
 }
 
-async function handleXp(message, now) {
-  const cooldownKey = `${message.guild.id}:${message.author.id}`;
-  if (now < (xpCooldowns.get(cooldownKey) || 0)) return;
-
-  xpCooldowns.set(cooldownKey, now + config.xpCooldownMs);
-  pruneMap(xpCooldowns, now);
-
-  const ignored = await isXpChannelIgnored(message.guild.id, message.channel.id);
-  if (ignored) return;
-
-  const deltaXp = Math.floor(Math.random() * 11) + 15; // 15-25 XP per eligible message
-  const result = await addXp(message.guild.id, message.author.id, deltaXp);
-  if (!result.leveledUp) return;
+async function announceLevelUpIfNeeded(message, result) {
+  if (!result?.leveledUp) return;
 
   const unlockedRoles = [];
   const rewards = await getEarnedLevelRoles(message.guild.id, result.level);
@@ -262,6 +254,43 @@ async function handleXp(message, now) {
     message.channel.id
   );
   await message.channel.send(announcement).catch(() => {});
+}
+
+async function handleXp(message, now, settings) {
+  const cooldownKey = `${message.guild.id}:${message.author.id}`;
+  if (now < (xpCooldowns.get(cooldownKey) || 0)) return;
+
+  xpCooldowns.set(cooldownKey, now + config.xpCooldownMs);
+  pruneMap(xpCooldowns, now);
+
+  const ignored = await isXpChannelIgnored(message.guild.id, message.channel.id);
+  if (ignored) return;
+
+  const wibDay = new Date(now + 7 * 3600_000).getUTCDay();
+  const isWeekend = wibDay === 0 || wibDay === 6;
+  let deltaXp = Math.floor(Math.random() * 11) + 15; // 15-25 XP per eligible message
+  if (settings?.weekend_double_xp && isWeekend) deltaXp *= 2;
+
+  const result = await addXp(message.guild.id, message.author.id, deltaXp);
+  await announceLevelUpIfNeeded(message, result);
+}
+
+async function handleGgRewards(message, now, settings) {
+  if (!settings?.gg_rewards_enabled) return;
+  if (!/\b(gg|ggwp|good\s+game)\b/i.test(message.content || '')) return;
+
+  const key = `${message.guild.id}:${message.author.id}`;
+  if (now < (ggCooldowns.get(key) || 0)) return;
+
+  const ignored = await isXpChannelIgnored(message.guild.id, message.channel.id);
+  if (ignored) return;
+
+  ggCooldowns.set(key, now + GG_COOLDOWN_MS);
+  pruneMap(ggCooldowns, now);
+
+  const result = await addXp(message.guild.id, message.author.id, 10);
+  await message.react('🎉').catch(() => {});
+  await announceLevelUpIfNeeded(message, result);
 }
 
 module.exports = {
@@ -314,6 +343,10 @@ module.exports = {
       const counted = await handleCountingMessage(message, settings);
       if (counted) return;
 
+      // Word Chain game channel (opt-in)
+      const chained = await handleWordchainMessage(message, settings);
+      if (chained) return;
+
       // Dedicated #music-request channel (opt-in)
       const musicRequested = await handleMusicRequestMessage(message, settings);
       if (musicRequested) return;
@@ -337,7 +370,8 @@ module.exports = {
     }
 
     try {
-      await handleXp(message, now);
+      await handleXp(message, now, settings);
+      await handleGgRewards(message, now, settings);
     } catch (error) {
       console.error('[xp] Failed to award XP:', error.message);
     }

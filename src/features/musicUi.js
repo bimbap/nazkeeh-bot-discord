@@ -140,13 +140,29 @@ function buildQueueManageSelect(tracks) {
   return new ActionRowBuilder().addComponents(select);
 }
 
-function buildRequestChannelIdlePayload() {
+function formatRecentHistorySection(history, maxItems = 3, heading = 'Recently Played') {
+  if (!Array.isArray(history) || history.length === 0) return null;
+  const shown = history.slice(0, maxItems);
+  const lines = shown.map((t, i) =>
+    maxItems > 3
+      ? `\`${String(i + 1).padStart(2, '0')}\` [${truncateText(t.title, 54)}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``
+      : `\`•\` [${truncateText(t.title, 54)}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``
+  );
+  const extra = history.length > maxItems ? `\n+${history.length - maxItems} more` : '';
+  return `**${heading} (${history.length})**\n${lines.join('\n')}${extra}`;
+}
+
+function buildRequestChannelIdlePayload(history = []) {
+  const sections = [
+    'Nothing playing right now.\nType any **song title** or **URL** in this channel to play immediately — your message will be cleaned up automatically.',
+  ];
+  const recentSection = formatRecentHistorySection(history, 3, 'Recently Played');
+  if (recentSection) sections.push(recentSection);
+
   const container = buildContainer({
     color: COLORS.MUSIC,
     header: '## Music Request Channel',
-    sections: [
-      'Nothing playing right now.\nType any **song title** or **URL** in this channel to play immediately — your message will be cleaned up automatically.',
-    ],
+    sections,
     footer: 'Join a voice channel first · Or tap + Add Song below',
   });
   const row = new ActionRowBuilder().addComponents(
@@ -178,7 +194,7 @@ function buildLiveNowPlayingPayload({
   const remainingSec = !paused && active.durationSec > 0
     ? Math.max(0, Math.floor(active.durationSec) - elapsedSec)
     : 0;
-  const endsNote = remainingSec > 0
+  const endsNote = !paused && remainingSec > 3
     ? ` · Ends <t:${Math.floor(Date.now() / 1000) + remainingSec}:R>`
     : '';
   const progressLine = `${buildPlaybackBar(elapsedSec, active.durationSec)}${endsNote}`;
@@ -200,11 +216,15 @@ function buildLiveNowPlayingPayload({
     queueSection = `**Up Next (${upcomingTracks.length} · ${formatDuration(totalSec)})**\n${lines.join('\n')}${extra}`;
   }
 
+  const recentSection = formatRecentHistorySection(queue?.history, 3, 'Recently Played');
+  const sections = [`${statusLine}${addedNote}`, queueSection];
+  if (recentSection) sections.push(recentSection);
+
   const container = buildContainer({
     color: paused ? COLORS.WARNING : COLORS.MUSIC,
     header: `## ${paused ? 'Paused' : 'Now Playing'}\n[${active.title}](${active.webpageUrl})`,
     thumbnailUrl: active.thumbnail,
-    sections: [`${statusLine}${addedNote}`, queueSection],
+    sections,
     footer: `${vcName} · Requested by ${active.requestedBy || 'Member'}`,
   });
 
@@ -216,6 +236,31 @@ function buildLiveNowPlayingPayload({
   if (manageRow) actionRows.push(manageRow);
 
   return v2Payload({ container, actionRows });
+}
+
+function buildQueueFinishedPayload({ queue, guild }) {
+  const vcName =
+    guild?.channels?.cache?.get(queue?.voiceChannelId)?.name ||
+    'Voice Channel';
+  const sections = [
+    'All tracks in the queue have finished playing.\nTap **+ Add Song** below or run `/music play` to queue more tracks.',
+  ];
+  const playedSection = formatRecentHistorySection(queue?.history, 8, 'Played This Session');
+  if (playedSection) sections.push(playedSection);
+
+  const container = buildContainer({
+    color: COLORS.NEUTRAL,
+    header: '## Queue Finished',
+    sections,
+    footer: `${vcName} · Auto-disconnects in 5m if idle`,
+  });
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('music_add_song')
+      .setLabel('+ Add Song')
+      .setStyle(ButtonStyle.Success)
+  );
+  return v2Payload({ container, actionRows: [row] });
 }
 
 function buildPlaybackEndedPayload(reason = 'Playback ended.') {
@@ -403,6 +448,7 @@ module.exports = {
   buildMusicTrackContainer,
   buildPlaybackBar,
   buildPlaybackEndedPayload,
+  buildQueueFinishedPayload,
   buildQueueManageSelect,
   buildRequestChannelIdlePayload,
   createSearchSession,

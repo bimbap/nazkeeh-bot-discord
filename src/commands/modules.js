@@ -3,16 +3,23 @@
 const { ChannelType, PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
 const {
   getGuildSettings,
+  setAnniversaryChannel,
   setBirthdayChannel,
   setBoosterConfig,
+  setConfessChannel,
   setCountingChannel,
   setHoneypotConfig,
   setMusicRequestChannel,
+  setQotdChannel,
+  setReportChannel,
   setSuggestChannel,
   setVoiceXpEnabled,
   setWarnEscalation,
   setWeeklyRecapConfig,
+  setWordchainChannel,
+  setXpBonuses,
 } = require('../db/repository');
+const { getWibDateKey, postQotdForGuild } = require('../features/qotd');
 const {
   buildLiveNowPlayingPayload,
   buildRequestChannelIdlePayload,
@@ -124,6 +131,48 @@ module.exports = {
     )
     .addSubcommand((sub) =>
       sub.setName('music-channel-disable').setDescription('Disable the dedicated #music-request channel.')
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('report-channel')
+        .setDescription('Set or clear the channel for /report submissions (omit channel to clear).')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Staff report channel.').addChannelTypes(ChannelType.GuildText))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('confess')
+        .setDescription('Enable or disable anonymous /confess submissions.')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Confessions channel.').addChannelTypes(ChannelType.GuildText))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('qotd')
+        .setDescription('Enable or disable daily Question of the Day (09:00 WIB).')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('QOTD channel.').addChannelTypes(ChannelType.GuildText))
+        .addBooleanOption((opt) => opt.setName('run_now').setDescription('Post today\'s question immediately.'))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('wordchain')
+        .setDescription('Enable or disable Word Chain game in a channel.')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Word Chain channel.').addChannelTypes(ChannelType.GuildText))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('anniversary')
+        .setDescription('Enable or disable daily member join anniversary wishes.')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Anniversary channel.').addChannelTypes(ChannelType.GuildText))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('xp-bonuses')
+        .setDescription('Toggle opt-in Weekend 2x XP and GG Rewards (+10 XP).')
+        .addBooleanOption((opt) => opt.setName('weekend_double').setDescription('2x XP on Sat/Sun (WIB).'))
+        .addBooleanOption((opt) => opt.setName('gg_rewards').setDescription('+10 XP on gg/ggwp (5m cooldown).'))
     ),
 
   async execute(interaction) {
@@ -318,6 +367,131 @@ module.exports = {
       await interaction.reply({ content: 'Dedicated music request channel disabled.', flags: EPHEMERAL });
       return;
     }
+    if (sub === 'report-channel') {
+      if (ch) {
+        const err = missingChannelPerms(ch, botMember);
+        if (err) {
+          await interaction.reply({ content: err, flags: EPHEMERAL });
+          return;
+        }
+        await setReportChannel(guildId, ch.id);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: `Report channel set to ${ch}.`, flags: EPHEMERAL });
+      } else {
+        await setReportChannel(guildId, null);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: 'Report channel cleared (falls back to audit log channel).', flags: EPHEMERAL });
+      }
+      return;
+    }
+    if (sub === 'confess') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      if (enabled) {
+        if (!ch) {
+          await interaction.reply({ content: 'Provide a `channel` when enabling confessions.', flags: EPHEMERAL });
+          return;
+        }
+        const err = missingChannelPerms(ch, botMember);
+        if (err) {
+          await interaction.reply({ content: err, flags: EPHEMERAL });
+          return;
+        }
+        await setConfessChannel(guildId, ch.id);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: `Anonymous confessions enabled in ${ch}.`, flags: EPHEMERAL });
+      } else {
+        await setConfessChannel(guildId, null);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: 'Anonymous confessions disabled.', flags: EPHEMERAL });
+      }
+      return;
+    }
+    if (sub === 'qotd') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      const runNow = Boolean(interaction.options.getBoolean('run_now'));
+      if (enabled) {
+        if (!ch) {
+          await interaction.reply({ content: 'Provide a `channel` when enabling QOTD.', flags: EPHEMERAL });
+          return;
+        }
+        const err = missingChannelPerms(ch, botMember);
+        if (err) {
+          await interaction.reply({ content: err, flags: EPHEMERAL });
+          return;
+        }
+        await setQotdChannel(guildId, ch.id);
+        invalidateChatterCache(guildId);
+        let note = `Daily QOTD enabled in ${ch} (09:00 WIB).`;
+        if (runNow) {
+          const posted = await postQotdForGuild(interaction.client, guildId, ch.id, getWibDateKey()).catch(() => false);
+          note += posted ? ' Posted today\'s question.' : ' Could not post right now.';
+        }
+        await interaction.reply({ content: note, flags: EPHEMERAL });
+      } else {
+        await setQotdChannel(guildId, null);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: 'Daily QOTD disabled.', flags: EPHEMERAL });
+      }
+      return;
+    }
+    if (sub === 'wordchain') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      if (enabled) {
+        if (!ch) {
+          await interaction.reply({ content: 'Provide a `channel` when enabling Word Chain.', flags: EPHEMERAL });
+          return;
+        }
+        const err = missingChannelPerms(ch, botMember);
+        if (err) {
+          await interaction.reply({ content: err, flags: EPHEMERAL });
+          return;
+        }
+        await setWordchainChannel(guildId, ch.id);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: `Word Chain enabled in ${ch}.`, flags: EPHEMERAL });
+      } else {
+        await setWordchainChannel(guildId, null);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: 'Word Chain disabled.', flags: EPHEMERAL });
+      }
+      return;
+    }
+    if (sub === 'anniversary') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      if (enabled) {
+        if (!ch) {
+          await interaction.reply({ content: 'Provide a `channel` when enabling anniversaries.', flags: EPHEMERAL });
+          return;
+        }
+        const err = missingChannelPerms(ch, botMember);
+        if (err) {
+          await interaction.reply({ content: err, flags: EPHEMERAL });
+          return;
+        }
+        await setAnniversaryChannel(guildId, ch.id);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: `Member anniversaries enabled in ${ch} (09:00 WIB).`, flags: EPHEMERAL });
+      } else {
+        await setAnniversaryChannel(guildId, null);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: 'Member anniversaries disabled.', flags: EPHEMERAL });
+      }
+      return;
+    }
+    if (sub === 'xp-bonuses') {
+      const weekendDoubleXp = interaction.options.getBoolean('weekend_double');
+      const ggRewardsEnabled = interaction.options.getBoolean('gg_rewards');
+      const saved = await setXpBonuses(guildId, {
+        weekendDoubleXp: weekendDoubleXp === null ? undefined : weekendDoubleXp,
+        ggRewardsEnabled: ggRewardsEnabled === null ? undefined : ggRewardsEnabled,
+      });
+      invalidateChatterCache(guildId);
+      await interaction.reply({
+        content: `**Weekend 2x XP:** ${saved.weekend_double_xp ? '`ON`' : '`OFF`'} · **GG Rewards:** ${saved.gg_rewards_enabled ? '`ON`' : '`OFF`'}`,
+        flags: EPHEMERAL,
+      });
+      return;
+    }
 
     await interaction.deferReply({ flags: EPHEMERAL });
     const s = await getGuildSettings(guildId);
@@ -326,9 +500,10 @@ module.exports = {
       color: COLORS.BRAND,
       header: '## Optional Modules',
       sections: [
-        `**Suggestions:** ${fmt(s?.suggest_channel_id)}\n**Counting:** ${fmt(s?.counting_channel_id)}\n**Honeypot:** ${s?.honeypot_channel_id ? `<#${s.honeypot_channel_id}> (\`${s.honeypot_action}\`)` : '`OFF`'}`,
-        `**Warn Escalation:** timeout \`${s?.warn_timeout_threshold || 'OFF'}\` · kick \`${s?.warn_kick_threshold || 'OFF'}\`\n**Booster Rewards:** ${fmt(s?.booster_channel_id)}\n**Birthdays:** ${fmt(s?.birthday_channel_id)}`,
-        `**Weekly Recap:** ${fmt(s?.weekly_channel_id)}\n**Voice XP:** ${s?.voice_xp_enabled ? '`ON`' : '`OFF`'}\n**Music Channel:** ${fmt(s?.music_channel_id)}`,
+        `**Suggestions:** ${fmt(s?.suggest_channel_id)}\n**Counting:** ${fmt(s?.counting_channel_id)}\n**Word Chain:** ${fmt(s?.wordchain_channel_id)}\n**Honeypot:** ${s?.honeypot_channel_id ? `<#${s.honeypot_channel_id}> (\`${s.honeypot_action}\`)` : '`OFF`'}`,
+        `**Warn Escalation:** timeout \`${s?.warn_timeout_threshold || 'OFF'}\` · kick \`${s?.warn_kick_threshold || 'OFF'}\`\n**Report Channel:** ${fmt(s?.report_channel_id)}\n**Confessions:** ${fmt(s?.confess_channel_id)}\n**QOTD:** ${fmt(s?.qotd_channel_id)}`,
+        `**Booster Rewards:** ${fmt(s?.booster_channel_id)}\n**Birthdays:** ${fmt(s?.birthday_channel_id)}\n**Anniversaries:** ${fmt(s?.anniversary_channel_id)}\n**Weekly Recap:** ${fmt(s?.weekly_channel_id)}`,
+        `**Voice XP:** ${s?.voice_xp_enabled ? '`ON`' : '`OFF`'}\n**Weekend 2x XP:** ${s?.weekend_double_xp ? '`ON`' : '`OFF`'}\n**GG Rewards:** ${s?.gg_rewards_enabled ? '`ON`' : '`OFF`'}\n**Music Channel:** ${fmt(s?.music_channel_id)}`,
       ],
       footer: 'All modules default to Off until configured',
     });

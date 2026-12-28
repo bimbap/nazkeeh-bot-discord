@@ -13,6 +13,7 @@ const {
 } = require('discord.js');
 const {
   closeTicketRecord,
+  createMarriage,
   createTicket,
   getOpenTicketByUser,
   getTicket,
@@ -24,11 +25,24 @@ const {
 const { logModAction } = require('../features/auditLog');
 const { buildRpsRow } = require('../commands/fun');
 const {
+  answerTrivia,
   buildConnect4Payload,
+  buildHangmanPayload,
   buildMinesweeperPayload,
+  buildNumberGuessPayload,
+  buildTicTacToePayload,
+  buildTriviaPayload,
+  buildWyrPayload,
   dropConnect4,
   forfeitConnect4,
+  getHangman,
+  getNumberGuess,
+  giveUpHangman,
+  guessHangmanLetter,
+  playTicTacToe,
   revealMinesweeper,
+  submitNumberGuess,
+  voteWyr,
 } = require('../features/games');
 const { buildSuggestionButtons, buildSuggestionContainer } = require('../features/suggestions');
 const { buildGiveawayContainer, buildGiveawayRow } = require('../features/giveaway');
@@ -1033,6 +1047,28 @@ module.exports = {
             interaction.reply(payload).catch(() => {});
           }
         });
+      } else if (interaction.customId.startsWith('hm_modal:')) {
+        const gameId = interaction.customId.slice('hm_modal:'.length);
+        const letter = interaction.fields.getTextInputValue('letter');
+        const res = guessHangmanLetter(gameId, interaction.user.id, letter);
+        if (res.error) {
+          await interaction.reply({ content: res.error, flags: EPHEMERAL }).catch(() => {});
+        } else if (typeof interaction.isFromMessage === 'function' && interaction.isFromMessage()) {
+          await interaction.update(buildHangmanPayload(res.game)).catch(() => {});
+        } else {
+          await interaction.reply(buildHangmanPayload(res.game)).catch(() => {});
+        }
+      } else if (interaction.customId.startsWith('ng_modal:')) {
+        const gameId = interaction.customId.slice('ng_modal:'.length);
+        const num = interaction.fields.getTextInputValue('number');
+        const res = submitNumberGuess(gameId, interaction.user.id, num);
+        if (res.error) {
+          await interaction.reply({ content: res.error, flags: EPHEMERAL }).catch(() => {});
+        } else if (typeof interaction.isFromMessage === 'function' && interaction.isFromMessage()) {
+          await interaction.update(buildNumberGuessPayload(res.game)).catch(() => {});
+        } else {
+          await interaction.reply(buildNumberGuessPayload(res.game)).catch(() => {});
+        }
       }
       return;
     }
@@ -1115,6 +1151,122 @@ module.exports = {
           const res = revealMinesweeper(gameId, interaction.user.id, Number.parseInt(idxStr, 10));
           if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
           else await interaction.update(buildMinesweeperPayload(res.game));
+        } else if (id.startsWith('ttt_cell:')) {
+          const [, gameId, idxStr] = id.split(':');
+          const res = playTicTacToe(gameId, interaction.user.id, Number.parseInt(idxStr, 10));
+          if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
+          else await interaction.update(buildTicTacToePayload(res.game));
+        } else if (id.startsWith('hm_guess:')) {
+          const gameId = id.slice('hm_guess:'.length);
+          const game = getHangman(gameId);
+          if (!game) {
+            await interaction.reply({ content: 'This Hangman game has expired.', flags: EPHEMERAL });
+          } else if (game.ownerId !== interaction.user.id) {
+            await interaction.reply({ content: 'Start your own game with `/game hangman`.', flags: EPHEMERAL });
+          } else {
+            const modal = new ModalBuilder()
+              .setCustomId(`hm_modal:${gameId}`)
+              .setTitle('Hangman — Guess a Letter');
+            const input = new TextInputBuilder()
+              .setCustomId('letter')
+              .setLabel('Single letter (A-Z)')
+              .setStyle(TextInputStyle.Short)
+              .setRequired(true)
+              .setMinLength(1)
+              .setMaxLength(1);
+            modal.addComponents(new ActionRowBuilder().addComponents(input));
+            await interaction.showModal(modal);
+          }
+        } else if (id.startsWith('hm_giveup:')) {
+          const gameId = id.slice('hm_giveup:'.length);
+          const res = giveUpHangman(gameId, interaction.user.id);
+          if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
+          else await interaction.update(buildHangmanPayload(res.game));
+        } else if (id.startsWith('triv_ans:')) {
+          const [, gameId, choiceStr] = id.split(':');
+          const res = answerTrivia(gameId, interaction.user.id, Number.parseInt(choiceStr, 10));
+          if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
+          else await interaction.update(buildTriviaPayload(res.game));
+        } else if (id.startsWith('ng_guess:')) {
+          const gameId = id.slice('ng_guess:'.length);
+          const game = getNumberGuess(gameId);
+          if (!game) {
+            await interaction.reply({ content: 'This Number Guessing game has expired.', flags: EPHEMERAL });
+          } else if (game.ownerId !== interaction.user.id) {
+            await interaction.reply({ content: 'Start your own game with `/game guess`.', flags: EPHEMERAL });
+          } else {
+            const modal = new ModalBuilder()
+              .setCustomId(`ng_modal:${gameId}`)
+              .setTitle(`Guess (${game.min}–${game.max})`);
+            const input = new TextInputBuilder()
+              .setCustomId('number')
+              .setLabel('Enter a number (1-100)')
+              .setStyle(TextInputStyle.Short)
+              .setRequired(true)
+              .setMinLength(1)
+              .setMaxLength(3);
+            modal.addComponents(new ActionRowBuilder().addComponents(input));
+            await interaction.showModal(modal);
+          }
+        } else if (id.startsWith('wyr_vote:')) {
+          const [, gameId, choiceStr] = id.split(':');
+          const res = voteWyr(gameId, interaction.user.id, Number.parseInt(choiceStr, 10));
+          if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
+          else await interaction.update(buildWyrPayload(res.game));
+        } else if (id.startsWith('report_ack:') || id.startsWith('report_dismiss:')) {
+          const isStaff =
+            interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers) ||
+            interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+          if (!isStaff) {
+            await interaction.reply({ content: 'Only staff can update reports.', flags: EPHEMERAL });
+          } else {
+            const isAck = id.startsWith('report_ack:');
+            const targetId = id.split(':')[1] || 'unknown';
+            const statusLabel = isAck ? 'Acknowledged' : 'Dismissed';
+            const container = buildContainer({
+              color: isAck ? COLORS.SUCCESS : COLORS.NEUTRAL,
+              header: `## Member Report · ${statusLabel}`,
+              sections: [
+                `**Reported:** <@${targetId}> (\`${targetId}\`)\n**Handled by:** ${interaction.user} (\`${interaction.user.id}\`)`,
+              ],
+              footer: `Status: ${statusLabel}`,
+            });
+            await interaction.update({
+              ...v2Payload({ container, actionRows: [] }),
+              allowedMentions: { parse: [] },
+            });
+          }
+        } else if (id.startsWith('marry_accept:') || id.startsWith('marry_decline:')) {
+          const isAccept = id.startsWith('marry_accept:');
+          const [, proposerId, targetId] = id.split(':');
+          if (interaction.user.id !== targetId) {
+            await interaction.reply({ content: 'Only the proposed member can respond.', flags: EPHEMERAL });
+          } else if (!isAccept) {
+            const container = buildContainer({
+              color: COLORS.NEUTRAL,
+              header: '## Proposal Declined',
+              sections: [`<@${targetId}> declined <@${proposerId}>'s proposal.`],
+            });
+            await interaction.update({
+              ...v2Payload({ container, actionRows: [] }),
+              allowedMentions: { parse: [] },
+            });
+          } else {
+            const res = await createMarriage(interaction.guildId, proposerId, targetId);
+            if (!res.ok) {
+              await interaction.reply({ content: res.error, flags: EPHEMERAL });
+            } else {
+              const container = buildContainer({
+                color: COLORS.SUCCESS,
+                header: '## Just Married',
+                sections: [`Congratulations <@${proposerId}> & <@${targetId}>.`],
+              });
+              await interaction.update({
+                ...v2Payload({ container, actionRows: [] }),
+                allowedMentions: { parse: [] },
+              });
+            }
+          }
         } else if (id.startsWith('help_mode:') || id.startsWith('help_page:')) {
           const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);
           const prefix = settings?.command_prefix || 'n!';

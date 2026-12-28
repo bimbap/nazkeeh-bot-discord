@@ -10,7 +10,7 @@ Discord Gateway (WSS) + Voice (UDP / DAVE E2EE)
    Node.js 20+ (tested on Node 24 LTS)
    ├── src/index.js           Boot, schema check, event/command loader
    ├── src/events/*           11 Discord Gateway handlers
-   ├── src/commands/*         25 slash command modules
+   ├── src/commands/*         28 slash command modules
    ├── src/prefix/router.js   Customizable text prefix router (default: n!)
    ├── src/music/manager.js   yt-dlp search picker + SoundCloud fallback + ffmpeg OggOpus
    ├── src/social/*           Hybrid Gemini AI persona, bilingual ID/EN context index + legacy archive, 30s guild cache
@@ -20,7 +20,7 @@ Discord Gateway (WSS) + Voice (UDP / DAVE E2EE)
                    │
                    ▼
    PostgreSQL 17 (isolated schema: discord_bot.*)
-   24 tables — zero collision with public.* sibling services
+   28 tables — zero collision with public.* sibling services
 ```
 
 ## Isolated Database Schema (`discord_bot.*`)
@@ -29,12 +29,12 @@ Discord Gateway (WSS) + Voice (UDP / DAVE E2EE)
 |---|---|
 | **Core & Config** | `guild_settings`, `warnings`, `custom_replies`, `afk_users`, `temp_voice_channels` |
 | **Leveling & Roles** | `user_levels` *(incl. weekly & voice XP)*, `level_roles`, `xp_ignored_channels`, `self_roles`, `autoroles`, `pending_autoroles`, `persisted_roles` |
-| **Community & Events** | `polls`, `giveaways`, `reminders`, `tags`, `starboard_entries`, `tickets`, `suggestions`, `counting_state`, `birthdays` |
+| **Community & Events** | `polls`, `giveaways`, `reminders`, `tags`, `starboard_entries`, `tickets`, `suggestions`, `counting_state`, `wordchain_state`, `birthdays`, `confessions`, `reputations`, `marriages` |
 | **Automation & Mod** | `highlights`, `temp_bans`, `auto_messages` |
 
 ## Background Schedulers (`src/features/scheduler.js`)
 
-A single `30s` polling mutex drives delayed auto-roles (`pending_autoroles`), tempban auto-unbans (`temp_bans`), repeating messages (`auto_messages`), daily WIB birthday wishes (`birthdays`), and weekly recaps (`guild_settings.weekly_*`). A separate `5m` timer awards opt-in Voice XP (`+10 XP / 5m`) in active non-AFK voice channels with `>= 2` humans.
+A single `30s` polling mutex drives delayed auto-roles (`pending_autoroles`), tempban auto-unbans (`temp_bans`), repeating messages (`auto_messages`), daily WIB birthday wishes (`birthdays`), daily `09:00 WIB` QOTD (`src/features/qotd.js`), daily `09:00 WIB` server anniversaries, and weekly recaps (`guild_settings.weekly_*`). A separate `5m` timer awards opt-in Voice XP (`+10 XP / 5m`) in active non-AFK voice channels with `>= 2` humans.
 
 ## Connection Pool & TLS
 

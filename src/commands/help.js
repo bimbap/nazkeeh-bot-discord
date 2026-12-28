@@ -26,6 +26,7 @@ const CATEGORIES = [
       { name: 'myinfo', perm: null },
       { name: 'roles', perm: null },
       { name: 'birthday', perm: null },
+      { name: 'social', perm: null },
     ],
   },
   {
@@ -40,12 +41,14 @@ const CATEGORIES = [
   {
     key: 'community',
     label: 'Community',
-    description: 'Levels, polls, suggestions, reminders, highlights & tags',
+    description: 'Levels, polls, reports, confessions, suggestions & tags',
     requiredPerm: null,
     commands: [
       { name: 'level', perm: null },
       { name: 'poll', perm: null },
       { name: 'suggest', perm: null },
+      { name: 'report', perm: null },
+      { name: 'confess', perm: null },
       { name: 'remind', perm: null },
       { name: 'highlight', perm: null },
       { name: 'tag', perm: null },
@@ -55,7 +58,7 @@ const CATEGORIES = [
   {
     key: 'fun',
     label: 'Games & Fun',
-    description: 'Connect 4, Minesweeper, RPS, 8-Ball & AFK',
+    description: 'Connect 4, Minesweeper, Tic-Tac-Toe, Hangman, Trivia & more',
     requiredPerm: null,
     commands: [
       { name: 'game', perm: null },

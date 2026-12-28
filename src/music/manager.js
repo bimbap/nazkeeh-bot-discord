@@ -20,6 +20,7 @@ const {
   buildIdleConfirmPayload,
   buildLiveNowPlayingPayload,
   buildPlaybackEndedPayload,
+  buildQueueFinishedPayload,
   buildRequestChannelIdlePayload,
 } = require('../features/musicUi');
 const {
@@ -315,6 +316,24 @@ function recordPlayedUrl(queue, url) {
     const oldest = queue.playedUrls.values().next().value;
     if (!oldest) break;
     queue.playedUrls.delete(oldest);
+  }
+}
+
+function recordPlayedHistory(queue, track) {
+  if (!queue || !track || !track.title) return;
+  if (!Array.isArray(queue.history)) queue.history = [];
+  if (queue.history[0]?.webpageUrl && queue.history[0].webpageUrl === track.webpageUrl && queue.loopMode === 'track') {
+    return;
+  }
+  queue.history.unshift({
+    title: track.title,
+    webpageUrl: track.webpageUrl,
+    durationSec: Number(track.durationSec) || 0,
+    requestedBy: track.requestedBy || 'Member',
+    source: track.source || 'youtube',
+  });
+  if (queue.history.length > 10) {
+    queue.history.length = 10;
   }
 }
 
@@ -619,6 +638,9 @@ async function playNext(queue) {
   if (queue.current) {
     queue.lastTrack = queue.current;
     recordPlayedUrl(queue, queue.current.webpageUrl);
+    if (!queue.fallbackTrack) {
+      recordPlayedHistory(queue, queue.current);
+    }
   }
 
   if (queue.fallbackTrack) {
@@ -692,7 +714,9 @@ async function playNext(queue) {
     queue.current = null;
     scheduleIdleDisconnect(queue, 'Inactive for 5 minutes.');
     if (queue.persistentCardMessage && typeof queue.persistentCardMessage.edit === 'function') {
-      queue.persistentCardMessage.edit(buildRequestChannelIdlePayload()).catch(() => {});
+      queue.persistentCardMessage.edit(buildRequestChannelIdlePayload(queue.history)).catch(() => {});
+    } else if (queue.nowPlayingMessage && typeof queue.nowPlayingMessage.edit === 'function') {
+      queue.nowPlayingMessage.edit(buildQueueFinishedPayload({ queue, guild: queue.guild })).catch(() => {});
     }
     return;
   }
@@ -745,6 +769,7 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
     connection,
     player,
     tracks: [],
+    history: [],
     current: null,
     lastTrack: null,
     playedUrls: new Set(),

@@ -9,24 +9,24 @@
 <h1 align="center">Nazkeeh Guard</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v3.18.0-5865F2" alt="Version v3.18.0" />
+  <img src="https://img.shields.io/badge/Version-v3.19.0-5865F2" alt="Version v3.19.0" />
   <img src="https://img.shields.io/badge/Discord.js-v14-5865F2" alt="Discord.js v14" />
   <img src="https://img.shields.io/badge/Node.js-20%2B-339933" alt="Node.js 20+" />
   <img src="https://img.shields.io/badge/AI_Persona-Gemini-4285F4" alt="AI Persona Gemini" />
 </p>
 
 <p align="center">
-  <strong>Latest Release:</strong> <code>v3.18.0</code>
+  <strong>Latest Release:</strong> <code>v3.19.0</code>
 </p>
 
 A community Discord bot focused on voice playback, permission-gated moderation, leveling, interactive events, and bilingual (Indonesian / English) context-aware replies.
 
 ## Capabilities
 
-- **Voice & Music** — Multi-platform playback (**Spotify**, **Apple Music**, **YT Music**, **SoundCloud**, **JOOX**, **Deezer**, **YouTube**), studio **192k VBR Opus** audio (`highpass` + `alimiter`), separate paginated **Lyrics** card (`Show Lyrics`, `/music lyrics`, `n!lyrics`) with optional Gemini ID translation, single live **Player + Queue** card with 6s progress bar & native countdown, `+ Add Song` modal, queue controls (`Move to Top` / `Remove`), opt-in **Autoplay**, optional `#music-request` channel, 25-result paginated search picker, and 3-minute idle stay confirmation.
-- **Moderation & Auto-Mod** — `24` mod subcommands (warns, escalation, purge, softban, tempban, voice mod, lock/unlock, announce, broadcast) plus opt-in auto-mod filters (invites, mentions, anti-spam flood, blocked words) and honeypot trap.
-- **Leveling & Community** — Message & opt-in voice XP, leaderboards, daily streaks, role rewards, starboard, self-assignable roles, multi join auto-roles, role persist, suggestions, birthdays, weekly recaps, and server tags.
-- **Events & Utilities** — Polls, restart-safe giveaways, personal reminders, keyword DM highlights, deleted/edited snipe, mini-games (Connect 4 & Minesweeper), AFK status, welcome/goodbye cards, verification, tickets, and temporary voice channels.
+- **Voice & Music** — Multi-platform playback (**Spotify**, **Apple Music**, **YT Music**, **SoundCloud**, **JOOX**, **Deezer**, **YouTube**), studio **192k VBR Opus** audio (`highpass` + `alimiter`), separate paginated **Lyrics** card (`Show Lyrics`, `/music lyrics`, `n!lyrics`) with optional Gemini ID translation, single live **Player + Queue** card with **Recently Played** history, **Queue Finished** summary card, 6s progress bar & native countdown, `+ Add Song` modal, queue controls (`Move to Top` / `Remove`), opt-in **Autoplay**, optional `#music-request` channel, 25-result paginated search picker, and 3-minute idle stay confirmation.
+- **Moderation & Auto-Mod** — `24` mod subcommands (warns, escalation, purge, softban, tempban, voice mod, lock/unlock, announce, broadcast), member `/report` system with staff Acknowledge/Dismiss buttons, opt-in auto-mod filters (invites, mentions, anti-spam flood, blocked words), and honeypot trap.
+- **Leveling & Community** — Message & opt-in voice XP, **Weekend 2x XP**, **GG Rewards**, leaderboards, daily streaks, role rewards, `/social` (**Reputation**, **Marriage**, **Badges**), anonymous `/confess`, daily **QOTD**, **Member Anniversaries**, starboard, self-assignable roles, multi join auto-roles, role persist, suggestions, birthdays, weekly recaps, and server tags.
+- **Events & Utilities** — Polls, restart-safe giveaways, personal reminders, keyword DM highlights, deleted/edited snipe, **7 interactive mini-games** (Connect 4, Minesweeper, Tic-Tac-Toe, Hangman, Trivia, Number Guess, Would You Rather), opt-in **Word Chain**, AFK status, welcome/goodbye cards, verification, tickets, and temporary voice channels.
 - **Bilingual Persona** — Hybrid **Gemini AI persona** (`gemini-3.5-flash-lite`, optional via `GEMINI_API_KEY` + `/chatter ai-toggle`) with switchable **`/chatter mode`** (`tongkrongan` / `santai` / `campur`), reading recent channel context on mention/reply (including `@OFF` direct replies), with automatic fallback to the 2020–2026 ID/EN context-index (stays silent on unmatched text).
 - **Dual Interface** — Native Discord Components V2 cards, Koya-style `/help` with dual dropdowns, clickable slash pills & pagination, plus a customizable per-server text prefix (`n!` by default).
 

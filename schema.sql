@@ -60,6 +60,15 @@ CREATE TABLE IF NOT EXISTS discord_bot.guild_settings (
   music_channel_message_id VARCHAR(32),
   ticket_category_id VARCHAR(32),
   ticket_support_role_id VARCHAR(32),
+  report_channel_id VARCHAR(32),
+  confess_channel_id VARCHAR(32),
+  qotd_channel_id VARCHAR(32),
+  qotd_last_posted_date VARCHAR(16),
+  wordchain_channel_id VARCHAR(32),
+  anniversary_channel_id VARCHAR(32),
+  anniversary_last_date VARCHAR(16),
+  weekend_double_xp BOOLEAN NOT NULL DEFAULT FALSE,
+  gg_rewards_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -185,6 +194,33 @@ ALTER TABLE discord_bot.guild_settings
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS ticket_support_role_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS report_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS confess_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS qotd_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS qotd_last_posted_date VARCHAR(16);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS wordchain_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS anniversary_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS anniversary_last_date VARCHAR(16);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS weekend_double_xp BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS gg_rewards_enabled BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS discord_bot.user_levels (
   guild_id VARCHAR(32) NOT NULL,
@@ -432,4 +468,46 @@ CREATE TABLE IF NOT EXISTS discord_bot.birthdays (
   last_wished_year INTEGER NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (guild_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS discord_bot.confessions (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id VARCHAR(32) NOT NULL,
+  author_id VARCHAR(32) NOT NULL,
+  channel_id VARCHAR(32) NOT NULL,
+  message_id VARCHAR(32),
+  content TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_discord_confessions_guild
+  ON discord_bot.confessions (guild_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS discord_bot.wordchain_state (
+  guild_id VARCHAR(32) PRIMARY KEY,
+  last_word VARCHAR(64),
+  last_user_id VARCHAR(32),
+  streak INTEGER NOT NULL DEFAULT 0,
+  best_streak INTEGER NOT NULL DEFAULT 0,
+  used_words JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS discord_bot.reputations (
+  guild_id VARCHAR(32) NOT NULL,
+  user_id VARCHAR(32) NOT NULL,
+  rep_count INTEGER NOT NULL DEFAULT 0,
+  last_given_at TIMESTAMPTZ,
+  PRIMARY KEY (guild_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_discord_reputations_guild
+  ON discord_bot.reputations (guild_id, rep_count DESC);
+
+CREATE TABLE IF NOT EXISTS discord_bot.marriages (
+  guild_id VARCHAR(32) NOT NULL,
+  user_a VARCHAR(32) NOT NULL,
+  user_b VARCHAR(32) NOT NULL,
+  married_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (guild_id, user_a)
 );

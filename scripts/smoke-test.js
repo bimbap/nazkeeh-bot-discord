@@ -61,17 +61,33 @@ const {
   buildMusicSearchComponents,
   buildMusicSearchContainer,
   buildPlaybackBar,
+  buildQueueFinishedPayload,
   buildRequestChannelIdlePayload,
   createSearchSession,
   deleteSearchSession,
   getSearchSession,
 } = require('../src/features/musicUi');
+const { validateWordchainMove } = require('../src/features/wordchain');
+const { computeUserBadges } = require('../src/features/badges');
+const { pickDailyQuestion } = require('../src/features/qotd');
+const {
+  answerTrivia,
+  createHangman,
+  createNumberGuess,
+  createTicTacToe,
+  createTrivia,
+  createWyr,
+  guessHangmanLetter,
+  playTicTacToe,
+  submitNumberGuess,
+  voteWyr,
+} = require('../src/features/games');
 const { config } = require('../src/config');
 const { COLORS, buildContainer } = require('../src/ui/v2');
 
 function runSmokeTest() {
   const commands = loadCommands();
-  assert.equal(commands.length, 25, `Expected 25 top-level commands, got ${commands.length}`);
+  assert.equal(commands.length, 28, `Expected 28 top-level commands, got ${commands.length}`);
 
   const seenNames = new Set();
   for (const cmd of commands) {
@@ -127,8 +143,14 @@ function runSmokeTest() {
   assert.equal(musicSubs.get('move').options[0].required, true);
 
   const moduleSubs = new Map((cmdMap.get('modules').options || []).map((o) => [o.name, o]));
-  assert.equal(moduleSubs.size, 18, '/modules must expose 18 subcommands');
+  assert.equal(moduleSubs.size, 24, '/modules must expose 24 subcommands');
   assert.ok(moduleSubs.has('music-channel-set') && moduleSubs.has('music-channel-disable'));
+  assert.ok(moduleSubs.has('report-channel') && moduleSubs.has('confess') && moduleSubs.has('qotd') && moduleSubs.has('wordchain') && moduleSubs.has('anniversary') && moduleSubs.has('xp-bonuses'));
+
+  const gameSubs = new Map((cmdMap.get('game').options || []).map((o) => [o.name, o]));
+  assert.equal(gameSubs.size, 7, '/game must expose 7 subcommands');
+  const socialSubs = new Map((cmdMap.get('social').options || []).map((o) => [o.name, o]));
+  assert.equal(socialSubs.size, 5, '/social must expose 5 subcommands');
 
   const funSubs = new Map((cmdMap.get('fun').options || []).map((o) => [o.name, o]));
   assert.equal(funSubs.size, 6, '/fun must expose 6 subcommands');
@@ -793,7 +815,60 @@ function runSmokeTest() {
     assert.ok(Array.isArray(ecosystem.apps));
   }
 
-  console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 24 tables, Components V2, bilingual context-index, voice 0.19`);
+  // v3.19.0 Music end-time fix, Recently Played & Queue Finished card
+  const nearEndPayload = buildLiveNowPlayingPayload({
+    queue: {
+      voiceChannelId: 'vc1',
+      volume: 50,
+      loopMode: 'off',
+      autoplay: false,
+      activeResource: { playbackDuration: 230_000 },
+      current: { title: 'Ending Song', webpageUrl: 'https://youtube.com/watch?v=e', durationSec: 232, source: 'youtube', requestedBy: 'tester' },
+      tracks: [],
+      history: [{ title: 'Prev Track', webpageUrl: 'https://youtube.com/watch?v=p', durationSec: 190 }],
+    },
+    guild: { channels: { cache: new Map([['vc1', { name: 'Music' }]]) } },
+  });
+  const nearEndStr = JSON.stringify(nearEndPayload.components[0].toJSON());
+  assert.ok(!nearEndStr.includes('Ends <t:'), 'Card with <=3s left must omit Ends countdown');
+  assert.ok(nearEndStr.includes('Recently Played (1)') && nearEndStr.includes('Prev Track'), 'Live card must show Recently Played section');
+
+  const finishedPayload = buildQueueFinishedPayload({
+    queue: {
+      voiceChannelId: 'vc1',
+      history: [{ title: 'Played A', webpageUrl: 'https://youtube.com/watch?v=a', durationSec: 200 }],
+    },
+    guild: { channels: { cache: new Map([['vc1', { name: 'Music' }]]) } },
+  });
+  const finishedStr = JSON.stringify(finishedPayload.components[0].toJSON());
+  assert.ok(finishedStr.includes('Queue Finished') && finishedStr.includes('Played This Session (1)') && finishedStr.includes('Played A'));
+  assert.ok(JSON.stringify(finishedPayload.components[1].toJSON()).includes('music_add_song'));
+
+  const idleWithHistory = buildRequestChannelIdlePayload([{ title: 'Old Track', webpageUrl: 'https://youtube.com/watch?v=o', durationSec: 180 }]);
+  assert.ok(JSON.stringify(idleWithHistory.components[0].toJSON()).includes('Recently Played (1)'));
+
+  // v3.19.0 Mini-games, Word Chain, Badges & QOTD
+  const ttt = createTicTacToe('p1', null);
+  assert.ok(playTicTacToe(ttt.id, 'p1', 0).game.board.includes(2), 'Bot AI must reply in vs Bot Tic-Tac-Toe');
+  const hm = createHangman('p1');
+  assert.ok(guessHangmanLetter(hm.id, 'p1', hm.word[0]).game.guessed.has(hm.word[0]));
+  const triv = createTrivia('p1');
+  assert.equal(answerTrivia(triv.id, 'p1', triv.ans).game.picked, triv.ans);
+  const ng = createNumberGuess('p1');
+  assert.equal(submitNumberGuess(ng.id, 'p1', String(ng.secret)).game.status, 'won');
+  const wyr = createWyr();
+  assert.equal(voteWyr(wyr.id, 'u1', 0).game.votesA.size, 1);
+
+  assert.equal(validateWordchainMove('apple', { lastWord: null, lastUserId: null, streak: 0, bestStreak: 0, usedWords: [] }, 'u1').ok, true);
+  assert.equal(validateWordchainMove('elephant', { lastWord: 'apple', lastUserId: 'u1', streak: 1, bestStreak: 1, usedWords: ['apple'] }, 'u1').reason, 'no_double_turn');
+  assert.equal(validateWordchainMove('banana', { lastWord: 'apple', lastUserId: 'u1', streak: 1, bestStreak: 1, usedWords: ['apple'] }, 'u2').reason, 'wrong_letter');
+  assert.equal(validateWordchainMove('apple', { lastWord: 'soda', lastUserId: 'u1', streak: 3, bestStreak: 3, usedWords: ['apple', 'soda'] }, 'u2').reason, 'duplicate');
+
+  const earnedBadges = computeUserBadges({ stats: { level: 16, messagesCount: 120, dailyStreak: 8 }, repCount: 6, marriage: { partnerId: 'u2' }, joinedTimestamp: Date.now() - 400 * 86_400_000 });
+  assert.ok(earnedBadges.length >= 5);
+  assert.ok(pickDailyQuestion('2026-12-28').length > 10);
+
+  console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 28 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 
 runSmokeTest();

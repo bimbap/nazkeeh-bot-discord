@@ -18,7 +18,10 @@ Staff and admin commands are hidden automatically from members who lack the requ
 | `/highlight` | `add`, `list`, `remove`, `clear` | Get DM alerts when subscribed keywords are mentioned (private channels excluded). |
 | `/snipe` | `type`: `Deleted`, `Edited` | View the most recently deleted or edited message in this channel. |
 | `/suggest` | `submit`, `review` | Post a suggestion card for voting (or approve/deny as staff). |
-| `/game` | `connect4`, `minesweeper` | Play interactive Connect 4 or 4×4 Minesweeper in chat. |
+| `/report` | `user`, `reason`, `[severity]`, `[evidence]` | Submit a private member report to staff with Acknowledge/Dismiss buttons. |
+| `/confess` | `submit`, `reveal` *(staff)* | Post an anonymous confession (opt-in channel); staff can audit author by ID. |
+| `/social` | `rep`, `rep-board`, `marry`, `divorce`, `badges` | Reputation points (12h cooldown), marriage proposals, and dynamic achievement badges. |
+| `/game` | `connect4`, `minesweeper`, `tictactoe`, `hangman`, `trivia`, `guess`, `wyr` | Play 7 interactive mini-games in chat (PvP, vs Bot, solo, or live voting). |
 | `/birthday` | `set`, `view`, `remove`, `upcoming` | Save your birthday and see upcoming server birthdays. |
 | `/tag` | `name` *(live autocomplete)* | View a server snippet/FAQ or list all tags. |
 | `/poll` | `question` · `option1`–`option4` | Post an interactive button poll (2–4 options). |
@@ -35,7 +38,7 @@ Visible only to members with the required Discord permissions.
 | `/automod` | `Manage Server` | `status`, `invites`, `mentions`, `spam`, `word-add`, `word-remove` |
 | `/autorole` | `Manage Server` | `status`, `add` *(multi, delay, humans-only)*, `remove`, `persist-toggle`, `persist-clear` |
 | `/automessage` | `Manage Server` | `add`, `list`, `remove` *(repeating scheduled messages)* |
-| `/modules` | `Manage Server` | `status`, `suggest-set/disable`, `counting-set/disable`, `warn-escalation-set`, `honeypot-set/disable`, `booster-set/disable`, `birthday-set/disable`, `weekly-set/disable/run`, `voicexp-toggle`, `music-channel-set/disable` |
+| `/modules` | `Manage Server` | `status`, `suggest-set/disable`, `counting-set/disable`, `warn-escalation-set`, `honeypot-set/disable`, `booster-set/disable`, `birthday-set/disable`, `weekly-set/disable/run`, `voicexp-toggle`, `music-channel-set/disable`, `report-channel`, `confess`, `qotd`, `wordchain`, `anniversary`, `xp-bonuses` |
 | `/setup` | `Manage Server` | `status`, `prefix-set`, `music-volume-set`, `welcome-set/disable`, `goodbye-set/disable`, `auditlog-set/disable`, `autorole-set/disable`, `tempvc-set/disable`, `starboard-set/disable`, `selfrole-add/remove`, `level-reward-add/remove`, `xp-ignore/unignore`, `rolepanel`, `verify-panel`, `ticket-panel` |
 | `/chatter` | `Manage Server` | `toggle`, `ambient-toggle`, `ai-toggle`, `mode`, `add`, `remove`, `list`, `tag-set`, `tag-delete` |
 | `/giveaway` | `Manage Server` | `start`, `end`, `reroll` |

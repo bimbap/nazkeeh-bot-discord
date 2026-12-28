@@ -4,19 +4,24 @@ const {
   addVoiceXp,
   advanceAutoMessage,
   deletePendingAutorole,
+  getAnniversaryGuildsDue,
   getDueAutoMessages,
   getDueBirthdays,
   getDuePendingAutoroles,
   getDueTempBans,
   getGuildsDueWeeklyRecap,
+  getQotdGuildsDue,
   getVoiceXpGuildIds,
   getWeeklyTopChatters,
+  markAnniversaryPosted,
   markBirthdayWished,
+  markQotdPosted,
   markTempBanUnbanned,
   markWeeklyRecapDone,
   resetWeeklyMessages,
 } = require('../db/repository');
 const { logModAction } = require('./auditLog');
+const { getWibDateKey, postQotdForGuild } = require('./qotd');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const CHECK_INTERVAL_MS = 30_000;
@@ -164,6 +169,58 @@ async function processWeeklyRecaps(client) {
   }
 }
 
+async function processQotd(client) {
+  const wib = new Date(Date.now() + 7 * 3600_000);
+  if (wib.getUTCHours() < 9) return;
+  const todayKey = getWibDateKey();
+  const due = await getQotdGuildsDue(todayKey);
+  for (const row of due) {
+    const posted = await postQotdForGuild(client, row.guild_id, row.qotd_channel_id, todayKey).catch(() => false);
+    if (posted) await markQotdPosted(row.guild_id, todayKey).catch(() => {});
+  }
+}
+
+async function processAnniversaries(client) {
+  const wib = new Date(Date.now() + 7 * 3600_000);
+  if (wib.getUTCHours() < 9) return;
+  const todayKey = getWibDateKey();
+  const year = wib.getUTCFullYear();
+  const month = wib.getUTCMonth();
+  const day = wib.getUTCDate();
+
+  const due = await getAnniversaryGuildsDue(todayKey);
+  for (const row of due) {
+    await markAnniversaryPosted(row.guild_id, todayKey).catch(() => {});
+    const guild = client.guilds.cache.get(row.guild_id);
+    if (!guild) continue;
+    const channel =
+      guild.channels.cache.get(row.anniversary_channel_id) ||
+      (await guild.channels.fetch(row.anniversary_channel_id).catch(() => null));
+    if (!channel || !channel.isTextBased()) continue;
+
+    const celebrants = [];
+    for (const member of guild.members.cache.values()) {
+      if (member.user.bot || !member.joinedTimestamp) continue;
+      const jWib = new Date(member.joinedTimestamp + 7 * 3600_000);
+      const years = year - jWib.getUTCFullYear();
+      if (years >= 1 && jWib.getUTCMonth() === month && jWib.getUTCDate() === day) {
+        celebrants.push(`<@${member.id}> — **${years} year${years > 1 ? 's' : ''}**`);
+      }
+    }
+
+    if (celebrants.length === 0) continue;
+    const container = buildContainer({
+      color: COLORS.GOLD,
+      header: '## Server Anniversaries',
+      sections: [celebrants.slice(0, 25).join('\n')],
+      footer: `${guild.name} · ${todayKey}`,
+    });
+    await channel
+      .send({ ...v2Payload({ container }), allowedMentions: { parse: [] } })
+      .catch(() => {});
+  }
+}
+
 function startVoiceXpScheduler(client) {
   if (voiceTimer) return;
   voiceTimer = setInterval(async () => {
@@ -211,6 +268,8 @@ function startCoreScheduler(client) {
       await processAutoMessages(client);
       await processBirthdays(client);
       await processWeeklyRecaps(client);
+      await processQotd(client);
+      await processAnniversaries(client);
     } catch (error) {
       console.error('[scheduler] Error:', error.message);
     } finally {

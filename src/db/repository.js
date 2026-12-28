@@ -92,7 +92,10 @@ async function getGuildSettings(guildId) {
             voice_xp_enabled,
             default_music_volume,
             music_channel_id, music_channel_message_id,
-            ticket_category_id, ticket_support_role_id, updated_at
+            ticket_category_id, ticket_support_role_id,
+            report_channel_id, confess_channel_id, qotd_channel_id, qotd_last_posted_date,
+            wordchain_channel_id, anniversary_channel_id, anniversary_last_date,
+            weekend_double_xp, gg_rewards_enabled, updated_at
      FROM discord_bot.guild_settings
      WHERE guild_id = $1`,
     [guildId]
@@ -1680,6 +1683,282 @@ async function markWeeklyRecapDone(guildId) {
   );
 }
 
+// --- v3.19.0 Opt-In Module Setters ---
+async function setReportChannel(guildId, channelId) {
+  await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, report_channel_id, updated_at)
+     VALUES ($1, $2, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       report_channel_id = EXCLUDED.report_channel_id,
+       updated_at = NOW()`,
+    [guildId, channelId || null]
+  );
+}
+
+async function setConfessChannel(guildId, channelId) {
+  await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, confess_channel_id, updated_at)
+     VALUES ($1, $2, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       confess_channel_id = EXCLUDED.confess_channel_id,
+       updated_at = NOW()`,
+    [guildId, channelId || null]
+  );
+}
+
+async function setQotdChannel(guildId, channelId) {
+  await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, qotd_channel_id, updated_at)
+     VALUES ($1, $2, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       qotd_channel_id = EXCLUDED.qotd_channel_id,
+       updated_at = NOW()`,
+    [guildId, channelId || null]
+  );
+}
+
+async function setWordchainChannel(guildId, channelId) {
+  await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, wordchain_channel_id, updated_at)
+     VALUES ($1, $2, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       wordchain_channel_id = EXCLUDED.wordchain_channel_id,
+       updated_at = NOW()`,
+    [guildId, channelId || null]
+  );
+}
+
+async function setAnniversaryChannel(guildId, channelId) {
+  await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, anniversary_channel_id, updated_at)
+     VALUES ($1, $2, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       anniversary_channel_id = EXCLUDED.anniversary_channel_id,
+       updated_at = NOW()`,
+    [guildId, channelId || null]
+  );
+}
+
+async function setXpBonuses(guildId, { weekendDoubleXp, ggRewardsEnabled } = {}) {
+  const existing = await getGuildSettings(guildId);
+  const nextWeekend = typeof weekendDoubleXp === 'boolean' ? weekendDoubleXp : Boolean(existing?.weekend_double_xp);
+  const nextGg = typeof ggRewardsEnabled === 'boolean' ? ggRewardsEnabled : Boolean(existing?.gg_rewards_enabled);
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, weekend_double_xp, gg_rewards_enabled, updated_at)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       weekend_double_xp = EXCLUDED.weekend_double_xp,
+       gg_rewards_enabled = EXCLUDED.gg_rewards_enabled,
+       updated_at = NOW()
+     RETURNING weekend_double_xp, gg_rewards_enabled`,
+    [guildId, nextWeekend, nextGg]
+  );
+  return res.rows[0];
+}
+
+// --- Anonymous Confessions ---
+async function createConfession(guildId, authorId, channelId, messageId, content) {
+  const res = await query(
+    `INSERT INTO discord_bot.confessions (guild_id, author_id, channel_id, message_id, content)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING id, guild_id, author_id, channel_id, message_id, content, created_at`,
+    [guildId, authorId, channelId, messageId || null, String(content || '').slice(0, 1000)]
+  );
+  return res.rows[0];
+}
+
+async function setConfessionMessageId(id, messageId) {
+  await query(
+    `UPDATE discord_bot.confessions SET message_id = $2 WHERE id = $1`,
+    [id, messageId]
+  );
+}
+
+async function getConfession(guildId, id) {
+  const res = await query(
+    `SELECT id, guild_id, author_id, channel_id, message_id, content, created_at
+     FROM discord_bot.confessions
+     WHERE guild_id = $1 AND id = $2`,
+    [guildId, id]
+  );
+  return res.rows[0] || null;
+}
+
+// --- Word Chain ---
+async function getWordchainState(guildId) {
+  const res = await query(
+    `SELECT last_word, last_user_id, streak, best_streak, used_words
+     FROM discord_bot.wordchain_state
+     WHERE guild_id = $1`,
+    [guildId]
+  );
+  const row = res.rows[0];
+  if (!row) {
+    return { lastWord: null, lastUserId: null, streak: 0, bestStreak: 0, usedWords: [] };
+  }
+  return {
+    lastWord: row.last_word || null,
+    lastUserId: row.last_user_id || null,
+    streak: Number(row.streak) || 0,
+    bestStreak: Number(row.best_streak) || 0,
+    usedWords: Array.isArray(row.used_words) ? row.used_words : [],
+  };
+}
+
+async function saveWordchainState(guildId, { lastWord, lastUserId, streak, bestStreak, usedWords }) {
+  const words = Array.isArray(usedWords) ? usedWords.slice(-300) : [];
+  await query(
+    `INSERT INTO discord_bot.wordchain_state (guild_id, last_word, last_user_id, streak, best_streak, used_words, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       last_word = EXCLUDED.last_word,
+       last_user_id = EXCLUDED.last_user_id,
+       streak = EXCLUDED.streak,
+       best_streak = EXCLUDED.best_streak,
+       used_words = EXCLUDED.used_words,
+       updated_at = NOW()`,
+    [guildId, lastWord || null, lastUserId || null, Math.max(0, Number(streak) || 0), Math.max(0, Number(bestStreak) || 0), JSON.stringify(words)]
+  );
+}
+
+// --- Reputations ---
+async function getReputation(guildId, userId) {
+  const res = await query(
+    `SELECT rep_count, last_given_at
+     FROM discord_bot.reputations
+     WHERE guild_id = $1 AND user_id = $2`,
+    [guildId, userId]
+  );
+  const row = res.rows[0];
+  return {
+    repCount: Number(row?.rep_count) || 0,
+    lastGivenAt: row?.last_given_at ? new Date(row.last_given_at) : null,
+  };
+}
+
+async function giveReputation(guildId, giverId, receiverId, cooldownMs = 12 * 3600_000) {
+  const giver = await getReputation(guildId, giverId);
+  const now = Date.now();
+  if (giver.lastGivenAt) {
+    const nextAt = giver.lastGivenAt.getTime() + cooldownMs;
+    if (now < nextAt) {
+      return { ok: false, retryAtMs: nextAt };
+    }
+  }
+
+  await query(
+    `INSERT INTO discord_bot.reputations (guild_id, user_id, rep_count, last_given_at)
+     VALUES ($1, $2, 0, NOW())
+     ON CONFLICT (guild_id, user_id) DO UPDATE SET
+       last_given_at = NOW()`,
+    [guildId, giverId]
+  );
+
+  const res = await query(
+    `INSERT INTO discord_bot.reputations (guild_id, user_id, rep_count, last_given_at)
+     VALUES ($1, $2, 1, NULL)
+     ON CONFLICT (guild_id, user_id) DO UPDATE SET
+       rep_count = discord_bot.reputations.rep_count + 1
+     RETURNING rep_count`,
+    [guildId, receiverId]
+  );
+  return { ok: true, repCount: Number(res.rows[0]?.rep_count) || 1 };
+}
+
+async function getTopReputations(guildId, limit = 10) {
+  const res = await query(
+    `SELECT user_id, rep_count
+     FROM discord_bot.reputations
+     WHERE guild_id = $1 AND rep_count > 0
+     ORDER BY rep_count DESC
+     LIMIT $2`,
+    [guildId, Math.min(25, Math.max(1, limit))]
+  );
+  return res.rows.map((r) => ({ userId: r.user_id, repCount: Number(r.rep_count) || 0 }));
+}
+
+// --- Marriages ---
+async function getMarriage(guildId, userId) {
+  const res = await query(
+    `SELECT user_a, user_b, married_at
+     FROM discord_bot.marriages
+     WHERE guild_id = $1 AND (user_a = $2 OR user_b = $2)
+     LIMIT 1`,
+    [guildId, userId]
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    partnerId: row.user_a === userId ? row.user_b : row.user_a,
+    marriedAt: new Date(row.married_at),
+  };
+}
+
+async function createMarriage(guildId, userId1, userId2) {
+  const existing1 = await getMarriage(guildId, userId1);
+  if (existing1) return { ok: false, error: `<@${userId1}> is already married.` };
+  const existing2 = await getMarriage(guildId, userId2);
+  if (existing2) return { ok: false, error: `<@${userId2}> is already married.` };
+
+  const [userA, userB] = [userId1, userId2].sort();
+  const res = await query(
+    `INSERT INTO discord_bot.marriages (guild_id, user_a, user_b, married_at)
+     VALUES ($1, $2, $3, NOW())
+     RETURNING married_at`,
+    [guildId, userA, userB]
+  );
+  return { ok: true, marriedAt: new Date(res.rows[0].married_at) };
+}
+
+async function deleteMarriage(guildId, userId) {
+  const res = await query(
+    `DELETE FROM discord_bot.marriages
+     WHERE guild_id = $1 AND (user_a = $2 OR user_b = $2)
+     RETURNING user_a, user_b`,
+    [guildId, userId]
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+  return row.user_a === userId ? row.user_b : row.user_a;
+}
+
+// --- QOTD & Anniversary Scheduler Queries ---
+async function getQotdGuildsDue(todayWib) {
+  const res = await query(
+    `SELECT guild_id, qotd_channel_id
+     FROM discord_bot.guild_settings
+     WHERE qotd_channel_id IS NOT NULL
+       AND (qotd_last_posted_date IS NULL OR qotd_last_posted_date <> $1)`,
+    [todayWib]
+  );
+  return res.rows;
+}
+
+async function markQotdPosted(guildId, todayWib) {
+  await query(
+    `UPDATE discord_bot.guild_settings SET qotd_last_posted_date = $2, updated_at = NOW() WHERE guild_id = $1`,
+    [guildId, todayWib]
+  );
+}
+
+async function getAnniversaryGuildsDue(todayWib) {
+  const res = await query(
+    `SELECT guild_id, anniversary_channel_id
+     FROM discord_bot.guild_settings
+     WHERE anniversary_channel_id IS NOT NULL
+       AND (anniversary_last_date IS NULL OR anniversary_last_date <> $1)`,
+    [todayWib]
+  );
+  return res.rows;
+}
+
+async function markAnniversaryPosted(guildId, todayWib) {
+  await query(
+    `UPDATE discord_bot.guild_settings SET anniversary_last_date = $2, updated_at = NOW() WHERE guild_id = $1`,
+    [guildId, todayWib]
+  );
+}
+
 module.exports = {
   xpForLevel,
   calculateLevelFromXp,
@@ -1780,6 +2059,27 @@ module.exports = {
   resetWeeklyMessages,
   getGuildsDueWeeklyRecap,
   markWeeklyRecapDone,
+  setReportChannel,
+  setConfessChannel,
+  setQotdChannel,
+  setWordchainChannel,
+  setAnniversaryChannel,
+  setXpBonuses,
+  createConfession,
+  setConfessionMessageId,
+  getConfession,
+  getWordchainState,
+  saveWordchainState,
+  getReputation,
+  giveReputation,
+  getTopReputations,
+  getMarriage,
+  createMarriage,
+  deleteMarriage,
+  getQotdGuildsDue,
+  markQotdPosted,
+  getAnniversaryGuildsDue,
+  markAnniversaryPosted,
   setLevelRole,
   removeLevelRole,
   getLevelRoles,

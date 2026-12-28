@@ -6,7 +6,7 @@ const {
   SlashCommandBuilder,
   StringSelectMenuBuilder,
 } = require('discord.js');
-const { getUserLevel, getWarnings } = require('../db/repository');
+const { getMarriage, getReputation, getUserLevel, getWarnings } = require('../db/repository');
 const { buildProgressBar, formatCreatedDetail, formatJoinedDetail } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -44,7 +44,11 @@ function buildUserInspectMenu(userId, { canViewWarnings = false } = {}) {
 }
 
 async function buildUserProfileContainer(guild, user) {
-  const member = await guild.members.fetch(user.id).catch(() => null);
+  const [member, rep, marriage] = await Promise.all([
+    guild.members.fetch(user.id).catch(() => null),
+    getReputation(guild.id, user.id).catch(() => ({ repCount: 0 })),
+    getMarriage(guild.id, user.id).catch(() => null),
+  ]);
   const avatarUrl = user.displayAvatarURL({ size: 512 });
 
   const rolesList = member
@@ -55,6 +59,7 @@ async function buildUserProfileContainer(guild, user) {
   const roleCount = rolesList ? rolesList.size : 0;
   const highestRole = rolesList && roleCount > 0 ? `${rolesList.first()}` : 'None';
   const topRoles = rolesList ? rolesList.first(12).map((r) => `${r}`).join(' ') : '';
+  const socialLine = `**Rep:** \`${rep.repCount}\`${marriage ? ` · **Partner:** <@${marriage.partnerId}>` : ''}`;
 
   return buildContainer({
     color: member?.displayColor || COLORS.BRAND,
@@ -62,7 +67,7 @@ async function buildUserProfileContainer(guild, user) {
     thumbnailUrl: avatarUrl,
     sections: [
       `**Created at**\n${formatCreatedDetail(user.createdTimestamp)}\n**Joined at**\n${formatJoinedDetail(member?.joinedTimestamp, guild.createdTimestamp)}`,
-      `**Highest** ${highestRole}\n**Roles (${roleCount})** ${topRoles || 'None'}`,
+      `${socialLine}\n**Highest** ${highestRole}\n**Roles (${roleCount})** ${topRoles || 'None'}`,
     ],
     footer: `ID ${user.id}`,
   });

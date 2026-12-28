@@ -1,7 +1,7 @@
 'use strict';
 
 const { SlashCommandBuilder } = require('discord.js');
-const { getAfkStatus, getUserLevel, getWarningCount } = require('../db/repository');
+const { getAfkStatus, getMarriage, getReputation, getUserLevel, getWarningCount } = require('../db/repository');
 const { buildProgressBar, formatCreatedDetail, formatJoinedDetail } = require('../utils/format');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 const {
@@ -57,10 +57,12 @@ module.exports = {
       return;
     }
 
-    const [stats, warnCount, afk] = await Promise.all([
+    const [stats, warnCount, afk, rep, marriage] = await Promise.all([
       getUserLevel(guild.id, user.id),
       getWarningCount(guild.id, user.id),
       getAfkStatus(guild.id, user.id),
+      getReputation(guild.id, user.id).catch(() => ({ repCount: 0 })),
+      getMarriage(guild.id, user.id).catch(() => null),
     ]);
 
     const avatarUrl = user.displayAvatarURL({ size: 512 });
@@ -78,12 +80,13 @@ module.exports = {
       ? `\`AFK\` — ${afk.reason} (<t:${Math.floor(new Date(afk.set_at).getTime() / 1000)}:R>)`
       : '`ACTIVE`';
 
+    const socialLine = `**Rep:** \`${rep.repCount}\`${marriage ? ` · **Partner:** <@${marriage.partnerId}>` : ''}`;
     const container = buildContainer({
       color: member?.displayColor || COLORS.BRAND,
       header: `## ${member ? member.displayName : user.username}\n${statusText}`,
       thumbnailUrl: avatarUrl,
       sections: [
-        `**Rank** \`${rankLabel}\` · **Lv** \`${stats.level}\` · **XP** \`${stats.xp.toLocaleString()}\`\n\`${bar}\` ${pct}% · Streak \`${stats.dailyStreak}d\``,
+        `**Rank** \`${rankLabel}\` · **Lv** \`${stats.level}\` · **XP** \`${stats.xp.toLocaleString()}\`\n\`${bar}\` ${pct}% · Streak \`${stats.dailyStreak}d\`\n${socialLine}`,
         `**Role** ${highestRole} (${rolesList ? rolesList.size : 0}) · **Warns** \`${warnCount}\`\n**Created at**\n${formatCreatedDetail(user.createdTimestamp)}\n**Joined at**\n${formatJoinedDetail(member?.joinedTimestamp, guild.createdTimestamp)}`,
       ],
       footer: `ID ${user.id}`,

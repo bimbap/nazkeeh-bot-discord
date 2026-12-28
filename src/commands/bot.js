@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.19.0** Music end-time fix, **Recently Played** history & **Queue Finished** card. Curated community pack: `/report` (staff Ack/Dismiss), `/confess` (anonymous + staff reveal), daily **QOTD**, **5 new mini-games** (Tic-Tac-Toe, Hangman, Trivia, Number Guess, WYR), **Word Chain**, `/social` (Rep, Marriage, Badges), **Weekend 2x XP**, **GG Rewards**, and **Server Anniversaries**.',
         '**v3.18.0** Multi-platform music (**Spotify**, **Apple Music**, **YT Music**, **SoundCloud**, **JOOX**, **Deezer**, **YouTube**), **192k VBR Opus** studio audio, separate **Lyrics** card (`Show Lyrics` / `/music lyrics` / `n!lyrics`) with optional ID translation, detailed `Created at` / `Joined at` dates in `/user` & `/myinfo`, per-guild AI rate cap (`15/min`), and persisted mode-switch isolation.',
         '**v3.17.0** Added adaptive **`/chatter mode campur`** (warm & helpful when chill, sharp `gua/lu` banter when provoked/dared, temp `0.8`) and stacked the animated GIF avatar cleanly above the animated banner in `README.md`.',
         '**v3.16.5** QA cleanup: removed 7 unused imports across `interactionCreate.js` & `router.js`, polished README hero (side-by-side avatar + banner, centered capitalized badges), and synced architecture docs.',
-        '**v3.16.4** Replaced inline status dots with clean colon + monospace badges (`ON` / `OFF` / `ONLINE` / `OFFLINE`) across all config & status cards (kept the round cursor on the music bar).',
       ],
       footer: `v${BOT_VERSION}`,
     });
