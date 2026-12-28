@@ -102,6 +102,8 @@ const TEXT_COMMANDS = {
     ['myinfo [overview|level|roles|permissions|warnings|media]', 'Personal dashboard'],
     ['user [@user]', 'Inspect a member profile'],
     ['roles', 'Browse and toggle self-assignable roles'],
+    ['rep <@user>', 'Give +1 reputation (12h cooldown)'],
+    ['badges [@user]', 'View earned achievement badges'],
   ],
   music: [
     ['play / p <url|query>', 'Play URL or open search picker'],
@@ -136,6 +138,7 @@ const TEXT_COMMANDS = {
     ['8ball <question>', 'Ask the magic 8-ball'],
     ['flip / coinflip', 'Flip a coin'],
     ['color [hex]', 'Preview a hex color card'],
+    ['game [sub]', 'Play tictactoe, connect4, minesweeper, hangman, trivia, guess, wyr'],
   ],
   moderation: [
     ['purge / clear <1-100>', 'Bulk delete recent messages'],
@@ -154,6 +157,7 @@ const TEXT_COMMANDS = {
   ],
   config: [
     ['prefix [new]', 'View or update the server text prefix'],
+    ['sync', 'Refresh live slash command cache from Discord API'],
   ],
 };
 

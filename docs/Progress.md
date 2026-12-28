@@ -4,6 +4,7 @@
 
 | Version | Highlights |
 |---|---|
+| **`v3.23.3`** | Added prefix parity for **`n!game`** (`tictactoe`, `connect4`, `minesweeper`, `hangman`, `trivia`, `guess`, `wyr` + aliases `n!ttt`, `n!hangman`, `n!trivia`, `n!wyr`), **`n!rep`**, **`n!badges`**, and staff **`n!sync`** (live global command cache refresh). Synced `/help` Text reference. |
 | **`v3.23.2`** | Applied native `libopus` **music mastering CTLs** (`OPUS_SET_COMPLEXITY=10`, `OPUS_SET_SIGNAL=MUSIC`) on top of 128kbps + FEC + `-6dB` headroom. Polished `/help` Home popular list & category descriptions for `/speak` and `/social`. |
 | **`v3.23.1`** | **Pro gain staging** (`highpass=f=20,volume=-6dB`, calibrated `100% = 0.50 linear` curve, default volume `50%`, TTS `volume=-5dB`) eliminating overdrive/clipping. Renamed `/tts` → **`/speak`** (keeps `n!tts` & `n!speak` prefix aliases) to prevent collision with Discord built-in `/tts`. |
 | **`v3.23.0`** | Added interactive **5-platform search switcher** dropdown (`YouTube`, `SoundCloud`, `YT Music`, `Deezer`, `Apple Music`) right inside the Search Results card (`music_search_platform:`) and expanded `/music play [platform]` choices to all 5 platforms. |

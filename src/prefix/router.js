@@ -8,13 +8,34 @@ const {
   createReminder,
   createTempBan,
   getEarnedLevelRoles,
+  getMarriage,
+  getReputation,
   getSelfRoles,
   getTag,
   getTags,
+  getUserLevel,
   getWarningCount,
+  giveReputation,
   setAfk,
   setCommandPrefix,
 } = require('../db/repository');
+const { computeUserBadges } = require('../features/badges');
+const {
+  buildConnect4Payload,
+  buildHangmanPayload,
+  buildMinesweeperPayload,
+  buildNumberGuessPayload,
+  buildTicTacToePayload,
+  buildTriviaPayload,
+  buildWyrPayload,
+  createConnect4,
+  createHangman,
+  createMinesweeper,
+  createNumberGuess,
+  createTicTacToe,
+  createTrivia,
+  createWyr,
+} = require('../features/games');
 const { buildColorContainer, EIGHT_BALL_ANSWERS } = require('../commands/fun');
 const { buildSelfRoleSelect } = require('../commands/roles');
 const { buildBotContainer, buildBotMenu } = require('../commands/bot');
@@ -380,6 +401,142 @@ async function handlePrefixCommand(message, settings) {
 
   if (command === 'color') {
     await message.reply({ ...v2Payload({ container: buildColorContainer(args[0]) }), allowedMentions: { repliedUser: false } }).catch(() => {});
+    return true;
+  }
+
+  // --- Mini-Games Prefix Parity ---
+  if (['game', 'ttt', 'hangman', 'trivia', 'wyr'].includes(command)) {
+    const sub = command === 'game' ? (args[0] || '').toLowerCase() : command;
+    const subArg = command === 'game' ? args[1] : args[0];
+
+    if (!sub || sub === 'list' || sub === 'help') {
+      const container = buildContainer({
+        color: COLORS.BRAND,
+        header: '## Mini-Games',
+        sections: [
+          `\`${prefix}game tictactoe [@user]\` — Tic-Tac-Toe (vs Bot or PvP)\n` +
+          `\`${prefix}game connect4 <@user>\` — Connect 4 PvP\n` +
+          `\`${prefix}game minesweeper [3-7]\` — Solo 4×4 Minesweeper\n` +
+          `\`${prefix}game hangman\` — Solo Hangman\n` +
+          `\`${prefix}game trivia\` — Multiple-choice Trivia\n` +
+          `\`${prefix}game guess\` — Number Guess (1–100)\n` +
+          `\`${prefix}game wyr\` — Would You Rather`,
+        ],
+      });
+      await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
+      return true;
+    }
+
+    if (sub === 'connect4' || sub === 'c4') {
+      const opp = await resolveTargetUser(message, subArg);
+      if (!opp || opp.bot || opp.id === author.id) {
+        await message.reply(`Usage: \`${prefix}game connect4 <@user>\` (must be another human member).`).catch(() => {});
+        return true;
+      }
+      await message.reply(buildConnect4Payload(createConnect4(author.id, opp.id))).catch(() => {});
+      return true;
+    }
+
+    if (sub === 'tictactoe' || sub === 'ttt') {
+      const opp = subArg ? await resolveTargetUser(message, subArg) : null;
+      if (opp && (opp.bot || opp.id === author.id)) {
+        await message.reply(`Pick another human member, or run \`${prefix}game tictactoe\` to play vs Bot.`).catch(() => {});
+        return true;
+      }
+      await message.reply(buildTicTacToePayload(createTicTacToe(author.id, opp ? opp.id : null))).catch(() => {});
+      return true;
+    }
+
+    if (sub === 'minesweeper' || sub === 'ms') {
+      const mines = Math.min(7, Math.max(3, Number.parseInt(subArg, 10) || 4));
+      await message.reply(buildMinesweeperPayload(createMinesweeper(author.id, mines))).catch(() => {});
+      return true;
+    }
+
+    if (sub === 'hangman' || sub === 'hm') {
+      await message.reply(buildHangmanPayload(createHangman(author.id))).catch(() => {});
+      return true;
+    }
+
+    if (sub === 'trivia') {
+      await message.reply(buildTriviaPayload(createTrivia(author.id))).catch(() => {});
+      return true;
+    }
+
+    if (sub === 'guess') {
+      await message.reply(buildNumberGuessPayload(createNumberGuess(author.id))).catch(() => {});
+      return true;
+    }
+
+    if (sub === 'wyr') {
+      await message.reply(buildWyrPayload(createWyr())).catch(() => {});
+      return true;
+    }
+
+    await message.reply(`Unknown game \`${sub}\`. Run \`${prefix}game\` to see available games.`).catch(() => {});
+    return true;
+  }
+
+  // --- Social Prefix Parity ---
+  if (command === 'rep') {
+    const target = await resolveTargetUser(message, args[0]);
+    if (!target || target.bot || target.id === author.id) {
+      await message.reply(`Usage: \`${prefix}rep <@user>\` (another human member).`).catch(() => {});
+      return true;
+    }
+    const res = await giveReputation(guild.id, author.id, target.id);
+    if (!res.ok) {
+      await message.reply({
+        content: `Your rep is on cooldown. Try again <t:${Math.ceil(res.retryAtMs / 1000)}:R>.`,
+        allowedMentions: { parse: [], repliedUser: false },
+      }).catch(() => {});
+      return true;
+    }
+    await message.reply({
+      content: `${author} gave **+1 Rep** to ${target} (Total: \`${res.repCount}\`).`,
+      allowedMentions: { parse: [], repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'badges') {
+    const target = args[0] ? await resolveTargetUser(message, args[0]) : author;
+    if (!target) {
+      await message.reply(`Usage: \`${prefix}badges [@user]\``).catch(() => {});
+      return true;
+    }
+    const [stats, rep, marriage, member] = await Promise.all([
+      getUserLevel(guild.id, target.id),
+      getReputation(guild.id, target.id),
+      getMarriage(guild.id, target.id),
+      guild.members.fetch(target.id).catch(() => null),
+    ]);
+    const badges = computeUserBadges({
+      stats,
+      repCount: rep.repCount,
+      marriage,
+      joinedTimestamp: member?.joinedTimestamp || null,
+    });
+    const container = buildContainer({
+      color: COLORS.GOLD,
+      header: `## ${target.username} — Badges (${badges.length})`,
+      thumbnailUrl: target.displayAvatarURL({ size: 256 }),
+      sections: [badges.map((b) => `\`${b.label}\` — ${b.detail}`).join('\n')],
+    });
+    await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'sync') {
+    if (!hasPerm(message, PermissionFlagsBits.ManageGuild)) {
+      await replyDenied(message, 'Manage Server');
+      return true;
+    }
+    const fetched = await message.client.application?.commands?.fetch().catch(() => null);
+    await message.reply({
+      content: `Synced global command cache: \`${fetched ? fetched.size : 0}\` slash command(s) live from Discord API. Press \`Ctrl+R\` in Discord Desktop to refresh client cache.`,
+      allowedMentions: { parse: [], repliedUser: false },
+    }).catch(() => {});
     return true;
   }
 
