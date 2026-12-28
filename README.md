@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./public/assets/nazkeeh-avatar-blink.gif" width="128" alt="Nazkeeh Guard Avatar" />
+  <img src="./public/assets/nazkeeh-avatar-readme.gif" width="128" alt="Nazkeeh Guard Avatar" />
 </p>
 
 <p align="center">

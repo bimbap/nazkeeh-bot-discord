@@ -34,6 +34,7 @@ Clean, minimalist Discord bot UI built with native **Components V2** (`Container
 
 ## Branding Assets (`public/assets/`)
 
-- `nazkeeh-avatar-blink.gif` — `512×512`, `125` frames, `200ms` constant (`25.0s` calm blink loop), used for Bot Icon.
+- `nazkeeh-avatar-blink.gif` — `512×512`, `125` frames, `200ms` constant (`25.0s` calm blink loop), used for Bot Icon on Discord.
+- `nazkeeh-avatar-readme.gif` — `256×256`, `125` frames, `30ms` constant (`3.75s` natural blink loop), lightweight copy used for `README.md`.
 - `nazkeeh-banner-cozy-animated-680x240.gif` — Latte wall animated cozy desk banner, used for Bot Banner and README header.
 - `nazkeeh-banner-cozy-680x240.png` — Static latte wall banner fallback.
