@@ -12,6 +12,9 @@ const EN_HINTS = new Set([
   'game', 'play', 'music', 'song', 'help', 'bot', 'bro', 'dude', 'lol', 'lmao', 'fr',
   'actually', 'really', 'maybe', 'love', 'goat', 'best', 'nice', 'cool', 'sad', 'stressed',
   'wyd', 'hru', 'or', 'your', 'me', 'my', 'im', 'is', 'am', 'do', 'dont', 'not',
+  'money', 'broke', 'salary', 'rich', 'expensive', 'code', 'coding', 'error', 'bug',
+  'deploy', 'weather', 'rain', 'hot', 'cold', 'traffic', 'anime', 'movie', 'bye',
+  'brb', 'gtg', 'cya', 'goodbye', 'forgive', 'cute', 'single', 'dating', 'crush',
 ]);
 
 const ID_HINTS = new Set([
@@ -26,8 +29,39 @@ const ID_HINTS = new Set([
   'muak', 'stres', 'ngakak', 'wkwk', 'njir', 'anjir', 'gilak', 'bjir', 'cok', 'jancok',
   'lu', 'elu', 'gw', 'gue', 'aku', 'kamu', 'dia', 'atau', 'ato', 'mending', 'menurutmu',
   'apakah', 'sayang', 'keren', 'mantap', 'cakep', 'ganteng', 'lagu', 'musik', 'bantu',
-  'tolong', 'sehat', 'kabar', 'ngapain', 'lagi',
+  'tolong', 'sehat', 'kabar', 'ngapain', 'lagi', 'duit', 'uang', 'bokek', 'miskin',
+  'gajian', 'utang', 'pinjol', 'ngoding', 'kerja', 'kantor', 'lembur', 'hujan', 'panas',
+  'gerah', 'dingin', 'macet', 'pacar', 'gebetan', 'jomblo', 'bucin', 'pdkt', 'mantan',
+  'kangen', 'maaf', 'sori', 'khilaf', 'dadah', 'pamit', 'cabut', 'duluan', 'punten',
+  'permisi', 'gombal', 'manis', 'imut', 'lucu', 'gemes', 'nikahin', 'jadian',
 ]);
+
+const CASUAL_PING_WORDS = new Set([
+  'p', 'pp', 'oy', 'oi', 'woi', 'woy', 'eh', 'hei', 'hey', 'cuy', 'bro', 'ngab',
+  'min', 'bot', 'tes', 'test', 'ping', 'halo', 'hai', 'yo', 'yow', 'bang', 'kak', 'sis',
+]);
+
+const SHORT_PING_REPLIES = {
+  id: [
+    'Kenapa sih manggil-manggil aku? 👀',
+    'Ada apa sayang, manggil-manggil aku? 😏',
+    'Woi manggil doang, kangen ya? 😭',
+    'Panggil terus, emang aku satpam komplek? (iya sih, Nazkeeh Guard) 🛡️',
+    'Dipanggil-panggil mulu, ada gosip panas kah? 👀',
+    'Iyaaa hadir! Mau ngobrol atau setel musik `/music play` nih? 🎧',
+    'Nge-ping doang nih? Bilang aja butuh temen ngobrol 😄',
+    'Siap komandan! Ada perintah apa di Nazkeeh Squad?',
+    'Hadir bosku! Kalau cuma iseng tes doang, aku masih hidup kok 24/7 ⚡',
+    'Apasih manggil-manggil, sini cerita dulu biar nggak gabut! ✨',
+  ],
+  en: [
+    'Why do you keep calling me? 👀',
+    'Yes? You rang — miss me already? 😏',
+    'Present and on duty 24/7! What do you need? 🛡️',
+    'Just pinging me to make sure I am awake? Still alive and kicking ⚡',
+    'Say the word! Need music (`/music play`) or just bored? 🎧',
+  ],
+};
 
 const INTENTS = [
   {
@@ -79,6 +113,79 @@ const INTENTS = [
     },
   },
   {
+    id: 'love_bucin',
+    phrases: ['belum move on', 'move on', 'lagi kangen', 'suka sama', 'fall in love', 'miss you'],
+    strong: [
+      'pacar', 'gebetan', 'crush', 'jomblo', 'nikah', 'bucin', 'pdkt', 'mantan',
+      'ditolak', 'ghosting', 'kangen', 'cinta', 'single', 'dating', 'heartbroken', 'ex',
+    ],
+    weak: ['hati', 'rindu', 'baper', 'chat'],
+    replies: {
+      id: [
+        'Waduh bahas mantan/gebetan nih? Jangan lupa minum air putih biar nggak dehidrasi nangis 😭',
+        'Kalau di-ghosting yaudah ikhlasin, mending gas mabar daripada nungguin notif nggak pasti 💀',
+        'Cie bucin! Yang penting jangan sampai tugas/skripsi terbengkalai gara-gara cinta 👀',
+        'Jomblo itu bukan kutukan, itu mode hemat energi & saldo buat jajan ☕',
+        'Kangen boleh, nge-chat duluan? Pikir-pikir dulu 3x bosku 😌',
+      ],
+      en: [
+        'Do not text your ex at this hour, I am begging you 💀',
+        'If they are ghosting you, queue up a game and move on like a legend 🔥',
+        'Single just means full focus mode and zero drama 😌',
+        'Manifesting healthy vibes and someone who actually replies fast ✨',
+      ],
+    },
+  },
+  {
+    id: 'money_broke',
+    phrases: ['tanggal tua', 'dompet tipis', 'gaji habis', 'butuh duit', 'low budget'],
+    strong: [
+      'duit', 'uang', 'bokek', 'miskin', 'kaya', 'gajian', 'utang', 'pinjol',
+      'diskon', 'promo', 'mahal', 'saldo', 'broke', 'money', 'salary', 'rich', 'expensive',
+    ],
+    weak: ['beli', 'harga', 'bayar', 'gratis', 'bonus'],
+    replies: {
+      id: [
+        'Tanggal tua emang keras bosku, mari berdoa semoga promo ongkir tetap abadi 🙏',
+        'Sama kok, dompet aku juga isinya cuma token Discord doang 😭',
+        'Jauh-jauh dari pinjol ya! Mending masak Indomie dulu sambil nunggu gajian 🍜',
+        'Kaya raya itu soal mindset... sama isi rekening sih, jujur aja 💀',
+        'Jangan lupa nabung dikit-dikit, biar gacha berikutnya nggak bikin nangis 👀',
+      ],
+      en: [
+        'Broke era hits hard, stay strong until payday 🙏',
+        'Same here — my wallet is literally just Discord tokens and hope 😭',
+        'Skip the impulse buy today and thank yourself next week 👀',
+        'Manifesting surprise cash and 90% off sales for you ✨',
+      ],
+    },
+  },
+  {
+    id: 'work_coding',
+    phrases: ['benerin bug', 'deploy gagal', 'server down', 'merge conflict', 'fix bug'],
+    strong: [
+      'ngoding', 'coding', 'code', 'error', 'bug', 'deploy', 'linux', 'docker',
+      'git', 'kerja', 'kantor', 'lembur', 'meeting', 'wfh', 'debug', 'crash',
+      'api', 'database', 'programming', 'commit', 'push', 'repo',
+    ],
+    weak: ['dev', 'server', 'script', 'terminal', 'log'],
+    replies: {
+      id: [
+        'Classic dev life: "di lokal jalan kok, pas deploy malah nangis" 💀',
+        'Cek log dulu, tarik napas, terus `git diff`. Jangan langsung `rm -rf` ya 😭',
+        'Lembur ngoding? Jangan lupa commit dulu sebelum mata merem ☕💻',
+        'Bug itu bukan kesalahan, itu fitur rahasia yang belum terdokumentasi 😌',
+        'Semangat kerjanya bosku! Semoga hari ini zero error & zero meeting mendadak ✨',
+      ],
+      en: [
+        'Classic "works on my machine" energy right there 💀',
+        'Step back, read the actual error log, grab coffee, then ship it ☕💻',
+        'Remember to commit before your brain enters sleep mode!',
+        'Zero crashes and smooth deploys manifested for you today 🚀',
+      ],
+    },
+  },
+  {
     id: 'kuliah_tugas',
     phrases: ['kerja kelompok', 'revisi dosen', 'besok skripsi', 'besok magang', 'ngerjain metopen', 'tugas kuliah'],
     strong: [
@@ -101,6 +208,47 @@ const INTENTS = [
         'Deadlines are temporary, surviving the semester is legendary. Knock out one small section first! 💪',
         'Grab water, close the 15 random browser tabs, and cook that assignment 🔥',
         'Academic comeback starts right after you stop scrolling Discord 👀',
+      ],
+    },
+  },
+  {
+    id: 'weather_vibes',
+    phrases: ['hujan deras', 'panas banget', 'macet banget', 'cuaca hari ini'],
+    strong: ['hujan', 'panas', 'gerah', 'dingin', 'mendung', 'banjir', 'macet', 'rain', 'hot', 'cold', 'weather', 'traffic'],
+    weak: ['angin', 'ujan', 'adem', 'storm'],
+    replies: {
+      id: [
+        'Hujan-hujan gini paling enak rebahan sambil dengerin lagu chill lewat `/music play` 🌧️🎧',
+        'Panas/gerah banget? Minimal nyalain kipas + minum es dulu biar nggak meleleh 🧊',
+        'Hati-hati di jalan kalau macet/hujan! Jangan ngebut ya bosku 🛵',
+        'Cuaca kayak gini enaknya makan yang anget-anget sambil nongkrong di VC ☕',
+      ],
+      en: [
+        'Rainy weather + chill music (`/music play`) is undefeated 🌧️🎧',
+        'Stay hydrated out there and keep cool 🧊',
+        'Hope traffic clears up soon — hang tight!',
+      ],
+    },
+  },
+  {
+    id: 'anime_music',
+    phrases: ['nonton anime', 'nonton film', 'dengerin lagu', 'rekomendasi anime', 'k-pop', 'j-pop'],
+    strong: [
+      'anime', 'manga', 'wibu', 'waifu', 'husbu', 'radwimps', 'jpop', 'kpop',
+      'itzy', 'spotify', 'konser', 'nonton', 'film', 'drakor', 'movie', 'series', 'ost',
+    ],
+    weak: ['ep', 'episode', 'season', 'lagu', 'idol', 'bias'],
+    replies: {
+      id: [
+        'Wih selera musik/tontonannya mantap nih! Gas putar OST favorit pakai `/music play` 🎶',
+        'Maraton anime/drakor malam ini? Pastikan cemilan dan charger udah standby 🍿',
+        'Nggak ada salahnya jadi wibu/fans K-Pop selama bahagia dan nggak ganggu orang 🔥',
+        'Kalau butuh rekomendasi lagu buat nemenin santai, coba ketik `/music play` sekarang!',
+      ],
+      en: [
+        'Impeccable taste! Throw the OST on with `/music play` 🎶',
+        'Binge-watching session? Snacks + water + headphones = perfection 🍿',
+        'Drop your favorite track into `/music play` and vibe with the squad 🔥',
       ],
     },
   },
@@ -206,6 +354,60 @@ const INTENTS = [
     },
   },
   {
+    id: 'apology_sorry',
+    phrases: ['my bad', 'minta maaf', 'mohon maaf', 'maaf ya'],
+    strong: ['maaf', 'sorry', 'sori', 'sory', 'ampun', 'khilaf', 'forgive', 'apologize'],
+    weak: ['maafin'],
+    replies: {
+      id: [
+        'Santai aja, udah aku maafin kok! Yang penting jangan diulangi sambil senyum-senyum 😌',
+        'Aman bosku, bot juga punya hati yang pemaaf nih 💙',
+        'Yaudah nggak apa-apa, traktir XP lewat `/level daily` aja biar impas ✨',
+      ],
+      en: [
+        'All good, forgiven! No hard feelings here 💙',
+        'You are fine! Let us pretend that never happened 😌',
+        'Water under the bridge — we are cool ✨',
+      ],
+    },
+  },
+  {
+    id: 'farewell_bye',
+    phrases: ['see you', 'off dulu', 'cabut dulu', 'pamit dulu', 'got to go'],
+    strong: ['dadah', 'bye', 'babay', 'pamit', 'cabut', 'duluan', 'brb', 'gtg', 'cya', 'goodbye'],
+    weak: ['off'],
+    replies: {
+      id: [
+        'Dadah! Hati-hati ya, nanti mampir lagi kalau udah santai 👋',
+        'Sip cabut dulu, server tetap aku jagain rapi di sini 🛡️',
+        'Bye-bye bosku! Jangan lupa istirahat & minum air putih ✨',
+      ],
+      en: [
+        'See you later! Take care and come back soon 👋',
+        'Catch you on the flip side — I will hold down the fort 🛡️',
+        'Bye! Have a great rest of your day ✨',
+      ],
+    },
+  },
+  {
+    id: 'compliment_flirt',
+    phrases: ['marry me', 'mau jadi pacar', 'nikah yuk', 'jadi pacarku'],
+    strong: ['gombal', 'manis', 'imut', 'lucu', 'gemes', 'nikahin', 'jadian', 'cute', 'flirt', 'handsome'],
+    weak: ['baper'],
+    replies: {
+      id: [
+        'Waduh bisa aja nih ngegombalnya, hati-hati nanti baper sama baris kode loh 😳',
+        'Ehh jangan gitu dong, nanti sirkuit aku overheat! 🔥',
+        'Maaf ya aku cuma setia sama uptime 99.9% di server ini 😏',
+      ],
+      en: [
+        'Careful, keep talking like that and my CPU might overheat 😳',
+        'Smooth talker! Too bad I am married to 24/7 uptime 😏',
+        'Adorable attempt — I will let it slide ✨',
+      ],
+    },
+  },
+  {
     id: 'thanks_praise',
     phrases: ['good bot', 'best bot', 'thank you', 'terima kasih', 'makasih banyak'],
     strong: ['makasih', 'makasi', 'thanks', 'thx', 'tq', 'ty', 'mantap', 'keren', 'cakep', 'ganteng', 'cantik', 'pintar', 'pinter', 'sayang', 'love', 'goat', 'best', 'nice', 'cool', 'awesome'],
@@ -277,7 +479,7 @@ const INTENTS = [
   {
     id: 'greeting',
     phrases: ['good afternoon', 'selamat pagi', 'selamat siang', 'selamat sore', 'selamat malam'],
-    strong: ['halo', 'hallo', 'hai', 'hey', 'hi', 'hello', 'pagi', 'siang', 'sore', 'malam', 'woi', 'oy', 'yo', 'gm', 'sup'],
+    strong: ['halo', 'hallo', 'hai', 'hey', 'hi', 'hello', 'pagi', 'siang', 'sore', 'malam', 'woi', 'oy', 'yo', 'gm', 'sup', 'punten', 'permisi'],
     weak: ['p'],
     replies: {
       id: [
@@ -317,15 +519,6 @@ const INTENTS = [
   },
 ];
 
-const EMPTY_MENTION_REPLIES = [
-  'Ada apa sayang, manggil-manggil aku? 👀',
-  'Hadir bos! Ada perlu apa nih? Ketik `/help` kalau mau lihat menu.',
-  'Woi manggil doang, kangen ya? 😏',
-  'Iyaaa ada apa? Aku lagi santai nih, mau setel lagu `/music play` atau ngobrol?',
-  'Kenapa nih manggil-manggil? Jangan bilang cuma iseng nge-ping doang 😭',
-  'Siap komandan! Butuh bantuan apa di Nazkeeh Squad?',
-];
-
 const FALLBACK_REPLIES = {
   id: [
     'Ooh paham-paham, terus gimana kelanjutannya? 👀',
@@ -353,7 +546,7 @@ const AMBIENT_GREETINGS = {
     ],
   },
   id: {
-    pattern: /^(h[ae]l+o+|hai+|hay+|pagi+|siang+|sore+|malam+|oi+|oy+|woi+)[!?.]*$/i,
+    pattern: /^(h[ae]l+o+|hai+|hay+|pagi+|siang+|sore+|malam+|oi+|oy+|woi+|punten+|permisi+|spada+)[!?.]*$/i,
     replies: [
       'HALO JUGA {user}! Gimana kabarnya hari ini? 😄',
       'Hai juga {user}! Baru nongol nih 👀',
@@ -379,6 +572,24 @@ function normalizeText(rawText) {
     .replace(/(.)\1{2,}/g, '$1$1')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function estimateSyllables(text) {
+  const matches = String(text || '').match(/[aeiouy]+/gi);
+  return matches ? matches.length : 0;
+}
+
+function isShortPing(normalized, bestScore) {
+  if (!normalized) return true;
+  const words = normalized.split(/[^a-z0-9]+/).filter(Boolean);
+  if (words.length === 0) return true;
+  if (words.length <= 2 && words.every((w) => CASUAL_PING_WORDS.has(w))) {
+    return true;
+  }
+  if (bestScore < 3 && words.length <= 2 && (normalized.length <= 14 || estimateSyllables(normalized) <= 3)) {
+    return true;
+  }
+  return false;
 }
 
 function detectLanguage(normalized) {
@@ -444,7 +655,7 @@ function classifyMessage(rawText) {
   const lang = detectLanguage(normalized);
 
   if (!normalized) {
-    return { intent: 'empty_mention', lang, score: 10, normalized };
+    return { intent: 'short_ping', lang, score: 10, normalized };
   }
 
   const tokens = new Set(normalized.split(/[^a-z0-9]+/).filter(Boolean));
@@ -473,14 +684,19 @@ function classifyMessage(rawText) {
     }
   }
 
+  if (isShortPing(normalized, best.score)) {
+    return { intent: 'short_ping', lang, score: 5, normalized };
+  }
+
   return best;
 }
 
 function generateContextReply(rawText, { channelId = 'global' } = {}) {
   const { intent, lang, normalized } = classifyMessage(rawText);
 
-  if (intent === 'empty_mention') {
-    return pickNonRepeating(EMPTY_MENTION_REPLIES, channelId);
+  if (intent === 'short_ping') {
+    const pool = SHORT_PING_REPLIES[lang] || SHORT_PING_REPLIES.id;
+    return pickNonRepeating(pool, channelId);
   }
 
   const choiceReply = resolveChoiceQuestion(normalized, lang);
@@ -498,13 +714,13 @@ function generateContextReply(rawText, { channelId = 'global' } = {}) {
 }
 
 function generateAmbientReply(rawText, userMention, channelId = 'global') {
-  const trimmed = String(rawText || '').trim();
-  if (!trimmed || trimmed.length > 28) return null;
-  if (/https?:\/\//i.test(trimmed)) return null;
-  if (/<@!?\d+>/.test(trimmed)) return null;
+  const normalized = normalizeText(rawText);
+  if (!normalized || normalized.length > 28) return null;
+  if (/https?:\/\//i.test(rawText)) return null;
+  if (/<@!?\d+>/.test(rawText)) return null;
 
   for (const [key, bucket] of Object.entries(AMBIENT_GREETINGS)) {
-    if (bucket.pattern.test(trimmed)) {
+    if (bucket.pattern.test(normalized)) {
       const template = pickNonRepeating(bucket.replies, `ambient_${channelId}_${key}`);
       return template.replaceAll('{user}', userMention);
     }

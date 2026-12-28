@@ -24,12 +24,14 @@ const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 const xpCooldowns = new Map();
 const mentionCooldowns = new Map();
 const customReplyCooldowns = new Map();
-const ambientCooldowns = new Map();
+const ambientUserCooldowns = new Map();
+const ambientChannelCooldowns = new Map();
 
 const MAX_COOLDOWN_ENTRIES = 10000;
 const MENTION_COOLDOWN_MS = 4_000;
 const CUSTOM_REPLY_COOLDOWN_MS = 20_000;
-const AMBIENT_COOLDOWN_MS = 45_000;
+const AMBIENT_USER_COOLDOWN_MS = 12_000;
+const AMBIENT_CHANNEL_BURST_MS = 5_000;
 
 function pruneMap(map, now, maxSize = MAX_COOLDOWN_ENTRIES) {
   if (map.size <= maxSize) return;
@@ -105,14 +107,19 @@ async function handleChatter(message, now) {
     await message.react('❤️').catch(() => {});
   }
 
-  // Ambient greetings (e.g. plain "Halo", "Hi", "Hello", "Assalamualaikum")
+  // Ambient greetings (e.g. plain "Halo", "Hi", "Hello", "Punten", "Assalamualaikum")
   if (settings?.ambient_chatter_enabled !== false) {
-    const aKey = message.channel.id;
-    if (now >= (ambientCooldowns.get(aKey) || 0)) {
+    const aUserKey = `${message.guild.id}:${message.author.id}`;
+    const aChanKey = message.channel.id;
+    const userReady = now >= (ambientUserCooldowns.get(aUserKey) || 0);
+    const chanReady = now >= (ambientChannelCooldowns.get(aChanKey) || 0);
+    if (userReady && chanReady) {
       const ambient = generateAmbientReply(message.content, `${message.author}`, message.channel.id);
       if (ambient) {
-        ambientCooldowns.set(aKey, now + AMBIENT_COOLDOWN_MS);
-        pruneMap(ambientCooldowns, now, 2000);
+        ambientUserCooldowns.set(aUserKey, now + AMBIENT_USER_COOLDOWN_MS);
+        ambientChannelCooldowns.set(aChanKey, now + AMBIENT_CHANNEL_BURST_MS);
+        pruneMap(ambientUserCooldowns, now, 5000);
+        pruneMap(ambientChannelCooldowns, now, 2000);
         await message.reply({
           content: ambient,
           allowedMentions: { repliedUser: true },

@@ -87,16 +87,28 @@ function runSmokeTest() {
   assert.ok(!JSON.stringify(sampleJson).includes('───'), 'Must not contain ASCII dash divider strings');
 
   // Bilingual context-index assertions (using dummy mention ID)
-  assert.equal(classifyMessage('<@123456789012345678>').intent, 'empty_mention');
+  assert.equal(classifyMessage('<@123456789012345678>').intent, 'short_ping');
+  assert.equal(classifyMessage('<@123456789012345678> cuy').intent, 'short_ping');
+  assert.equal(classifyMessage('<@123456789012345678> tes').intent, 'short_ping');
+  assert.equal(classifyMessage('<@123456789012345678> oy').intent, 'short_ping');
   assert.equal(classifyMessage('<@123456789012345678> assalamualaikum').intent, 'islamic_greeting');
   assert.equal(classifyMessage('<@123456789012345678> celek ya').intent, 'roast_banter');
   assert.equal(classifyMessage('<@123456789012345678> apasi lu').intent, 'roast_banter');
   assert.equal(classifyMessage('<@123456789012345678> bisa ngerjain metopen ga').intent, 'kuliah_tugas');
+  assert.equal(classifyMessage('<@123456789012345678> bokek tanggal tua').intent, 'money_broke');
+  assert.equal(classifyMessage('<@123456789012345678> error deploy docker').intent, 'work_coding');
+  assert.equal(classifyMessage('<@123456789012345678> lagi kangen mantan').intent, 'love_bucin');
+  assert.equal(classifyMessage('<@123456789012345678> hujan deras macet').intent, 'weather_vibes');
+  assert.equal(classifyMessage('<@123456789012345678> nonton anime dengerin itzy').intent, 'anime_music');
+  assert.equal(classifyMessage('<@123456789012345678> maaf ya khilaf').intent, 'apology_sorry');
+  assert.equal(classifyMessage('<@123456789012345678> pamit cabut dulu bye').intent, 'farewell_bye');
   const enRoast = classifyMessage('<@123456789012345678> you are stupid bro');
   assert.equal(enRoast.intent, 'roast_banter');
   assert.equal(enRoast.lang, 'en');
   assert.ok(generateContextReply('<@123456789012345678> mending nasi padang atau mie ayam?').length > 0);
   assert.ok(generateAmbientReply('Halo', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
+  assert.ok(generateAmbientReply('hiiii', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
+  assert.ok(generateAmbientReply('punten', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
   assert.ok(generateAmbientReply('Hello', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
   assert.equal(generateAmbientReply('Halo guys ini kalimat panjang banget buat chat biasa', '<@123456789012345678>', 'ch1'), null);
 
