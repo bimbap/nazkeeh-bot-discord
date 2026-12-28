@@ -20,7 +20,7 @@ Discord Gateway (WSS) + Voice (UDP / DAVE E2EE)
                    │
                    ▼
    PostgreSQL 17 (isolated schema: discord_bot.*)
-   28 tables — zero collision with public.* sibling services
+   29 tables — zero collision with public.* sibling services
 ```
 
 ## Isolated Database Schema (`discord_bot.*`)
@@ -29,7 +29,7 @@ Discord Gateway (WSS) + Voice (UDP / DAVE E2EE)
 |---|---|
 | **Core & Config** | `guild_settings`, `warnings`, `custom_replies`, `afk_users`, `temp_voice_channels` |
 | **Leveling & Roles** | `user_levels` *(incl. weekly & voice XP)*, `level_roles`, `xp_ignored_channels`, `self_roles`, `autoroles`, `pending_autoroles`, `persisted_roles` |
-| **Community & Events** | `polls`, `giveaways`, `reminders`, `tags`, `starboard_entries`, `tickets`, `suggestions`, `counting_state`, `wordchain_state`, `birthdays`, `confessions`, `reputations`, `marriages` |
+| **Community & Events** | `polls`, `giveaways`, `reminders`, `tags`, `starboard_entries`, `tickets`, `suggestions`, `counting_state`, `wordchain_state`, `birthdays`, `confessions`, `reputations`, `marriages`, `game_stats` |
 | **Automation & Mod** | `highlights`, `temp_bans`, `auto_messages` |
 
 ## Background Schedulers (`src/features/scheduler.js`)

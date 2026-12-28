@@ -8,11 +8,13 @@ const {
   createReminder,
   createTempBan,
   getEarnedLevelRoles,
+  getGameLeaderboard,
   getMarriage,
   getReputation,
   getSelfRoles,
   getTag,
   getTags,
+  getUserGameStats,
   getUserLevel,
   getWarningCount,
   giveReputation,
@@ -25,15 +27,19 @@ const {
   buildHangmanPayload,
   buildMinesweeperPayload,
   buildNumberGuessPayload,
+  buildScramblePayload,
   buildTicTacToePayload,
   buildTriviaPayload,
+  buildTrueFalsePayload,
   buildWyrPayload,
   createConnect4,
   createHangman,
   createMinesweeper,
   createNumberGuess,
+  createScramble,
   createTicTacToe,
   createTrivia,
+  createTrueFalse,
   createWyr,
 } = require('../features/games');
 const { buildColorContainer, EIGHT_BALL_ANSWERS } = require('../commands/fun');
@@ -405,22 +411,26 @@ async function handlePrefixCommand(message, settings) {
   }
 
   // --- Mini-Games Prefix Parity ---
-  if (['game', 'ttt', 'hangman', 'trivia', 'wyr'].includes(command)) {
+  if (['game', 'ttt', 'hangman', 'scramble', 'trivia', 'tf', 'wyr'].includes(command)) {
     const sub = command === 'game' ? (args[0] || '').toLowerCase() : command;
     const subArg = command === 'game' ? args[1] : args[0];
+    const hk = channel.id || guild.id;
 
     if (!sub || sub === 'list' || sub === 'help') {
       const container = buildContainer({
         color: COLORS.BRAND,
-        header: '## Mini-Games',
+        header: '## Mini-Games (9 Games + Streaks)',
         sections: [
-          `\`${prefix}game tictactoe [@user]\` — Tic-Tac-Toe (vs Bot or PvP)\n` +
+          `\`${prefix}game trivia [category]\` — 110+ Quiz questions\n` +
+          `\`${prefix}game tf\` — 50+ True or False\n` +
+          `\`${prefix}game scramble\` — 120+ Word Scramble\n` +
+          `\`${prefix}game hangman\` — 120+ Hangman w/ hints\n` +
+          `\`${prefix}game guess\` — Number Guess (1–100)\n` +
+          `\`${prefix}game wyr\` — 60+ Would You Rather\n` +
+          `\`${prefix}game tictactoe [@user]\` — Tic-Tac-Toe\n` +
           `\`${prefix}game connect4 <@user>\` — Connect 4 PvP\n` +
           `\`${prefix}game minesweeper [3-7]\` — Solo 4×4 Minesweeper\n` +
-          `\`${prefix}game hangman\` — Solo Hangman\n` +
-          `\`${prefix}game trivia\` — Multiple-choice Trivia\n` +
-          `\`${prefix}game guess\` — Number Guess (1–100)\n` +
-          `\`${prefix}game wyr\` — Would You Rather`,
+          `\`${prefix}game stats [@user]\` · \`${prefix}game lb [game]\``,
         ],
       });
       await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
@@ -454,12 +464,22 @@ async function handlePrefixCommand(message, settings) {
     }
 
     if (sub === 'hangman' || sub === 'hm') {
-      await message.reply(buildHangmanPayload(createHangman(author.id))).catch(() => {});
+      await message.reply(buildHangmanPayload(createHangman(author.id, hk))).catch(() => {});
+      return true;
+    }
+
+    if (sub === 'scramble' || sub === 'scr') {
+      await message.reply(buildScramblePayload(createScramble(author.id, hk))).catch(() => {});
       return true;
     }
 
     if (sub === 'trivia') {
-      await message.reply(buildTriviaPayload(createTrivia(author.id))).catch(() => {});
+      await message.reply(buildTriviaPayload(createTrivia(author.id, subArg || 'all', hk))).catch(() => {});
+      return true;
+    }
+
+    if (sub === 'tf' || sub === 'truefalse') {
+      await message.reply(buildTrueFalsePayload(createTrueFalse(author.id, hk))).catch(() => {});
       return true;
     }
 
@@ -469,7 +489,43 @@ async function handlePrefixCommand(message, settings) {
     }
 
     if (sub === 'wyr') {
-      await message.reply(buildWyrPayload(createWyr())).catch(() => {});
+      await message.reply(buildWyrPayload(createWyr(hk))).catch(() => {});
+      return true;
+    }
+
+    if (sub === 'stats') {
+      const target = subArg ? await resolveTargetUser(message, subArg) : author;
+      if (!target) {
+        await message.reply(`Usage: \`${prefix}game stats [@user]\``).catch(() => {});
+        return true;
+      }
+      const rows = await getUserGameStats(guild.id, target.id);
+      const container = buildContainer({
+        color: COLORS.GOLD,
+        header: `## ${target.username} — Game Stats`,
+        sections: [
+          rows.length === 0
+            ? 'No games played yet.'
+            : rows.map((r) => `**${r.gameType}:** \`${r.wins}W / ${r.losses}L\` · Streak \`${r.currentStreak}\` (Best \`${r.bestStreak}\`)`).join('\n'),
+        ],
+      });
+      await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
+      return true;
+    }
+
+    if (sub === 'lb' || sub === 'leaderboard') {
+      const filter = (subArg || 'all').toLowerCase();
+      const rows = await getGameLeaderboard(guild.id, filter, 10);
+      const container = buildContainer({
+        color: COLORS.GOLD,
+        header: `## Game Leaderboard · ${filter}`,
+        sections: [
+          rows.length === 0
+            ? 'No wins recorded yet.'
+            : rows.map((r, i) => `\`${String(i + 1).padStart(2, '0')}\` <@${r.userId}> — \`${r.wins}W\` · Best Streak \`${r.bestStreak}\``).join('\n'),
+        ],
+      });
+      await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
       return true;
     }
 

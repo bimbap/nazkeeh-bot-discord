@@ -59,7 +59,7 @@ const CATEGORIES = [
   {
     key: 'fun',
     label: 'Games & Fun',
-    description: 'Connect 4, Minesweeper, Tic-Tac-Toe, Hangman, Trivia & more',
+    description: '9 mini-games (Trivia, T/F, Scramble, Hangman, etc.) + streaks',
     requiredPerm: null,
     commands: [
       { name: 'game', perm: null },
@@ -138,7 +138,7 @@ const TEXT_COMMANDS = {
     ['8ball <question>', 'Ask the magic 8-ball'],
     ['flip / coinflip', 'Flip a coin'],
     ['color [hex]', 'Preview a hex color card'],
-    ['game [sub]', 'Play tictactoe, connect4, minesweeper, hangman, trivia, guess, wyr'],
+    ['game [sub]', 'Play trivia, tf, scramble, hangman, guess, wyr, ttt, c4, ms + stats/lb'],
   ],
   moderation: [
     ['purge / clear <1-100>', 'Bulk delete recent messages'],

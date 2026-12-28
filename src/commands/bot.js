@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.24.0** **Mini-Games Overhaul (`7 → 9` + Streaks):** `112` Trivia questions (7 categories), `50` True/False facts, `120` Hangman/Scramble words w/ hints, `64` WYR dilemmas, anti-repeat selector, persistent win streaks (`game_stats`), `/game stats` & `leaderboard`, and 1-click **`Next Question` / `Play Again`** buttons.',
         '**v3.23.3** Added prefix parity for **`n!game`** (`tictactoe`, `connect4`, `minesweeper`, `hangman`, `trivia`, `guess`, `wyr` + aliases), **`n!rep`**, **`n!badges`**, and staff **`n!sync`** (live global command cache refresh).',
         '**v3.23.2** Enabled native `libopus` **music mastering CTLs** (`OPUS_SET_COMPLEXITY=10`, `OPUS_SET_SIGNAL=MUSIC`) for max-fidelity audio encoding and polished `/help` sync (`/speak`, `/social`, `speak / tts` text aliases).',
         '**v3.23.1** **Pro gain staging** (`highpass=f=20,volume=-6dB`, calibrated `100% = -6dB` curve, default volume `50%`) removes clipping & overdrive on music and TTS. Renamed `/tts` → **`/speak`** (keeps `n!tts` & `n!speak`) so it never collides with Discord built-in `/tts`.',
-        '**v3.23.0** Added interactive **5-platform search switcher** dropdown (`YouTube`, `SoundCloud`, `YT Music`, `Deezer`, `Apple Music`) right on the Search Results card and `/music play [platform]`.',
       ],
       footer: `v${BOT_VERSION}`,
     });

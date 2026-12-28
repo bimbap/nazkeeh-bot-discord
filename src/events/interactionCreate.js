@@ -18,6 +18,7 @@ const {
   getOpenTicketByUser,
   getTicket,
   isSelfRole,
+  recordGameResult,
   toggleGiveawayEntry,
   togglePollVote,
   toggleSuggestionVote,
@@ -26,19 +27,33 @@ const { logModAction } = require('../features/auditLog');
 const { buildRpsRow } = require('../commands/fun');
 const {
   answerTrivia,
+  answerTrueFalse,
   buildConnect4Payload,
   buildHangmanPayload,
   buildMinesweeperPayload,
   buildNumberGuessPayload,
+  buildScramblePayload,
   buildTicTacToePayload,
   buildTriviaPayload,
+  buildTrueFalsePayload,
   buildWyrPayload,
+  createHangman,
+  createMinesweeper,
+  createNumberGuess,
+  createScramble,
+  createTicTacToe,
+  createTrivia,
+  createTrueFalse,
+  createWyr,
   dropConnect4,
   forfeitConnect4,
   getHangman,
   getNumberGuess,
+  getScramble,
   giveUpHangman,
+  giveUpScramble,
   guessHangmanLetter,
+  guessScrambleWord,
   playTicTacToe,
   revealMinesweeper,
   submitNumberGuess,
@@ -1092,10 +1107,31 @@ module.exports = {
         const res = guessHangmanLetter(gameId, interaction.user.id, letter);
         if (res.error) {
           await interaction.reply({ content: res.error, flags: EPHEMERAL }).catch(() => {});
-        } else if (typeof interaction.isFromMessage === 'function' && interaction.isFromMessage()) {
-          await interaction.update(buildHangmanPayload(res.game)).catch(() => {});
         } else {
-          await interaction.reply(buildHangmanPayload(res.game)).catch(() => {});
+          const streak = res.game.status !== 'playing'
+            ? await recordGameResult(interaction.guildId, interaction.user.id, 'hangman', res.game.status === 'won').catch(() => null)
+            : null;
+          if (typeof interaction.isFromMessage === 'function' && interaction.isFromMessage()) {
+            await interaction.update(buildHangmanPayload(res.game, streak)).catch(() => {});
+          } else {
+            await interaction.reply(buildHangmanPayload(res.game, streak)).catch(() => {});
+          }
+        }
+      } else if (interaction.customId.startsWith('scr_modal:')) {
+        const gameId = interaction.customId.slice('scr_modal:'.length);
+        const word = interaction.fields.getTextInputValue('word');
+        const res = guessScrambleWord(gameId, interaction.user.id, word);
+        if (res.error) {
+          await interaction.reply({ content: res.error, flags: EPHEMERAL }).catch(() => {});
+        } else {
+          const streak = res.game.status !== 'playing'
+            ? await recordGameResult(interaction.guildId, interaction.user.id, 'scramble', res.game.status === 'won').catch(() => null)
+            : null;
+          if (typeof interaction.isFromMessage === 'function' && interaction.isFromMessage()) {
+            await interaction.update(buildScramblePayload(res.game, streak)).catch(() => {});
+          } else {
+            await interaction.reply(buildScramblePayload(res.game, streak)).catch(() => {});
+          }
         }
       } else if (interaction.customId.startsWith('ng_modal:')) {
         const gameId = interaction.customId.slice('ng_modal:'.length);
@@ -1103,10 +1139,15 @@ module.exports = {
         const res = submitNumberGuess(gameId, interaction.user.id, num);
         if (res.error) {
           await interaction.reply({ content: res.error, flags: EPHEMERAL }).catch(() => {});
-        } else if (typeof interaction.isFromMessage === 'function' && interaction.isFromMessage()) {
-          await interaction.update(buildNumberGuessPayload(res.game)).catch(() => {});
         } else {
-          await interaction.reply(buildNumberGuessPayload(res.game)).catch(() => {});
+          const streak = res.game.status !== 'playing'
+            ? await recordGameResult(interaction.guildId, interaction.user.id, 'guess', res.game.status === 'won').catch(() => null)
+            : null;
+          if (typeof interaction.isFromMessage === 'function' && interaction.isFromMessage()) {
+            await interaction.update(buildNumberGuessPayload(res.game, streak)).catch(() => {});
+          } else {
+            await interaction.reply(buildNumberGuessPayload(res.game, streak)).catch(() => {});
+          }
         }
       }
       return;
@@ -1202,22 +1243,55 @@ module.exports = {
           const [, gameId, colStr] = id.split(':');
           const res = dropConnect4(gameId, interaction.user.id, Number.parseInt(colStr, 10));
           if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
-          else await interaction.update(buildConnect4Payload(res.game));
+          else {
+            let streak = null;
+            if (res.game.winner === 1 || res.game.winner === 2) {
+              const winId = res.game.winner === 1 ? res.game.p1Id : res.game.p2Id;
+              const loseId = res.game.winner === 1 ? res.game.p2Id : res.game.p1Id;
+              streak = await recordGameResult(interaction.guildId, winId, 'connect4', true).catch(() => null);
+              void recordGameResult(interaction.guildId, loseId, 'connect4', false).catch(() => {});
+            }
+            await interaction.update(buildConnect4Payload(res.game, streak));
+          }
         } else if (id.startsWith('c4_forfeit:')) {
           const gameId = id.slice('c4_forfeit:'.length);
           const res = forfeitConnect4(gameId, interaction.user.id);
           if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
-          else await interaction.update(buildConnect4Payload(res.game));
+          else {
+            const winId = res.game.winner === 1 ? res.game.p1Id : res.game.p2Id;
+            const loseId = res.game.winner === 1 ? res.game.p2Id : res.game.p1Id;
+            const streak = await recordGameResult(interaction.guildId, winId, 'connect4', true).catch(() => null);
+            void recordGameResult(interaction.guildId, loseId, 'connect4', false).catch(() => {});
+            await interaction.update(buildConnect4Payload(res.game, streak));
+          }
         } else if (id.startsWith('ms_cell:')) {
           const [, gameId, idxStr] = id.split(':');
           const res = revealMinesweeper(gameId, interaction.user.id, Number.parseInt(idxStr, 10));
           if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
-          else await interaction.update(buildMinesweeperPayload(res.game));
+          else {
+            const streak = res.game.status !== 'playing'
+              ? await recordGameResult(interaction.guildId, interaction.user.id, 'minesweeper', res.game.status === 'won').catch(() => null)
+              : null;
+            await interaction.update(buildMinesweeperPayload(res.game, streak));
+          }
         } else if (id.startsWith('ttt_cell:')) {
           const [, gameId, idxStr] = id.split(':');
           const res = playTicTacToe(gameId, interaction.user.id, Number.parseInt(idxStr, 10));
           if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
-          else await interaction.update(buildTicTacToePayload(res.game));
+          else {
+            let streak = null;
+            if (res.game.winner === 1 || res.game.winner === 2) {
+              if (res.game.vsBot) {
+                streak = await recordGameResult(interaction.guildId, res.game.p1Id, 'tictactoe', res.game.winner === 1).catch(() => null);
+              } else {
+                const winId = res.game.winner === 1 ? res.game.p1Id : res.game.p2Id;
+                const loseId = res.game.winner === 1 ? res.game.p2Id : res.game.p1Id;
+                streak = await recordGameResult(interaction.guildId, winId, 'tictactoe', true).catch(() => null);
+                void recordGameResult(interaction.guildId, loseId, 'tictactoe', false).catch(() => {});
+              }
+            }
+            await interaction.update(buildTicTacToePayload(res.game, streak));
+          }
         } else if (id.startsWith('hm_guess:')) {
           const gameId = id.slice('hm_guess:'.length);
           const game = getHangman(gameId);
@@ -1243,12 +1317,68 @@ module.exports = {
           const gameId = id.slice('hm_giveup:'.length);
           const res = giveUpHangman(gameId, interaction.user.id);
           if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
-          else await interaction.update(buildHangmanPayload(res.game));
+          else {
+            const streak = await recordGameResult(interaction.guildId, interaction.user.id, 'hangman', false).catch(() => null);
+            await interaction.update(buildHangmanPayload(res.game, streak));
+          }
+        } else if (id.startsWith('scr_guess:')) {
+          const gameId = id.slice('scr_guess:'.length);
+          const game = getScramble(gameId);
+          if (!game) {
+            await interaction.reply({ content: 'This Word Scramble game has expired.', flags: EPHEMERAL });
+          } else if (game.ownerId !== interaction.user.id) {
+            await interaction.reply({ content: 'Start your own game with `/game scramble`.', flags: EPHEMERAL });
+          } else {
+            const modal = new ModalBuilder()
+              .setCustomId(`scr_modal:${gameId}`)
+              .setTitle('Word Scramble — Your Guess');
+            const input = new TextInputBuilder()
+              .setCustomId('word')
+              .setLabel(`Unscramble (${game.word.length} letters)`)
+              .setStyle(TextInputStyle.Short)
+              .setRequired(true)
+              .setMinLength(2)
+              .setMaxLength(20);
+            modal.addComponents(new ActionRowBuilder().addComponents(input));
+            await interaction.showModal(modal);
+          }
+        } else if (id.startsWith('scr_giveup:')) {
+          const gameId = id.slice('scr_giveup:'.length);
+          const res = giveUpScramble(gameId, interaction.user.id);
+          if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
+          else {
+            const streak = await recordGameResult(interaction.guildId, interaction.user.id, 'scramble', false).catch(() => null);
+            await interaction.update(buildScramblePayload(res.game, streak));
+          }
         } else if (id.startsWith('triv_ans:')) {
           const [, gameId, choiceStr] = id.split(':');
           const res = answerTrivia(gameId, interaction.user.id, Number.parseInt(choiceStr, 10));
           if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
-          else await interaction.update(buildTriviaPayload(res.game));
+          else {
+            const won = res.game.picked === res.game.ans;
+            const streak = await recordGameResult(interaction.guildId, interaction.user.id, 'trivia', won).catch(() => null);
+            await interaction.update(buildTriviaPayload(res.game, streak));
+          }
+        } else if (id.startsWith('tf_ans:')) {
+          const [, gameId, choiceStr] = id.split(':');
+          const res = answerTrueFalse(gameId, interaction.user.id, choiceStr === '1');
+          if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
+          else {
+            const won = res.game.picked === res.game.answer;
+            const streak = await recordGameResult(interaction.guildId, interaction.user.id, 'tf', won).catch(() => null);
+            await interaction.update(buildTrueFalsePayload(res.game, streak));
+          }
+        } else if (id.startsWith('game_next:')) {
+          const [, type, arg = 'all'] = id.split(':');
+          const hk = interaction.channelId || interaction.guildId;
+          if (type === 'trivia') await interaction.reply(buildTriviaPayload(createTrivia(interaction.user.id, arg, hk)));
+          else if (type === 'tf') await interaction.reply(buildTrueFalsePayload(createTrueFalse(interaction.user.id, hk)));
+          else if (type === 'hangman') await interaction.reply(buildHangmanPayload(createHangman(interaction.user.id, hk)));
+          else if (type === 'scramble') await interaction.reply(buildScramblePayload(createScramble(interaction.user.id, hk)));
+          else if (type === 'guess') await interaction.reply(buildNumberGuessPayload(createNumberGuess(interaction.user.id)));
+          else if (type === 'wyr') await interaction.reply(buildWyrPayload(createWyr(hk)));
+          else if (type === 'ttt') await interaction.reply(buildTicTacToePayload(createTicTacToe(interaction.user.id, null)));
+          else if (type === 'ms') await interaction.reply(buildMinesweeperPayload(createMinesweeper(interaction.user.id, Number.parseInt(arg, 10) || 4)));
         } else if (id.startsWith('ng_guess:')) {
           const gameId = id.slice('ng_guess:'.length);
           const game = getNumberGuess(gameId);

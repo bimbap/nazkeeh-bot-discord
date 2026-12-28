@@ -511,3 +511,18 @@ CREATE TABLE IF NOT EXISTS discord_bot.marriages (
   married_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (guild_id, user_a)
 );
+
+CREATE TABLE IF NOT EXISTS discord_bot.game_stats (
+  guild_id VARCHAR(32) NOT NULL,
+  user_id VARCHAR(32) NOT NULL,
+  game_type VARCHAR(24) NOT NULL,
+  wins INTEGER NOT NULL DEFAULT 0,
+  losses INTEGER NOT NULL DEFAULT 0,
+  current_streak INTEGER NOT NULL DEFAULT 0,
+  best_streak INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (guild_id, user_id, game_type)
+);
+
+CREATE INDEX IF NOT EXISTS idx_discord_game_stats_guild
+  ON discord_bot.game_stats (guild_id, game_type, wins DESC, best_streak DESC);

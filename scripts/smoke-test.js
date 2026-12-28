@@ -74,13 +74,24 @@ const { validateWordchainMove } = require('../src/features/wordchain');
 const { computeUserBadges } = require('../src/features/badges');
 const { pickDailyQuestion } = require('../src/features/qotd');
 const {
+  TRIVIA_BANK,
+  TRUE_FALSE_BANK,
+  WORD_BANK,
+  WYR_BANK,
+  pickNonRepeating,
+} = require('../src/features/gameBanks');
+const {
   answerTrivia,
+  answerTrueFalse,
   createHangman,
   createNumberGuess,
+  createScramble,
   createTicTacToe,
   createTrivia,
+  createTrueFalse,
   createWyr,
   guessHangmanLetter,
+  guessScrambleWord,
   playTicTacToe,
   submitNumberGuess,
   voteWyr,
@@ -151,7 +162,7 @@ function runSmokeTest() {
   assert.ok(moduleSubs.has('report-channel') && moduleSubs.has('confess') && moduleSubs.has('qotd') && moduleSubs.has('wordchain') && moduleSubs.has('anniversary') && moduleSubs.has('xp-bonuses'));
 
   const gameSubs = new Map((cmdMap.get('game').options || []).map((o) => [o.name, o]));
-  assert.equal(gameSubs.size, 7, '/game must expose 7 subcommands');
+  assert.equal(gameSubs.size, 11, '/game must expose 11 subcommands');
   const socialSubs = new Map((cmdMap.get('social').options || []).map((o) => [o.name, o]));
   assert.equal(socialSubs.size, 5, '/social must expose 5 subcommands');
 
@@ -930,7 +941,26 @@ function runSmokeTest() {
   assert.ok(earnedBadges.length >= 5);
   assert.ok(pickDailyQuestion('2026-12-28').length > 10);
 
-  console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 28 tables, Components V2, bilingual context-index, voice 0.19`);
+  const tf = createTrueFalse('p1', 'test_tf');
+  assert.equal(answerTrueFalse(tf.id, 'p1', tf.answer).game.picked, tf.answer);
+  const scr = createScramble('p1', 'test_scr');
+  assert.equal(guessScrambleWord(scr.id, 'p1', scr.word).game.status, 'won');
+  assert.ok(TRIVIA_BANK.length >= 100, `Expected >=100 trivia questions, got ${TRIVIA_BANK.length}`);
+  assert.ok(TRUE_FALSE_BANK.length >= 45, `Expected >=45 T/F statements, got ${TRUE_FALSE_BANK.length}`);
+  assert.ok(WORD_BANK.length >= 110, `Expected >=110 words, got ${WORD_BANK.length}`);
+  assert.ok(WYR_BANK.length >= 60, `Expected >=60 WYR dilemmas, got ${WYR_BANK.length}`);
+  for (const t of TRIVIA_BANK) {
+    assert.equal(t.opts.length, 4);
+    assert.ok(t.ans >= 0 && t.ans <= 3);
+  }
+  for (const w of WORD_BANK) {
+    assert.ok(/^[A-Z]{4,14}$/.test(w.word), `Invalid word bank entry: ${w.word}`);
+  }
+  const pA = pickNonRepeating(TRIVIA_BANK, 'nr_test');
+  const pB = pickNonRepeating(TRIVIA_BANK, 'nr_test');
+  assert.notEqual(pA.q, pB.q, 'Anti-repeat picker must not immediately repeat');
+
+  console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 29 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 
 runSmokeTest();

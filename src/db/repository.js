@@ -1959,6 +1959,109 @@ async function markAnniversaryPosted(guildId, todayWib) {
   );
 }
 
+// --- Mini-Game Stats & Streaks ---
+async function recordGameResult(guildId, userId, gameType, won) {
+  const safeType = String(gameType || 'general').toLowerCase().slice(0, 24);
+  if (won) {
+    const res = await query(
+      `INSERT INTO discord_bot.game_stats (guild_id, user_id, game_type, wins, losses, current_streak, best_streak, updated_at)
+       VALUES ($1, $2, $3, 1, 0, 1, 1, NOW())
+       ON CONFLICT (guild_id, user_id, game_type) DO UPDATE SET
+         wins = discord_bot.game_stats.wins + 1,
+         current_streak = discord_bot.game_stats.current_streak + 1,
+         best_streak = GREATEST(discord_bot.game_stats.best_streak, discord_bot.game_stats.current_streak + 1),
+         updated_at = NOW()
+       RETURNING wins, losses, current_streak, best_streak`,
+      [guildId, userId, safeType]
+    );
+    const r = res.rows[0];
+    return {
+      wins: Number(r.wins) || 1,
+      losses: Number(r.losses) || 0,
+      currentStreak: Number(r.current_streak) || 1,
+      bestStreak: Number(r.best_streak) || 1,
+    };
+  }
+
+  const res = await query(
+    `INSERT INTO discord_bot.game_stats (guild_id, user_id, game_type, wins, losses, current_streak, best_streak, updated_at)
+     VALUES ($1, $2, $3, 0, 1, 0, 0, NOW())
+     ON CONFLICT (guild_id, user_id, game_type) DO UPDATE SET
+       losses = discord_bot.game_stats.losses + 1,
+       current_streak = 0,
+       updated_at = NOW()
+     RETURNING wins, losses, current_streak, best_streak`,
+    [guildId, userId, safeType]
+  );
+  const r = res.rows[0];
+  return {
+    wins: Number(r.wins) || 0,
+    losses: Number(r.losses) || 1,
+    currentStreak: Number(r.current_streak) || 0,
+    bestStreak: Number(r.best_streak) || 0,
+  };
+}
+
+async function getUserGameStats(guildId, userId) {
+  const res = await query(
+    `SELECT game_type, wins, losses, current_streak, best_streak
+     FROM discord_bot.game_stats
+     WHERE guild_id = $1 AND user_id = $2
+     ORDER BY wins DESC, best_streak DESC`,
+    [guildId, userId]
+  );
+  return res.rows.map((r) => ({
+    gameType: r.game_type,
+    wins: Number(r.wins) || 0,
+    losses: Number(r.losses) || 0,
+    currentStreak: Number(r.current_streak) || 0,
+    bestStreak: Number(r.best_streak) || 0,
+  }));
+}
+
+async function getGameLeaderboard(guildId, gameType = 'all', limit = 10) {
+  const safeLimit = Math.min(20, Math.max(1, Number(limit) || 10));
+  if (!gameType || gameType === 'all') {
+    const res = await query(
+      `SELECT user_id,
+              SUM(wins)::int AS wins,
+              SUM(losses)::int AS losses,
+              MAX(best_streak)::int AS best_streak,
+              MAX(current_streak)::int AS current_streak
+       FROM discord_bot.game_stats
+       WHERE guild_id = $1
+       GROUP BY user_id
+       HAVING SUM(wins) > 0
+       ORDER BY wins DESC, best_streak DESC
+       LIMIT $2`,
+      [guildId, safeLimit]
+    );
+    return res.rows.map((r) => ({
+      userId: r.user_id,
+      wins: Number(r.wins) || 0,
+      losses: Number(r.losses) || 0,
+      bestStreak: Number(r.best_streak) || 0,
+      currentStreak: Number(r.current_streak) || 0,
+    }));
+  }
+
+  const res = await query(
+    `SELECT user_id, wins, losses, best_streak, current_streak
+     FROM discord_bot.game_stats
+     WHERE guild_id = $1 AND game_type = $2 AND wins > 0
+     ORDER BY wins DESC, best_streak DESC
+     LIMIT $3`,
+    [guildId, String(gameType).toLowerCase(), safeLimit]
+  );
+  return res.rows.map((r) => ({
+    userId: r.user_id,
+    wins: Number(r.wins) || 0,
+    losses: Number(r.losses) || 0,
+    bestStreak: Number(r.best_streak) || 0,
+    currentStreak: Number(r.current_streak) || 0,
+  }));
+}
+
 module.exports = {
   xpForLevel,
   calculateLevelFromXp,
@@ -2080,6 +2183,9 @@ module.exports = {
   markQotdPosted,
   getAnniversaryGuildsDue,
   markAnniversaryPosted,
+  recordGameResult,
+  getUserGameStats,
+  getGameLeaderboard,
   setLevelRole,
   removeLevelRole,
   getLevelRoles,

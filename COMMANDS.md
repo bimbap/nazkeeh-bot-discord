@@ -22,7 +22,7 @@ Staff and admin commands are hidden automatically from members who lack the requ
 | `/report` | `user`, `reason`, `[severity]`, `[evidence]` | Submit a private member report to staff with Acknowledge/Dismiss buttons. |
 | `/confess` | `submit`, `reveal` *(staff)* | Post an anonymous confession (opt-in channel); staff can audit author by ID. |
 | `/social` | `rep`, `rep-board`, `marry`, `divorce`, `badges` | Reputation points (12h cooldown), marriage proposals, and dynamic achievement badges. |
-| `/game` | `connect4`, `minesweeper`, `tictactoe`, `hangman`, `trivia`, `guess`, `wyr` | Play 7 interactive mini-games in chat (PvP, vs Bot, solo, or live voting). |
+| `/game` | `trivia`, `tf`, `scramble`, `hangman`, `guess`, `wyr`, `tictactoe`, `minesweeper`, `connect4`, `stats`, `leaderboard` | Play 9 interactive mini-games with `110+` trivia, `50+` T/F, `120+` words, anti-repeat, win streaks & leaderboard. |
 | `/birthday` | `set`, `view`, `remove`, `upcoming` | Save your birthday and see upcoming server birthdays. |
 | `/tag` | `name` *(live autocomplete)* | View a server snippet/FAQ or list all tags. |
 | `/poll` | `question` · `option1`–`option4` | Post an interactive button poll (2–4 options). |

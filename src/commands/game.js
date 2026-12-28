@@ -1,33 +1,79 @@
 'use strict';
 
 const { SlashCommandBuilder } = require('discord.js');
+const { getGameLeaderboard, getUserGameStats } = require('../db/repository');
+const { TRIVIA_CATEGORIES } = require('../features/gameBanks');
 const {
   buildConnect4Payload,
   buildHangmanPayload,
   buildMinesweeperPayload,
   buildNumberGuessPayload,
+  buildScramblePayload,
   buildTicTacToePayload,
   buildTriviaPayload,
+  buildTrueFalsePayload,
   buildWyrPayload,
   createConnect4,
   createHangman,
   createMinesweeper,
   createNumberGuess,
+  createScramble,
   createTicTacToe,
   createTrivia,
+  createTrueFalse,
   createWyr,
 } = require('../features/games');
-const { EPHEMERAL } = require('../ui/v2');
+const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
+
+const GAME_LABELS = {
+  trivia: 'Trivia',
+  tf: 'True/False',
+  hangman: 'Hangman',
+  scramble: 'Word Scramble',
+  guess: 'Number Guess',
+  minesweeper: 'Minesweeper',
+  tictactoe: 'Tic-Tac-Toe',
+  connect4: 'Connect 4',
+};
 
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('game')
-    .setDescription('Play interactive mini-games in chat.')
+    .setDescription('Play 9 interactive mini-games with win streaks & leaderboards.')
     .addSubcommand((sub) =>
       sub
-        .setName('connect4')
-        .setDescription('Challenge another member to Connect 4.')
-        .addUserOption((opt) => opt.setName('opponent').setDescription('Member to play against.').setRequired(true))
+        .setName('trivia')
+        .setDescription('Answer a multiple-choice trivia question (110+ bank).')
+        .addStringOption((opt) =>
+          opt
+            .setName('category')
+            .setDescription('Optional trivia category.')
+            .addChoices(
+              { name: 'All Categories', value: 'all' },
+              ...TRIVIA_CATEGORIES.map((c) => ({ name: c, value: c.toLowerCase() }))
+            )
+        )
+    )
+    .addSubcommand((sub) =>
+      sub.setName('tf').setDescription('Rapid-fire True or False facts & myths (50+ bank).')
+    )
+    .addSubcommand((sub) =>
+      sub.setName('scramble').setDescription('Unscramble a word from 120+ words with hints.')
+    )
+    .addSubcommand((sub) =>
+      sub.setName('hangman').setDescription('Play solo Hangman with category hints (120+ words).')
+    )
+    .addSubcommand((sub) =>
+      sub.setName('guess').setDescription('Guess the secret number from 1 to 100.')
+    )
+    .addSubcommand((sub) =>
+      sub.setName('wyr').setDescription('Post an interactive Would You Rather dilemma (60+ bank).')
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('tictactoe')
+        .setDescription('Play Tic-Tac-Toe (vs another member or Bot).')
+        .addUserOption((opt) => opt.setName('opponent').setDescription('Optional opponent (omit to play vs Bot).'))
     )
     .addSubcommand((sub) =>
       sub
@@ -37,25 +83,34 @@ module.exports = {
     )
     .addSubcommand((sub) =>
       sub
-        .setName('tictactoe')
-        .setDescription('Play Tic-Tac-Toe (vs another member or Bot).')
-        .addUserOption((opt) => opt.setName('opponent').setDescription('Optional opponent (omit to play vs Bot).'))
+        .setName('connect4')
+        .setDescription('Challenge another member to Connect 4.')
+        .addUserOption((opt) => opt.setName('opponent').setDescription('Member to play against.').setRequired(true))
     )
     .addSubcommand((sub) =>
-      sub.setName('hangman').setDescription('Play solo Hangman with letter guessing.')
+      sub
+        .setName('stats')
+        .setDescription('View mini-game wins, losses, and win streaks.')
+        .addUserOption((opt) => opt.setName('user').setDescription('Member to inspect (default: you).'))
     )
     .addSubcommand((sub) =>
-      sub.setName('trivia').setDescription('Answer a multiple-choice trivia question.')
-    )
-    .addSubcommand((sub) =>
-      sub.setName('guess').setDescription('Guess the secret number from 1 to 100.')
-    )
-    .addSubcommand((sub) =>
-      sub.setName('wyr').setDescription('Post an interactive Would You Rather poll.')
+      sub
+        .setName('leaderboard')
+        .setDescription('View top mini-game players & best streaks.')
+        .addStringOption((opt) =>
+          opt
+            .setName('game')
+            .setDescription('Filter by game (default: Overall).')
+            .addChoices(
+              { name: 'Overall', value: 'all' },
+              ...Object.entries(GAME_LABELS).map(([value, name]) => ({ name, value }))
+            )
+        )
     ),
 
   async execute(interaction) {
     const sub = interaction.options.getSubcommand();
+    const historyKey = interaction.channelId || interaction.guildId;
 
     if (sub === 'connect4') {
       const opponent = interaction.options.getUser('opponent', true);
@@ -63,8 +118,7 @@ module.exports = {
         await interaction.reply({ content: 'Pick another human member as your opponent.', flags: EPHEMERAL });
         return;
       }
-      const game = createConnect4(interaction.user.id, opponent.id);
-      await interaction.reply(buildConnect4Payload(game));
+      await interaction.reply(buildConnect4Payload(createConnect4(interaction.user.id, opponent.id)));
       return;
     }
 
@@ -74,18 +128,28 @@ module.exports = {
         await interaction.reply({ content: 'Pick another human member, or omit opponent to play vs Bot.', flags: EPHEMERAL });
         return;
       }
-      const game = createTicTacToe(interaction.user.id, opponent ? opponent.id : null);
-      await interaction.reply(buildTicTacToePayload(game));
+      await interaction.reply(buildTicTacToePayload(createTicTacToe(interaction.user.id, opponent ? opponent.id : null)));
       return;
     }
 
     if (sub === 'hangman') {
-      await interaction.reply(buildHangmanPayload(createHangman(interaction.user.id)));
+      await interaction.reply(buildHangmanPayload(createHangman(interaction.user.id, historyKey)));
+      return;
+    }
+
+    if (sub === 'scramble') {
+      await interaction.reply(buildScramblePayload(createScramble(interaction.user.id, historyKey)));
       return;
     }
 
     if (sub === 'trivia') {
-      await interaction.reply(buildTriviaPayload(createTrivia(interaction.user.id)));
+      const category = interaction.options.getString('category') || 'all';
+      await interaction.reply(buildTriviaPayload(createTrivia(interaction.user.id, category, historyKey)));
+      return;
+    }
+
+    if (sub === 'tf') {
+      await interaction.reply(buildTrueFalsePayload(createTrueFalse(interaction.user.id, historyKey)));
       return;
     }
 
@@ -95,12 +159,67 @@ module.exports = {
     }
 
     if (sub === 'wyr') {
-      await interaction.reply(buildWyrPayload(createWyr()));
+      await interaction.reply(buildWyrPayload(createWyr(historyKey)));
+      return;
+    }
+
+    if (sub === 'stats') {
+      const target = interaction.options.getUser('user') || interaction.user;
+      await interaction.deferReply();
+      const rows = await getUserGameStats(interaction.guildId, target.id);
+      if (rows.length === 0) {
+        const container = buildContainer({
+          color: COLORS.NEUTRAL,
+          header: `## ${target.username} — Game Stats`,
+          sections: ['No games played yet. Try `/game trivia`, `/game tf`, or `/game scramble`.'],
+        });
+        await interaction.editReply(v2Payload({ container }));
+        return;
+      }
+      const totalWins = rows.reduce((s, r) => s + r.wins, 0);
+      const totalLosses = rows.reduce((s, r) => s + r.losses, 0);
+      const bestEver = Math.max(...rows.map((r) => r.bestStreak));
+      const lines = rows.map(
+        (r) => `**${GAME_LABELS[r.gameType] || r.gameType}:** \`${r.wins}W / ${r.losses}L\` · Streak \`${r.currentStreak}\` (Best \`${r.bestStreak}\`)`
+      );
+      const container = buildContainer({
+        color: COLORS.GOLD,
+        header: `## ${target.username} — Game Stats`,
+        thumbnailUrl: target.displayAvatarURL({ size: 256 }),
+        sections: [`**Total:** \`${totalWins}W / ${totalLosses}L\` · **Best Streak:** \`${bestEver}\``, lines.join('\n')],
+      });
+      await interaction.editReply(v2Payload({ container }));
+      return;
+    }
+
+    if (sub === 'leaderboard') {
+      const filter = interaction.options.getString('game') || 'all';
+      await interaction.deferReply();
+      const rows = await getGameLeaderboard(interaction.guildId, filter, 10);
+      const label = filter === 'all' ? 'Overall' : GAME_LABELS[filter] || filter;
+      if (rows.length === 0) {
+        const container = buildContainer({
+          color: COLORS.NEUTRAL,
+          header: `## Game Leaderboard · ${label}`,
+          sections: ['No wins recorded yet. Play any `/game` to claim `#1`.'],
+        });
+        await interaction.editReply(v2Payload({ container }));
+        return;
+      }
+      const lines = rows.map(
+        (r, i) => `\`${String(i + 1).padStart(2, '0')}\` <@${r.userId}> — \`${r.wins}W\` · Best Streak \`${r.bestStreak}\``
+      );
+      const container = buildContainer({
+        color: COLORS.GOLD,
+        header: `## Game Leaderboard · ${label}`,
+        sections: [lines.join('\n')],
+        footer: interaction.guild.name,
+      });
+      await interaction.editReply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
       return;
     }
 
     const mines = interaction.options.getInteger('mines') ?? 4;
-    const game = createMinesweeper(interaction.user.id, mines);
-    await interaction.reply(buildMinesweeperPayload(game));
+    await interaction.reply(buildMinesweeperPayload(createMinesweeper(interaction.user.id, mines)));
   },
 };
