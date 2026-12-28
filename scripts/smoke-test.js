@@ -34,6 +34,7 @@ const {
 } = require('../src/utils/format');
 const musicManager = require('../src/music/manager');
 const lavalink = require('../src/music/lavalink');
+const tts = require('../src/features/tts');
 const { detectPlatform } = require('../src/music/platforms');
 const lyrics = require('../src/features/lyrics');
 const { buildPoolConfig } = require('../src/db/pool');
@@ -89,7 +90,7 @@ const { COLORS, buildContainer } = require('../src/ui/v2');
 
 function runSmokeTest() {
   const commands = loadCommands();
-  assert.equal(commands.length, 28, `Expected 28 top-level commands, got ${commands.length}`);
+  assert.equal(commands.length, 29, `Expected 29 top-level commands, got ${commands.length}`);
 
   const seenNames = new Set();
   for (const cmd of commands) {
@@ -812,6 +813,20 @@ function runSmokeTest() {
   assert.equal(typeof lavalink.isLavalinkReady, 'function');
   assert.equal(lavalink.isLavalinkReady(), false);
   assert.equal(typeof musicManager.getElapsedSec, 'function');
+  assert.equal(typeof musicManager.extractDirectStreamUrl, 'function');
+
+  // v3.21.0 Neural TTS assertions (default male ID voice, single temporary bound channel)
+  assert.equal(tts.DEFAULT_VOICE_KEY, 'id-male');
+  assert.ok(tts.TTS_VOICES['id-male'].edge.includes('ArdiNeural'));
+  assert.equal(tts.sanitizeTtsText('halo https://example.com <@12345>   dunia'), 'halo link dunia');
+  tts.setTtsTempChannel('test_g', 'ch_1');
+  assert.equal(tts.getTtsSession('test_g').boundChannelId, 'ch_1');
+  tts.setTtsTempChannel('test_g', 'ch_2');
+  assert.equal(tts.getTtsSession('test_g').boundChannelId, 'ch_2', 'TTS must only bind one channel at a time');
+  assert.equal(tts.unbindTtsTempChannel('test_g'), true);
+  assert.equal(tts.getTtsSession('test_g').boundChannelId, null);
+  const ttsSubs = new Map((cmdMap.get('tts').options || []).map((o) => [o.name, o]));
+  assert.equal(ttsSubs.size, 5, '/tts must expose 5 subcommands');
 
   // Single-pass Raw PCM + logarithmic volume AudioResource sanity check
   const rawPass = new PassThrough();

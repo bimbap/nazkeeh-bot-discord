@@ -12,7 +12,8 @@ Staff and admin commands are hidden automatically from members who lack the requ
 | `/user` | `menu`: `Info`, `Rank`, `Avatar`, `Banner` · `target` | Inspect a member profile, XP progress, avatar, or banner. |
 | `/myinfo` | `menu`: `Overview`, `Level`, `Roles`, `Permissions`, `Warnings`, `Media` | Personal dashboard. `Warnings` is shown privately. |
 | `/roles` | `list`, `join`, `leave` | Browse and toggle self-assignable roles. |
-| `/music` | `play`, `pause`, `skip`, `stop`, `queue`, `nowplaying`, `shuffle`, `volume`, `loop`, `remove`, `autoplay`, `move`, `lyrics` | Multi-platform music (Spotify, Apple Music, YT Music, SoundCloud, JOOX, Deezer, YT), 192k Opus audio, queue controls, autoplay, and separate lyrics card. |
+| `/music` | `play`, `pause`, `skip`, `stop`, `queue`, `nowplaying`, `shuffle`, `volume`, `loop`, `remove`, `autoplay`, `move`, `lyrics` | Dual-engine music (Lavalink v4.2+ with 3-tier recovery + local Raw PCM backup), multi-platform sources, queue controls, autoplay, and separate lyrics card. |
+| `/tts` | `say`, `voice`, `channel`, `unbind`, `stop` | Neural text-to-speech in voice (default Indonesian male `ArdiNeural`, temporary single-channel bind, Google TTS fallback). |
 | `/level` | `menu`: `Rank`, `Leaderboard`, `Daily`, `Rewards` · `user` | Check XP rank, leaderboard, daily streak, and reward roles. |
 | `/remind` | `set`, `list`, `cancel` | Schedule restart-safe personal reminders (`1m`–`30d`). |
 | `/highlight` | `add`, `list`, `remove`, `clear` | Get DM alerts when subscribed keywords are mentioned (private channels excluded). |
@@ -52,5 +53,5 @@ Default prefix: **`n!`** *(change per server via `/setup prefix-set` or `n!prefi
 | **General** | `help` (`h`), `ping`, `bot [about\|stats\|features\|changelog]`, `server [info\|icon\|roles\|emojis\|channels]`, `membercount` (`mc`) |
 | **Profile & XP** | `myinfo [overview\|level\|roles\|permissions\|warnings\|media]`, `user [@user]`, `roles`, `rank [@user]`, `lb` (`leaderboard`), `daily`, `afk [reason]`, `remind <delay> <msg>`, `tag [name]` |
 | **Fun** | `8ball <question>`, `flip` (`coinflip`), `color [hex]` |
-| **Music** | `play` (`p`) `<url\|query>`, `search <query>`, `pause`, `skip` (`s`), `stop`, `queue` (`q`), `np`, `vol` (`volume`) `[1-150]`, `shuffle`, `loop <off\|track\|queue>`, `autoplay` (`ap`) `[on\|off]`, `move` (`top`) `<pos>`, `remove` (`rm`) `<pos>`, `lyrics` (`ly`) `[query]` |
+| **Music** | `play` (`p`) `<url\|query>`, `search <query>`, `pause`, `skip` (`s`), `stop`, `queue` (`q`), `np`, `vol` (`volume`) `[1-150]`, `shuffle`, `loop <off\|track\|queue>`, `autoplay` (`ap`) `[on\|off]`, `move` (`top`) `<pos>`, `remove` (`rm`) `<pos>`, `lyrics` (`ly`) `[query]`, `tts <text\|channel\|stop>` |
 | **Staff** *(permission-checked)* | `prefix [new]`, `purge` (`clear`) `<1-100>`, `warn <@user> <reason>`, `timeout <@user> <min> [reason]`, `untimeout <@user>`, `kick <@user> [reason]`, `ban <@user> [reason]`, `softban <@user> [reason]`, `tempban <@user> <dur> [reason]`, `slowmode <0-21600>`, `lock [reason]`, `unlock`, `say <msg>`, `announce <title> \| <msg>`, `nick <@user> [nick]` |

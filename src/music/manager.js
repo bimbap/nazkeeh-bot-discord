@@ -877,16 +877,140 @@ function attachLocalPlayerHandlers(queue) {
   });
 }
 
+function extractDirectStreamUrl(webpageUrl, timeoutMs = 15_000) {
+  return new Promise((resolve) => {
+    if (!webpageUrl || !/^https?:\/\//i.test(String(webpageUrl))) {
+      resolve(null);
+      return;
+    }
+    const child = spawn(
+      config.ytdlpPath,
+      [
+        '-f', 'bestaudio[acodec=opus]/bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best',
+        '-g',
+        '--no-playlist',
+        ...buildYtdlpSearchArgs(),
+        webpageUrl,
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+    let stdout = '';
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch { /* ignore */ }
+      resolve(null);
+    }, timeoutMs);
+
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        resolve(null);
+        return;
+      }
+      const line = stdout
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find((l) => /^https?:\/\//i.test(l));
+      resolve(line || null);
+    });
+  });
+}
+
+async function recoverLavalinkTrack(queue, errorMsg) {
+  if (!queue || queue.destroying || queue.engine !== 'lavalink' || !queue.current || queue.lavalinkRecovering) {
+    return;
+  }
+  queue.lavalinkRecovering = true;
+  const track = queue.current;
+  track._llRetry = (track._llRetry || 0) + 1;
+
+  try {
+    // Tier 1: Extract direct HTTP audio URL via yt-dlp and stream inside Lavalink
+    if (track._llRetry === 1) {
+      const targetUrl = track.streamUrl || track.webpageUrl;
+      const directUrl = await extractDirectStreamUrl(targetUrl);
+      if (directUrl) {
+        const resolved = await resolveLavalinkTrack(directUrl);
+        if (resolved?.encoded && !queue.destroying && queue.lavalinkPlayer) {
+          queue.lavalinkPaused = false;
+          queue.lavalinkStartedAt = Date.now();
+          updateLavalinkPlayerShim(queue);
+          await queue.lavalinkPlayer.playTrack({
+            track: { encoded: resolved.encoded },
+            volume: Math.min(150, Math.max(1, Math.round(queue.volume || 100))),
+          });
+          console.log(`[music:${queue.guildId}] [lavalink] Recovered via yt-dlp HTTP stream: ${track.title}`);
+          startProgressTicker(queue);
+          void syncNowPlayingMessage(queue.guildId);
+          return;
+        }
+      }
+      track._llRetry = 2;
+    }
+
+    // Tier 2: SoundCloud lookup played directly inside Lavalink
+    if (track._llRetry === 2) {
+      const cleaned = cleanTrackTitleForSearch(track.title);
+      if (cleaned) {
+        const scResolved = await resolveLavalinkTrack(`scsearch:${cleaned}`);
+        if (scResolved?.encoded && !queue.destroying && queue.lavalinkPlayer) {
+          queue.lavalinkPaused = false;
+          queue.lavalinkStartedAt = Date.now();
+          updateLavalinkPlayerShim(queue);
+          await queue.lavalinkPlayer.playTrack({
+            track: { encoded: scResolved.encoded },
+            volume: Math.min(150, Math.max(1, Math.round(queue.volume || 100))),
+          });
+          console.log(`[music:${queue.guildId}] [lavalink] Recovered via SoundCloud: ${track.title}`);
+          startProgressTicker(queue);
+          void syncNowPlayingMessage(queue.guildId);
+          return;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn(`[music:${queue.guildId}] [lavalink] Recovery retry failed:`, err?.message || err);
+  } finally {
+    queue.lavalinkRecovering = false;
+  }
+
+  // Tier 3: Ultimate Backup — switch seamlessly to Local Opsi 2 (@discordjs/opus Raw PCM)
+  console.warn(`[music:${queue.guildId}] [lavalink] Switching to Local backup engine (${errorMsg}): ${track.title}`);
+  const vc = queue.guild.channels.cache.get(queue.voiceChannelId);
+  if (vc && (await switchQueueToLocal(queue, vc))) {
+    try {
+      await resolveLazyStream(track);
+      const resource = createAudioStream(queue, track);
+      queue.player.play(resource);
+      startProgressTicker(queue);
+      void syncNowPlayingMessage(queue.guildId);
+      return;
+    } catch (localErr) {
+      console.error(`[music:${queue.guildId}] [local] Fallback playback failed:`, localErr.message);
+    }
+  }
+  playNext(queue);
+}
+
 function attachLavalinkPlayerHandlers(queue, llPlayer) {
   llPlayer.on('end', (data) => {
-    if (queue.destroying || queue.engine !== 'lavalink') return;
-    if (data?.reason === 'replaced') return;
+    if (queue.destroying || queue.engine !== 'lavalink' || queue.lavalinkRecovering) return;
+    if (data?.reason === 'replaced' || data?.reason === 'loadFailed') return;
     playNext(queue);
   });
 
   llPlayer.on('exception', (err) => {
-    console.error(`[music:${queue.guildId}] [lavalink] Track exception:`, err?.exception?.message || err);
-    if (!queue.destroying && queue.engine === 'lavalink') playNext(queue);
+    const msg = err?.exception?.message || 'Track exception';
+    console.error(`[music:${queue.guildId}] [lavalink] Track exception:`, msg);
+    if (!queue.destroying && queue.engine === 'lavalink') {
+      void recoverLavalinkTrack(queue, msg);
+    }
   });
 
   llPlayer.on('stuck', () => {
@@ -967,6 +1091,7 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
       lavalinkPlayer: null,
       lavalinkPaused: false,
       lavalinkStartedAt: 0,
+      lavalinkRecovering: false,
       tracks: [],
       history: [],
       current: null,
@@ -1035,6 +1160,14 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
 }
 
 async function enqueueResolvedTrack(guild, voiceChannel, textChannel, track) {
+  try {
+    // Stop any active TTS session before music joins voice (lazy require avoids circular dep)
+    const { stopTtsSession } = require('../features/tts');
+    stopTtsSession(guild.id);
+  } catch {
+    // Ignore if TTS module not loaded
+  }
+
   const isNew = !queues.has(guild.id);
   const queue = getOrCreateQueue(guild, voiceChannel, textChannel);
 
@@ -1320,6 +1453,7 @@ module.exports = {
   bindPersistentCard,
   buildYtdlpSearchArgs,
   cleanTrackTitleForSearch,
+  extractDirectStreamUrl,
   findRelatedTrack,
   getElapsedSec,
   isDirectUrl,

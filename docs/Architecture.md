@@ -10,7 +10,7 @@ Discord Gateway (WSS) + Voice (UDP / DAVE E2EE)
    Node.js 20+ (tested on Node 24 LTS)
    ├── src/index.js           Boot, schema check, event/command loader
    ├── src/events/*           11 Discord Gateway handlers
-   ├── src/commands/*         28 slash command modules
+   ├── src/commands/*         29 slash command modules
    ├── src/prefix/router.js   Customizable text prefix router (default: n!)
    ├── src/music/manager.js   yt-dlp search picker + SoundCloud fallback + ffmpeg OggOpus
    ├── src/social/*           Hybrid Gemini AI persona, bilingual ID/EN context index + legacy archive, 30s guild cache
@@ -43,7 +43,8 @@ A single `30s` polling mutex drives delayed auto-roles (`pending_autoroles`), te
 ## Voice Audio Pipeline
 
 - **Stack:** Dual-engine — **Primary:** **Lavalink v4.2+** (DAVE E2EE, `dev.lavalink.youtube:youtube-plugin:1.18.2`, `opusEncodingQuality: 10`, `resamplingQuality: HIGH`) via `shoukaku@4.3.0` (`src/music/lavalink.js`). **Backup:** `@discordjs/voice` `0.19.2`, `@snazzah/davey` (DAVE E2EE), `libsodium-wrappers`, optional native **`@discordjs/opus`** (with `opusscript@0.0.8` fallback), system `ffmpeg` (with `ffmpeg-static` fallback).
-- **Resolution:** `src/music/platforms.js` resolves **Spotify**, **Apple Music**, **Deezer**, and **JOOX** URLs into lazy tracks (up to 25 per playlist/album). Lavalink plays resolved tracks directly when online; if unavailable or failing, `manager.js` switches seamlessly to the local single-pass engine (`yt-dlp` `--js-runtimes node` + SoundCloud fallback).
+- **Resolution:** `src/music/platforms.js` resolves **Spotify**, **Apple Music**, **Deezer**, and **JOOX** URLs into lazy tracks (up to 25 per playlist/album). Lavalink plays resolved tracks directly when online; on datacenter YouTube blocks (`TrackExceptionEvent`), `recoverLavalinkTrack()` runs **3-tier recovery**: (1) `yt-dlp -g` direct HTTP stream played inside Lavalink → (2) SoundCloud lookup inside Lavalink → (3) seamless switch to the local single-pass Raw PCM engine.
+- **Neural TTS:** `src/features/tts.js` synthesizes natural speech via `edge-tts-universal` (default `id-ID-ArdiNeural` male, 8 EN/ID/JA/KO voices) with Google `translate_tts` HTTP fallback, streamed single-pass via `StreamType.Raw`. Temporary single-channel auto-TTS binding lives strictly in-memory and clears automatically on disconnect.
 - **Streaming (Local Backup):** Single-pass **Raw 48kHz stereo 16-bit PCM** (`-af highpass=f=20,alimiter=limit=0.95 -ar 48000 -ac 2 -f s16le`) fed to `StreamType.Raw` with `inlineVolume: true` and `setVolumeLogarithmic()` — eliminates double Opus re-encoding. Never attach `ffmpeg.stdout.on('data', ...)` as it switches the stream to flowing mode before `@discordjs/voice` attaches.
 - **Lyrics:** `src/features/lyrics.js` fetches lyrics from **LRCLIB** (+ `lyrics.ovh` fallback) into a separate paginated ephemeral Components V2 card with optional Gemini Indonesian translation.
 - **Dynamic Player:** `6s` `.unref()` progress bar ticker while `Playing` (tolerates `Buffering`, deduplicates unchanged seconds, cleans up deleted `10008` cards) plus native Discord `Ends <t:...:R>` countdown, opt-in related-track **Autoplay** (`findRelatedTrack` avoiding the last 50 played URLs), and optional dedicated `#music-request` channel (`music_channel_id` / `music_channel_message_id` in `guild_settings`). Uses `youtube:lang=ms` to avoid `yt-dlp`'s `lang=id` dotted-duration parsing bug while keeping original ID/EN/JP titles.

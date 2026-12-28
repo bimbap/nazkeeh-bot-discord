@@ -44,6 +44,13 @@ const {
   createLyricsSession,
   fetchLyrics,
 } = require('../features/lyrics');
+const {
+  TTS_VOICES,
+  getTtsSession,
+  setTtsTempChannel,
+  speakInVoice,
+  stopTtsSession,
+} = require('../features/tts');
 const { getDeletedSnipe, getEditedSnipe } = require('../features/snipe');
 const {
   enqueue,
@@ -641,6 +648,37 @@ async function handlePrefixCommand(message, settings) {
       await message.reply(removed ? `Removed **${removed.title}** (\`#${pos}\`).` : `Invalid position \`#${pos}\`.`).catch(() => {});
       return true;
     }
+  }
+
+  if (command === 'tts') {
+    const first = (args[0] || '').toLowerCase();
+    if (!rawArgs) {
+      await message.reply(`Usage: \`${prefix}tts <text>\`, \`${prefix}tts channel\`, or \`${prefix}tts stop\``).catch(() => {});
+      return true;
+    }
+    if (first === 'stop') {
+      const stopped = stopTtsSession(guild.id);
+      await message.reply(stopped ? 'TTS stopped and temporary channel unbound.' : 'No active TTS session.').catch(() => {});
+      return true;
+    }
+    if (first === 'channel') {
+      setTtsTempChannel(guild.id, channel.id);
+      const session = getTtsSession(guild.id);
+      await message.reply(`Temporary TTS channel bound to ${channel} (**${TTS_VOICES[session.voiceKey].label}**). Auto-clears on leave.`).catch(() => {});
+      return true;
+    }
+    const voiceChannel = message.member?.voice?.channel;
+    if (!voiceChannel) {
+      await message.reply('Join a voice channel first.').catch(() => {});
+      return true;
+    }
+    const res = await speakInVoice({ guild, voiceChannel, text: rawArgs });
+    if (!res.ok) {
+      await message.reply(res.error).catch(() => {});
+      return true;
+    }
+    await message.react('🗣️').catch(() => {});
+    return true;
   }
 
   if (command === 'lyrics' || command === 'ly') {

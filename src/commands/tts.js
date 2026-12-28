@@ -1,0 +1,141 @@
+'use strict';
+
+const { ChannelType, SlashCommandBuilder } = require('discord.js');
+const {
+  MAX_TTS_CHARS,
+  TTS_VOICES,
+  TTS_VOICE_CHOICES,
+  getTtsSession,
+  setTtsTempChannel,
+  setTtsVoice,
+  speakInVoice,
+  stopTtsSession,
+  unbindTtsTempChannel,
+} = require('../features/tts');
+const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
+
+module.exports = {
+  data: new SlashCommandBuilder()
+    .setName('tts')
+    .setDescription('Neural text-to-speech in voice (default Indonesian male voice).')
+    .addSubcommand((sub) =>
+      sub
+        .setName('say')
+        .setDescription('Speak text in your current voice channel.')
+        .addStringOption((opt) =>
+          opt
+            .setName('text')
+            .setDescription(`Text to read aloud (max ${MAX_TTS_CHARS} chars).`)
+            .setMaxLength(MAX_TTS_CHARS)
+            .setRequired(true)
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName('voice')
+            .setDescription('Optional voice override.')
+            .addChoices(...TTS_VOICE_CHOICES)
+        )
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('voice')
+        .setDescription('Set the active TTS voice for this server (default: Indonesian Male).')
+        .addStringOption((opt) =>
+          opt
+            .setName('voice')
+            .setDescription('Choose a neural voice.')
+            .setRequired(true)
+            .addChoices(...TTS_VOICE_CHOICES)
+        )
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('channel')
+        .setDescription('Temporarily bind ONE text channel for auto-TTS (clears on leave).')
+        .addChannelOption((opt) =>
+          opt
+            .setName('channel')
+            .setDescription('Text channel to bind (default: current channel).')
+            .addChannelTypes(ChannelType.GuildText)
+        )
+    )
+    .addSubcommand((sub) =>
+      sub.setName('unbind').setDescription('Unbind the temporary auto-TTS channel.')
+    )
+    .addSubcommand((sub) =>
+      sub.setName('stop').setDescription('Stop TTS, clear queue, unbind channel, and leave voice.')
+    ),
+
+  async execute(interaction) {
+    const sub = interaction.options.getSubcommand();
+    const guildId = interaction.guildId;
+
+    if (sub === 'voice') {
+      const voiceKey = interaction.options.getString('voice', true);
+      const saved = setTtsVoice(guildId, voiceKey);
+      await interaction.reply({
+        content: `TTS voice set to **${TTS_VOICES[saved].label}**.`,
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+
+    if (sub === 'channel') {
+      const target = interaction.options.getChannel('channel') || interaction.channel;
+      setTtsTempChannel(guildId, target.id);
+      const session = getTtsSession(guildId);
+      const container = buildContainer({
+        color: COLORS.BRAND,
+        header: '## Temporary TTS Channel',
+        sections: [
+          `**Channel:** ${target}\n**Voice:** \`${TTS_VOICES[session.voiceKey].label}\`\nMessages sent by members in a voice channel will be read aloud automatically.\n*Only one channel can be bound at a time; auto-clears when the bot leaves voice.*`,
+        ],
+      });
+      await interaction.reply(v2Payload({ container }));
+      return;
+    }
+
+    if (sub === 'unbind') {
+      const removed = unbindTtsTempChannel(guildId);
+      await interaction.reply({
+        content: removed ? 'Temporary TTS channel unbound.' : 'No TTS channel is currently bound.',
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+
+    if (sub === 'stop') {
+      const stopped = stopTtsSession(guildId);
+      await interaction.reply({
+        content: stopped ? 'TTS stopped, temporary channel unbound, and disconnected.' : 'No active TTS session.',
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+
+    // sub === 'say'
+    const voiceChannel = interaction.member?.voice?.channel;
+    if (!voiceChannel) {
+      await interaction.reply({ content: 'Join a voice channel first.', flags: EPHEMERAL });
+      return;
+    }
+
+    const text = interaction.options.getString('text', true);
+    const voiceOverride = interaction.options.getString('voice') || null;
+    await interaction.deferReply({ flags: EPHEMERAL });
+
+    const res = await speakInVoice({
+      guild: interaction.guild,
+      voiceChannel,
+      text,
+      voiceKey: voiceOverride,
+    });
+    if (!res.ok) {
+      await interaction.editReply({ content: res.error });
+      return;
+    }
+    await interaction.editReply({
+      content: `Speaking in ${voiceChannel} using **${res.voiceLabel}**.`,
+    });
+  },
+};

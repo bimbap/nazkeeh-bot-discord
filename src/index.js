@@ -4,6 +4,7 @@ const { Client, Collection, GatewayIntentBits, Partials } = require('discord.js'
 const { config, requireBotCredentials } = require('./config');
 const { closePool, ensureSchema } = require('./db/pool');
 const { destroyAll } = require('./music/manager');
+const { destroyAllTts } = require('./features/tts');
 const { initLavalink } = require('./music/lavalink');
 const { loadCommands, loadEvents } = require('./utils/loader');
 
@@ -15,6 +16,7 @@ async function shutdown(client, signal) {
 
   console.log(`[bot] Received ${signal}. Shutting down gracefully...`);
   destroyAll();
+  destroyAllTts();
   try {
     client.destroy();
   } catch {

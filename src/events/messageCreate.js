@@ -26,6 +26,7 @@ const { enforceAutomod } = require('../features/automod');
 const { handleCountingMessage } = require('../features/counting');
 const { handleWordchainMessage } = require('../features/wordchain');
 const { handleMusicRequestMessage } = require('../features/musicRequestChannel');
+const { handleTtsChannelMessage } = require('../features/tts');
 const { logModAction } = require('../features/auditLog');
 const { processHighlights, recordChannelActivity } = require('../features/highlights');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
@@ -350,6 +351,10 @@ module.exports = {
       // Dedicated #music-request channel (opt-in)
       const musicRequested = await handleMusicRequestMessage(message, settings);
       if (musicRequested) return;
+
+      // Temporary single-channel auto-TTS (in-memory only)
+      const ttsSpoken = await handleTtsChannelMessage(message, settings);
+      if (ttsSpoken) return;
 
       const blocked = await enforceAutomod(message, settings);
       if (blocked) return;
