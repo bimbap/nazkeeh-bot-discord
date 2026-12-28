@@ -203,9 +203,12 @@ function buildLiveNowPlayingPayload({
   const endsNote = !paused && remainingSec > 3
     ? ` · Ends <t:${Math.floor(Date.now() / 1000) + remainingSec}:R>`
     : '';
-  const engineLabel = queue?.engine === 'lavalink' ? 'Lavalink' : 'Local';
+  const sourceLabel =
+    queue?.engine === 'lavalink'
+      ? `${formatSourceLabel(active.source)} (Lavalink)`
+      : formatSourceLabel(active.source);
   const progressLine = `${buildPlaybackBar(elapsedSec, active.durationSec)}${endsNote}`;
-  const statusLine = `${progressLine}\n${formatSourceLabel(active.source)} (${engineLabel}) · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\` · Autoplay \`${queue?.autoplay ? 'ON' : 'OFF'}\``;
+  const statusLine = `${progressLine}\n${sourceLabel} · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\` · Autoplay \`${queue?.autoplay ? 'ON' : 'OFF'}\``;
   const addedNote = addedCount > 1
     ? `\nQueued \`${addedCount}\` track(s) from **${truncateText(playlistName || 'Playlist', 60)}**`
     : addedTrack

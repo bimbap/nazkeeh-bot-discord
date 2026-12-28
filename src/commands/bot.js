@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.21.1** Switched default audio to **native `@discordjs/opus` 128kbps single-pass Raw PCM** (`setBitrate(128000)` + `setFEC(true)` + `setPLP(0.05)`) for music & TTS, eliminating Shoukaku/DAVE voice handshake collisions. Lavalink is now strictly opt-in via `LAVALINK_ENABLED=true`.',
         '**v3.21.0** **3-tier Lavalink YouTube recovery** (yt-dlp direct HTTP stream → SoundCloud in Lavalink → Local Raw PCM backup) for datacenter IP blocks. Added **Neural TTS** (`/tts say/voice/channel/unbind/stop` & `n!tts`) with **Edge Neural Voices** (default Indonesian male `ArdiNeural`), Google TTS fallback, and temporary single-channel auto-unbind.',
         '**v3.20.0** Dual-engine audio: **Lavalink v4.2+ (DAVE E2EE)** primary via `shoukaku` with automatic failover to **single-pass Raw 48kHz PCM** (`@discordjs/opus` + logarithmic volume, zero double Opus encode). Fixed `0:00` displaying as `Live / Unknown` and duplicate button IDs on single-page Lyrics cards.',
         '**v3.19.0** Music end-time fix, **Recently Played** history & **Queue Finished** card. Curated community pack: `/report` (staff Ack/Dismiss), `/confess` (anonymous + staff reveal), daily **QOTD**, **5 new mini-games** (Tic-Tac-Toe, Hangman, Trivia, Number Guess, WYR), **Word Chain**, `/social` (Rep, Marriage, Badges), **Weekend 2x XP**, **GG Rewards**, and **Server Anniversaries**.',
-        '**v3.18.0** Multi-platform music (**Spotify**, **Apple Music**, **YT Music**, **SoundCloud**, **JOOX**, **Deezer**, **YouTube**), **192k VBR Opus** studio audio, separate **Lyrics** card (`Show Lyrics` / `/music lyrics` / `n!lyrics`) with optional ID translation, detailed `Created at` / `Joined at` dates in `/user` & `/myinfo`, per-guild AI rate cap (`15/min`), and persisted mode-switch isolation.',
       ],
       footer: `v${BOT_VERSION}`,
     });

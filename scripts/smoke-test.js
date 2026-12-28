@@ -828,10 +828,15 @@ function runSmokeTest() {
   const ttsSubs = new Map((cmdMap.get('tts').options || []).map((o) => [o.name, o]));
   assert.equal(ttsSubs.size, 5, '/tts must expose 5 subcommands');
 
-  // Single-pass Raw PCM + logarithmic volume AudioResource sanity check
+  // Single-pass Raw PCM + logarithmic volume + 128kbps Opus encoder tuning sanity check
   const rawPass = new PassThrough();
   const rawRes = createAudioResource(rawPass, { inputType: StreamType.Raw, inlineVolume: true });
   rawRes.volume.setVolumeLogarithmic(0.25);
+  if (rawRes.encoder && typeof rawRes.encoder.setBitrate === 'function') {
+    rawRes.encoder.setBitrate(128_000);
+    rawRes.encoder.setFEC(true);
+    rawRes.encoder.setPLP(0.05);
+  }
   rawPass.destroy();
   rawRes.playStream.destroy();
 

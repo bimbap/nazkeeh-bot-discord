@@ -255,6 +255,14 @@ function playBufferThroughFfmpeg(state, mp3Buffer) {
       inputType: StreamType.Raw,
       inlineVolume: false,
     });
+    if (resource.encoder) {
+      try {
+        if (typeof resource.encoder.setBitrate === 'function') resource.encoder.setBitrate(128_000);
+        if (typeof resource.encoder.setFEC === 'function') resource.encoder.setFEC(true);
+      } catch {
+        // Ignore encoder CTL unsupported errors
+      }
+    }
 
     const onIdle = () => {
       cleanup();

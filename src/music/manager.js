@@ -633,6 +633,15 @@ function createAudioStream(queue, track) {
     inputType: StreamType.Raw,
     inlineVolume: true,
   });
+  if (resource.encoder) {
+    try {
+      if (typeof resource.encoder.setBitrate === 'function') resource.encoder.setBitrate(128_000);
+      if (typeof resource.encoder.setFEC === 'function') resource.encoder.setFEC(true);
+      if (typeof resource.encoder.setPLP === 'function') resource.encoder.setPLP(0.05);
+    } catch {
+      // Ignore encoder CTL unsupported errors
+    }
+  }
   applyLocalVolume(resource, queue.volume);
   queue.activeResource = resource;
 

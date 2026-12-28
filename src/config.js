@@ -46,7 +46,9 @@ const config = {
   ytdlpPath: cleanValue(process.env.YTDLP_PATH) || 'yt-dlp',
   ytdlpCookiesPath: cleanValue(process.env.YTDLP_COOKIES_PATH),
   lavalink: {
-    enabled: Boolean(cleanValue(process.env.LAVALINK_HOST)),
+    enabled:
+      Boolean(cleanValue(process.env.LAVALINK_HOST)) &&
+      cleanValue(process.env.LAVALINK_ENABLED).toLowerCase() === 'true',
     host: cleanValue(process.env.LAVALINK_HOST),
     port: toPositiveInt(process.env.LAVALINK_PORT, 2333),
     password: cleanValue(process.env.LAVALINK_PASSWORD) || 'youshallnotpass',
