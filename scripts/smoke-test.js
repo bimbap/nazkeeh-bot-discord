@@ -346,6 +346,23 @@ function runSmokeTest() {
   assert.equal(classifyMessage('<@123456789012345678> nonton anime dengerin itzy').intent, 'anime_music');
   assert.equal(classifyMessage('<@123456789012345678> maaf ya khilaf').intent, 'apology_sorry');
   assert.equal(classifyMessage('<@123456789012345678> pamit cabut dulu bye').intent, 'farewell_bye');
+  assert.equal(classifyMessage('<@123456789012345678> nyocot').intent, 'roast_banter');
+  assert.equal(classifyMessage('<@123456789012345678> goblokkkk').intent, 'roast_banter');
+  assert.equal(classifyMessage('<@123456789012345678> sybau').intent, 'roast_banter');
+  assert.equal(classifyMessage('<@123456789012345678> jancok').intent, 'roast_banter');
+  assert.equal(classifyMessage('<@123456789012345678> skill issue').intent, 'roast_banter');
+  assert.equal(classifyMessage('<@123456789012345678> stop yapping').intent, 'roast_banter');
+  assert.equal(classifyMessage('<@123456789012345678> menyala abangkuh').intent, 'slang_vibes_hype');
+  assert.equal(classifyMessage('<@123456789012345678> gacorrrr').intent, 'slang_vibes_hype');
+  assert.equal(classifyMessage('<@123456789012345678> aura farming').intent, 'slang_vibes_hype');
+  assert.equal(classifyMessage('<@123456789012345678> let him cook').intent, 'slang_vibes_hype');
+  assert.equal(classifyMessage('<@123456789012345678> valid no debat').intent, 'slang_vibes_hype');
+  assert.equal(classifyMessage('<@123456789012345678> date canceled ya lu?').intent, 'none');
+  assert.equal(generateContextReply('<@123456789012345678> date canceled ya lu?'), null);
+  assert.equal(classifyMessage('<@123456789012345678> stop the wedding').intent, 'none');
+  assert.equal(generateContextReply('<@123456789012345678> stop the wedding'), null);
+  assert.equal(classifyMessage('<@123456789012345678> random unrelated sentence').intent, 'none');
+  assert.equal(generateContextReply('<@123456789012345678> random unrelated sentence'), null);
   const enRoast = classifyMessage('<@123456789012345678> you are stupid bro');
   assert.equal(enRoast.intent, 'roast_banter');
   assert.equal(enRoast.lang, 'en');
@@ -402,6 +419,13 @@ function runSmokeTest() {
   const bar = buildProgressBar(50, 100);
   assert.equal(bar.length, 10);
   assert.ok(bar.includes('▰') && bar.includes('▱'));
+
+  // Ensure README & Progress stay synced with package.json version
+  const pkgVersion = require('../package.json').version;
+  const readmeSrc = fs.readFileSync(path.resolve(__dirname, '..', 'README.md'), 'utf8');
+  const progressSrc = fs.readFileSync(path.resolve(__dirname, '..', 'docs', 'Progress.md'), 'utf8');
+  assert.ok(readmeSrc.includes(`v${pkgVersion}`), `README.md must show v${pkgVersion}`);
+  assert.ok(progressSrc.includes(`v${pkgVersion}`), `docs/Progress.md must show v${pkgVersion}`);
 
   // Ensure docs/ files exist cleanly and ops .sh scripts live outside this public repo
   for (const docFile of ['PRD.md', 'Architecture.md', 'Design.md', 'Rules.md', 'Progress.md']) {

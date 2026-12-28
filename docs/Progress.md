@@ -4,6 +4,7 @@
 
 | Version | Highlights |
 |---|---|
+| **`v3.10.0`** | Upgraded bilingual (ID/EN) context-index with 2020–2026 slang & profanity coverage, strict exact-token/word-boundary matching (collapsed repeated chars), removed random fallback replies so unmatched mentions stay silent; added live version badge & links to `README.md` + release sync rule in `docs/Rules.md`. |
 | **`v3.9.2`** | Upgraded `/help` choice commands (`/bot`, `/server`, `/user`, `/myinfo`, `/roles`, `/music`, `/level`, `/fun`) to render clickable `</cmd:id>` pills per option row. Fixed all 4 QA audit items: `n!warn` escalation parity, role hierarchy & channel permission checks in `/modules` / `/automessage` / `/suggest`, empty-string guards, and `ALLOWED_GUILD_COLUMNS` SQL whitelist in `repository.js`. |
 | **`v3.9.1`** | Polished `/help` clickable slash mentions: commands with subcommands render cleanly as `` `/cmd` `` (Discord forbids bare parent `</cmd:id>`), un-deployed subcommands fall back to inline code instead of broken unstyled text, and Home Popular list points to clickable `/game connect4`. |
 | **`v3.9.0`** | Redesigned `/help` inspired by Koya: 6 clean non-overlapping categories (`Info & Profile`, `Music`, `Community`, `Games & Fun`, `Moderation`, `Server Config`) + `Home`, dual dropdowns (category + command), clickable `</cmd:id>` slash mentions (fetched on ready), `Slash` / `Text` mode toggle, and `Prev`/`X/Y`/`Next` pagination (`8` items/page). |

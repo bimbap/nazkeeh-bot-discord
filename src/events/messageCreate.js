@@ -90,14 +90,16 @@ async function handleChatter(message, now, settings) {
     message.mentions.has(message.client.user);
 
   if (isDirectMention) {
+    const replyText = generateMentionReply(message.content, {
+      channelId: message.channel.id,
+    });
+    if (!replyText) return;
+
     const mKey = `${message.guild.id}:${message.author.id}`;
     if (now < (mentionCooldowns.get(mKey) || 0)) return;
     mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
     pruneMap(mentionCooldowns, now, 5000);
 
-    const replyText = generateMentionReply(message.content, {
-      channelId: message.channel.id,
-    });
     await message.channel.sendTyping().catch(() => {});
     await sleep(450);
     await message.reply({

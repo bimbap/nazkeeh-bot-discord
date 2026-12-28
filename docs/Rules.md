@@ -26,3 +26,11 @@
 - Never commit `.env`, tokens, cookies, private keys, production hostnames/guild IDs, or internal deployment scripts.
 - Never display repository URLs inside Discord commands (`/bot`, `/help`, etc.).
 - Keep `README.md` concise and product-focused; keep command tables in `COMMANDS.md` and architecture/design specs in `docs/`.
+
+## Release & Version Sync Rule
+
+Whenever the bot version is bumped, update **all four** in the same commit:
+1. `package.json` (`"version"`)
+2. `README.md` (version badge and `**Latest Release:**` line)
+3. `src/commands/bot.js` (Changelog view)
+4. `docs/Progress.md` (Completed Releases table)

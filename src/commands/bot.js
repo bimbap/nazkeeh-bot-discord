@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.10.0** Expanded 2020–2026 ID/EN slang & profanity context-index (stays silent on unmatched mentions), synced README version badge & docs.',
         '**v3.9.2** Clickable slash pills on choice commands in `/help`, `n!warn` escalation parity, module role/channel guards, SQL column whitelist.',
         '**v3.9.1** Fixed subcommand-parent and un-deployed slash mention fallbacks in `/help`.',
         '**v3.9.0** Redesigned `/help` with Koya-style dual dropdowns, clickable slash mentions, Slash/Text toggle, 6 clean categories, and pagination.',
-        '**v3.8.0** Added all 10 opt-in MEE6 modules (`/modules`, `/snipe`, `/suggest`, `/game`, `/birthday`, escalation, honeypot, booster, weekly recap, voice XP) + music `15%`/`25%` presets.',
       ],
       footer: `v${BOT_VERSION}`,
     });

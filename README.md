@@ -4,20 +4,33 @@
 
 # Nazkeeh Guard
 
-A community Discord bot focused on voice playback, permission-gated moderation, leveling, interactive events, and bilingual (Indonesian / English) conversational replies.
+<p align="left">
+  <img src="https://img.shields.io/badge/version-v3.10.0-5865F2" alt="Version v3.10.0" />
+  <img src="https://img.shields.io/badge/discord.js-v14-5865F2" alt="discord.js v14" />
+  <img src="https://img.shields.io/badge/node-20%2B-339933" alt="Node.js 20+" />
+</p>
+
+**Latest Release:** `v3.10.0`
+
+A community Discord bot focused on voice playback, permission-gated moderation, leveling, interactive events, and bilingual (Indonesian / English) context-aware replies.
 
 ## Capabilities
 
-- **Voice & Music** — Queue management, pause/resume, skip, shuffle, loop modes, live volume control (`1–150%`), and fallback source resolution.
-- **Moderation & Auto-Mod** — Warning logs, purge, softban, timeout/untimeout, kick, ban/unban, active moderation list, slowmode, lock/unlock, auto-mod filters (invites, mentions, words), announcements, and broadcasts.
-- **Leveling & Community** — Message XP, leaderboards, daily streaks, role rewards, starboard, self-assignable roles, and server tags.
-- **Events & Utilities** — Polls, restart-safe giveaways, personal reminders, AFK status, welcome/goodbye cards, 1-click verification, private support tickets, and temporary voice channels.
-- **Bilingual Persona** — Weighted Indonesian & English context-index responses for mentions, greetings, and custom keyword triggers.
-- **Dual Interface** — Native Discord Components V2 cards with mobile-friendly layouts, slash commands (`/`), and a customizable per-server text prefix (`n!` by default).
+- **Voice & Music** — Interactive search picker (5 results), queue management, pause/resume, skip, shuffle, loop modes, live volume control (`1–150%`, presets `15%/25%/50%/100%`), and fallback source resolution.
+- **Moderation & Auto-Mod** — `24` mod subcommands (warns, escalation, purge, softban, tempban, voice mod, lock/unlock, announce, broadcast) plus opt-in auto-mod filters (invites, mentions, anti-spam flood, blocked words) and honeypot trap.
+- **Leveling & Community** — Message & opt-in voice XP, leaderboards, daily streaks, role rewards, starboard, self-assignable roles, multi join auto-roles, role persist, suggestions, birthdays, weekly recaps, and server tags.
+- **Events & Utilities** — Polls, restart-safe giveaways, personal reminders, keyword DM highlights, deleted/edited snipe, mini-games (Connect 4 & Minesweeper), AFK status, welcome/goodbye cards, verification, tickets, and temporary voice channels.
+- **Bilingual Persona** — Strict 2020–2026 Indonesian & English slang/profanity context-index (stays silent on unmatched mentions instead of replying randomly).
+- **Dual Interface** — Native Discord Components V2 cards, Koya-style `/help` with dual dropdowns, clickable slash pills & pagination, plus a customizable per-server text prefix (`n!` by default).
 
-## Commands
+## Documentation
 
-Full command reference is maintained separately in [**COMMANDS.md**](./COMMANDS.md).
+- [**COMMANDS.md**](./COMMANDS.md) — Complete slash & prefix command reference
+- [**docs/PRD.md**](./docs/PRD.md) — Product requirements & module scope
+- [**docs/Architecture.md**](./docs/Architecture.md) — Runtime topology, schema & schedulers
+- [**docs/Design.md**](./docs/Design.md) — Design tokens & mobile-first UI rules
+- [**docs/Rules.md**](./docs/Rules.md) — Engineering invariants & release sync policy
+- [**docs/Progress.md**](./docs/Progress.md) — Release history & changelog
 
 ## Stack
 
