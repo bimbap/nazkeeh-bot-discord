@@ -24,6 +24,11 @@ const {
   buildMusicSearchContainer,
   createSearchSession,
 } = require('../features/musicUi');
+const {
+  buildLyricsPayload,
+  createLyricsSession,
+  fetchLyrics,
+} = require('../features/lyrics');
 const { EPHEMERAL, v2Payload } = require('../ui/v2');
 
 module.exports = {
@@ -33,12 +38,21 @@ module.exports = {
     .addSubcommand((sub) =>
       sub
         .setName('play')
-        .setDescription('Play a song or add it to the queue.')
+        .setDescription('Play a song or URL (Spotify, Apple Music, YT Music, SoundCloud, JOOX, Deezer, YT).')
         .addStringOption((opt) =>
           opt
             .setName('query')
-            .setDescription('Song title or YouTube/SoundCloud URL.')
+            .setDescription('Song title or platform URL.')
             .setRequired(true)
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName('platform')
+            .setDescription('Preferred search platform for keyword queries (default: YouTube).')
+            .addChoices(
+              { name: 'YouTube', value: 'youtube' },
+              { name: 'SoundCloud', value: 'soundcloud' }
+            )
         )
     )
     .addSubcommand((sub) =>
@@ -122,6 +136,16 @@ module.exports = {
             .setMinValue(2)
             .setMaxValue(100)
         )
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('lyrics')
+        .setDescription('Show lyrics for the current song or a searched title.')
+        .addStringOption((opt) =>
+          opt
+            .setName('query')
+            .setDescription('Song title (leave blank for currently playing track).')
+        )
     ),
 
   async execute(interaction) {
@@ -173,13 +197,17 @@ module.exports = {
             paused,
             addedTrack: result.startedImmediately ? null : result.track,
             addedPosition: result.position,
+            addedCount: result.addedCount || 1,
+            playlistName: result.playlistName || null,
           });
           if (queue?.persistentCardMessage) {
             await syncNowPlayingMessage(interaction.guildId, payload);
             await interaction.editReply({
-              content: result.startedImmediately
-                ? `Now playing **${result.track.title}** in <#${queue.persistentCardMessage.channelId}>.`
-                : `Queued \`#${result.position}\` — **${result.track.title}** in <#${queue.persistentCardMessage.channelId}>.`,
+              content: (result.addedCount || 1) > 1
+                ? `Queued \`${result.addedCount}\` track(s) from **${result.playlistName || 'Playlist'}** in <#${queue.persistentCardMessage.channelId}>.`
+                : result.startedImmediately
+                  ? `Now playing **${result.track.title}** in <#${queue.persistentCardMessage.channelId}>.`
+                  : `Queued \`#${result.position}\` — **${result.track.title}** in <#${queue.persistentCardMessage.channelId}>.`,
             });
             return;
           }
@@ -188,7 +216,8 @@ module.exports = {
           return;
         }
 
-        const tracks = await searchTracks(trimmed, interaction.user.tag, 25);
+        const platform = interaction.options.getString('platform') || 'youtube';
+        const tracks = await searchTracks(trimmed, interaction.user.tag, 25, platform);
         const sessionId = createSearchSession({
           ownerId: interaction.user.id,
           guildId: interaction.guildId,
@@ -304,6 +333,28 @@ module.exports = {
           : `Invalid position \`#${position}\` (need at least 2 upcoming tracks).`,
         flags: moved ? undefined : EPHEMERAL,
       });
+      return;
+    }
+
+    if (sub === 'lyrics') {
+      const queryInput = interaction.options.getString('query');
+      const queue = getQueue(interaction.guildId);
+      const searchTitle = (queryInput && queryInput.trim()) || queue?.current?.title;
+      if (!searchTitle) {
+        await interaction.reply({
+          content: 'Nothing is playing. Provide a song title in `query`.',
+          flags: EPHEMERAL,
+        });
+        return;
+      }
+      await interaction.deferReply({ flags: EPHEMERAL });
+      const result = await fetchLyrics(searchTitle, queryInput ? 0 : (queue?.current?.durationSec || 0));
+      if (!result) {
+        await interaction.editReply({ content: `No lyrics found for **${searchTitle}**.` });
+        return;
+      }
+      const session = createLyricsSession({ ownerId: interaction.user.id, ...result });
+      await interaction.editReply(buildLyricsPayload(session));
       return;
     }
 

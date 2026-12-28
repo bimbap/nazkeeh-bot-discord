@@ -23,8 +23,17 @@ const { buildUserInspectMenu } = require('../src/commands/user');
 const { parsePrefixCommand } = require('../src/prefix/router');
 const { checkModHierarchy } = require('../src/utils/permissions');
 const { calculateDailyReward, calculateLevelFromXp, xpForLevel } = require('../src/db/repository');
-const { buildProgressBar, formatDuration, parseDurationMs } = require('../src/utils/format');
+const {
+  buildProgressBar,
+  formatCreatedDetail,
+  formatDuration,
+  formatExactElapsed,
+  formatJoinedDetail,
+  parseDurationMs,
+} = require('../src/utils/format');
 const musicManager = require('../src/music/manager');
+const { detectPlatform } = require('../src/music/platforms');
+const lyrics = require('../src/features/lyrics');
 const { buildPoolConfig } = require('../src/db/pool');
 const {
   classifyMessage,
@@ -91,16 +100,20 @@ function runSmokeTest() {
 
   // Native subcommand schema assertions (prevents stray sibling options leaking into zero-arg actions)
   const musicSubs = new Map((cmdMap.get('music').options || []).map((o) => [o.name, o]));
-  assert.equal(musicSubs.size, 12, '/music must expose 12 subcommands');
+  assert.equal(musicSubs.size, 13, '/music must expose 13 subcommands');
   for (const sub of musicSubs.values()) {
     assert.equal(sub.type, 1, `/music ${sub.name} must be a subcommand`);
   }
   for (const zeroOpt of ['pause', 'skip', 'stop', 'queue', 'nowplaying', 'shuffle']) {
     assert.equal((musicSubs.get(zeroOpt).options || []).length, 0, `/music ${zeroOpt} must have 0 options`);
   }
-  assert.equal(musicSubs.get('play').options.length, 1);
+  assert.equal(musicSubs.get('play').options.length, 2);
   assert.equal(musicSubs.get('play').options[0].name, 'query');
   assert.equal(musicSubs.get('play').options[0].required, true);
+  assert.equal(musicSubs.get('play').options[1].name, 'platform');
+  assert.ok(!musicSubs.get('play').options[1].required);
+  assert.equal(musicSubs.get('lyrics').options[0].name, 'query');
+  assert.ok(!musicSubs.get('lyrics').options[0].required);
   assert.equal(musicSubs.get('volume').options[0].name, 'percent');
   assert.ok(!musicSubs.get('volume').options[0].required);
   assert.equal(musicSubs.get('loop').options[0].name, 'mode');
@@ -533,7 +546,36 @@ function runSmokeTest() {
   assert.ok(chatterSubs.has('mode'), '/chatter must expose mode subcommand');
   assert.equal(chatterSubs.get('mode').options[0].choices.length, 3, '/chatter mode style must have 3 choices');
   const schemaText = fs.readFileSync(path.resolve(__dirname, '..', 'schema.sql'), 'utf8');
-  assert.ok(schemaText.includes('ai_chatter_enabled') && schemaText.includes('chatter_mode'));
+  assert.ok(schemaText.includes('ai_chatter_enabled') && schemaText.includes('chatter_mode') && schemaText.includes('chatter_mode_switched_at'));
+
+  // v3.18.0 checks: P1 AI rate cap, detailed dates, multi-platform detection, lyrics pagination
+  aiChatter.resetGuildAiQuota('rate_test');
+  for (let i = 0; i < aiChatter.AI_GUILD_RATE_LIMIT; i += 1) {
+    assert.equal(aiChatter.consumeGuildAiQuota('rate_test', 10_000 + i), true);
+  }
+  assert.equal(aiChatter.consumeGuildAiQuota('rate_test', 10_500), false, '16th AI call inside 60s must be rate-limited');
+  assert.equal(aiChatter.consumeGuildAiQuota('rate_test', 75_000), true, 'Quota must reset after 60s window');
+  aiChatter.resetGuildAiQuota('rate_test');
+
+  const dStart = Date.UTC(2022, 6, 22, 13, 49);
+  const dEnd = Date.UTC(2026, 11, 27, 13, 49);
+  assert.equal(formatExactElapsed(dStart, dEnd), '4 years, 5 months, and 5 days');
+  assert.ok(formatCreatedDetail(dStart).includes('<t:') && formatCreatedDetail(dStart).includes('ago)'));
+  assert.ok(formatJoinedDetail(dStart + 2 * 86_400_000, dStart).includes('2 days after server created'));
+
+  assert.equal(detectPlatform('https://open.spotify.com/track/1fDFHXcykq4iw8Gg7s5hG9'), 'spotify');
+  assert.equal(detectPlatform('https://music.apple.com/us/album/test/1440857781?i=1440857786'), 'apple');
+  assert.equal(detectPlatform('https://music.youtube.com/watch?v=abc123def45'), 'ytmusic');
+  assert.equal(detectPlatform('https://soundcloud.com/artist/track'), 'soundcloud');
+  assert.equal(detectPlatform('https://www.joox.com/id/single/abc123'), 'joox');
+  assert.equal(detectPlatform('https://www.deezer.com/track/3135556'), 'deezer');
+  assert.equal(detectPlatform('https://www.youtube.com/watch?v=abc123def45'), 'youtube');
+
+  assert.equal(typeof lyrics.fetchLyrics, 'function');
+  assert.equal(typeof lyrics.paginateLyrics, 'function');
+  assert.equal(typeof lyrics.buildLyricsPayload, 'function');
+  assert.equal(lyrics.stripLrcTimestamps('[00:12.34] Hello world'), 'Hello world');
+  assert.ok(lyrics.paginateLyrics('line\n'.repeat(400), 500).length > 1);
   assert.notEqual(
     aiChatter.buildSystemPrompt('Nazkeeh Guard', 'tongkrongan'),
     aiChatter.buildSystemPrompt('Nazkeeh Guard', 'santai'),
@@ -586,6 +628,7 @@ function runSmokeTest() {
   assert.ok(volOpts.includes('vol_15') && volOpts.includes('vol_25'), 'Music presets must include 15% and 25%');
   assert.ok(!volOpts.includes('vol_130'), 'Music presets must not include 130%');
   assert.ok(volOpts.includes('autoplay_toggle'), 'Music quick select must include Autoplay toggle');
+  assert.ok(volOpts.includes('show_lyrics'), 'Music quick select must include Show Lyrics');
 
   // Snipe & mini-game checks
   clearSnipes();

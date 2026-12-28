@@ -2,7 +2,7 @@
 
 const { SlashCommandBuilder } = require('discord.js');
 const { getAfkStatus, getUserLevel, getWarningCount } = require('../db/repository');
-const { buildProgressBar } = require('../utils/format');
+const { buildProgressBar, formatCreatedDetail, formatJoinedDetail } = require('../utils/format');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 const {
   buildUserInspectMenu,
@@ -64,8 +64,6 @@ module.exports = {
     ]);
 
     const avatarUrl = user.displayAvatarURL({ size: 512 });
-    const createdTs = Math.floor(user.createdTimestamp / 1000);
-    const joinedTs = member?.joinedTimestamp ? Math.floor(member.joinedTimestamp / 1000) : null;
     const rolesList = member
       ? member.roles.cache
           .filter((r) => r.id !== guild.id)
@@ -86,7 +84,7 @@ module.exports = {
       thumbnailUrl: avatarUrl,
       sections: [
         `**Rank** \`${rankLabel}\` · **Lv** \`${stats.level}\` · **XP** \`${stats.xp.toLocaleString()}\`\n\`${bar}\` ${pct}% · Streak \`${stats.dailyStreak}d\``,
-        `**Role** ${highestRole} (${rolesList ? rolesList.size : 0}) · **Warns** \`${warnCount}\`\n**Joined** ${joinedTs ? `<t:${joinedTs}:R>` : '—'} · **Created** <t:${createdTs}:R>`,
+        `**Role** ${highestRole} (${rolesList ? rolesList.size : 0}) · **Warns** \`${warnCount}\`\n**Created at**\n${formatCreatedDetail(user.createdTimestamp)}\n**Joined at**\n${formatJoinedDetail(member?.joinedTimestamp, guild.createdTimestamp)}`,
       ],
       footer: `ID ${user.id}`,
     });

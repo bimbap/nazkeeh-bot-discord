@@ -9,21 +9,21 @@
 <h1 align="center">Nazkeeh Guard</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v3.17.0-5865F2" alt="Version v3.17.0" />
+  <img src="https://img.shields.io/badge/Version-v3.18.0-5865F2" alt="Version v3.18.0" />
   <img src="https://img.shields.io/badge/Discord.js-v14-5865F2" alt="Discord.js v14" />
   <img src="https://img.shields.io/badge/Node.js-20%2B-339933" alt="Node.js 20+" />
   <img src="https://img.shields.io/badge/AI_Persona-Gemini-4285F4" alt="AI Persona Gemini" />
 </p>
 
 <p align="center">
-  <strong>Latest Release:</strong> <code>v3.17.0</code>
+  <strong>Latest Release:</strong> <code>v3.18.0</code>
 </p>
 
 A community Discord bot focused on voice playback, permission-gated moderation, leveling, interactive events, and bilingual (Indonesian / English) context-aware replies.
 
 ## Capabilities
 
-- **Voice & Music** — Single live **Player + Queue** card with live 6s progress bar & native countdown, `+ Add Song` modal, interactive queue controls (`Move to Top` / `Remove`), opt-in related-track **Autoplay**, optional dedicated `#music-request` channel (`/modules music-channel-set`), paginated 25-result search picker (`10`/page) with **Search Again** modal, per-server default volume, regional original titles (`lang=ms`), 3-minute idle stay confirmation (`+10m` one-time fresh extension) with auto-purge, and SoundCloud fallback.
+- **Voice & Music** — Multi-platform playback (**Spotify**, **Apple Music**, **YT Music**, **SoundCloud**, **JOOX**, **Deezer**, **YouTube**), studio **192k VBR Opus** audio (`highpass` + `alimiter`), separate paginated **Lyrics** card (`Show Lyrics`, `/music lyrics`, `n!lyrics`) with optional Gemini ID translation, single live **Player + Queue** card with 6s progress bar & native countdown, `+ Add Song` modal, queue controls (`Move to Top` / `Remove`), opt-in **Autoplay**, optional `#music-request` channel, 25-result paginated search picker, and 3-minute idle stay confirmation.
 - **Moderation & Auto-Mod** — `24` mod subcommands (warns, escalation, purge, softban, tempban, voice mod, lock/unlock, announce, broadcast) plus opt-in auto-mod filters (invites, mentions, anti-spam flood, blocked words) and honeypot trap.
 - **Leveling & Community** — Message & opt-in voice XP, leaderboards, daily streaks, role rewards, starboard, self-assignable roles, multi join auto-roles, role persist, suggestions, birthdays, weekly recaps, and server tags.
 - **Events & Utilities** — Polls, restart-safe giveaways, personal reminders, keyword DM highlights, deleted/edited snipe, mini-games (Connect 4 & Minesweeper), AFK status, welcome/goodbye cards, verification, tickets, and temporary voice channels.

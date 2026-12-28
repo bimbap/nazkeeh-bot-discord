@@ -77,7 +77,7 @@ async function setWelcomeChannel(guildId, channelId, message = null) {
 async function getGuildSettings(guildId) {
   const res = await query(
     `SELECT guild_id, welcome_channel_id, welcome_message, goodbye_channel_id, goodbye_message,
-            audit_log_channel_id, auto_role_id, chatter_enabled, ambient_chatter_enabled, ai_chatter_enabled, chatter_mode,
+            audit_log_channel_id, auto_role_id, chatter_enabled, ambient_chatter_enabled, ai_chatter_enabled, chatter_mode, chatter_mode_switched_at,
             temp_vc_channel_id, temp_vc_category_id, command_prefix,
             starboard_channel_id, starboard_threshold,
             automod_anti_invite, automod_max_mentions, automod_bad_words,
@@ -1470,7 +1470,17 @@ async function setAiChatterEnabled(guildId, enabled) {
 
 async function setChatterMode(guildId, mode) {
   const safeMode = ['tongkrongan', 'santai', 'campur'].includes(mode) ? mode : 'tongkrongan';
-  return upsertGuildColumn(guildId, 'chatter_mode', safeMode);
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, chatter_mode, chatter_mode_switched_at, updated_at)
+     VALUES ($1, $2, NOW(), NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       chatter_mode = EXCLUDED.chatter_mode,
+       chatter_mode_switched_at = NOW(),
+       updated_at = NOW()
+     RETURNING guild_id, chatter_mode, chatter_mode_switched_at`,
+    [guildId, safeMode]
+  );
+  return res.rows[0];
 }
 
 async function setDefaultMusicVolume(guildId, percent) {

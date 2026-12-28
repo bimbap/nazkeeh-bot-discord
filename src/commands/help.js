@@ -113,6 +113,7 @@ const TEXT_COMMANDS = {
     ['autoplay [on|off]', 'Toggle related-track autoplay'],
     ['move / top <pos>', 'Move a queued track to #1'],
     ['remove / rm <pos>', 'Remove a queued track by position'],
+    ['lyrics / ly [query]', 'Show lyrics for current or searched song'],
   ],
   community: [
     ['rank [@user]', 'Check XP rank card'],

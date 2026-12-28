@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS discord_bot.guild_settings (
   ambient_chatter_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   ai_chatter_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   chatter_mode VARCHAR(16) NOT NULL DEFAULT 'tongkrongan',
+  chatter_mode_switched_at TIMESTAMPTZ,
   temp_vc_channel_id VARCHAR(32),
   temp_vc_category_id VARCHAR(32),
   command_prefix VARCHAR(10) NOT NULL DEFAULT 'n!',
@@ -79,6 +80,9 @@ ALTER TABLE discord_bot.guild_settings
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS chatter_mode VARCHAR(16) NOT NULL DEFAULT 'tongkrongan';
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS chatter_mode_switched_at TIMESTAMPTZ;
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS temp_vc_channel_id VARCHAR(32);

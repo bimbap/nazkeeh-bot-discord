@@ -39,6 +39,11 @@ const {
   buildMusicSearchContainer,
   createSearchSession,
 } = require('../features/musicUi');
+const {
+  buildLyricsPayload,
+  createLyricsSession,
+  fetchLyrics,
+} = require('../features/lyrics');
 const { getDeletedSnipe, getEditedSnipe } = require('../features/snipe');
 const {
   enqueue,
@@ -636,6 +641,29 @@ async function handlePrefixCommand(message, settings) {
       await message.reply(removed ? `Removed **${removed.title}** (\`#${pos}\`).` : `Invalid position \`#${pos}\`.`).catch(() => {});
       return true;
     }
+  }
+
+  if (command === 'lyrics' || command === 'ly') {
+    const queue = getQueue(guild.id);
+    const searchTitle = rawArgs || queue?.current?.title;
+    if (!searchTitle) {
+      await message.reply(`Nothing is playing. Usage: \`${prefix}lyrics <song title>\``).catch(() => {});
+      return true;
+    }
+    await channel.sendTyping().catch(() => {});
+    const result = await fetchLyrics(searchTitle, rawArgs ? 0 : (queue?.current?.durationSec || 0));
+    if (!result) {
+      await message.reply(`No lyrics found for **${searchTitle}**.`).catch(() => {});
+      return true;
+    }
+    const session = createLyricsSession({ ownerId: author.id, ...result });
+    await message.reply({
+      ...buildLyricsPayload(session),
+      ephemeral: undefined,
+      flags: require('../ui/v2').V2_FLAG,
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
   }
 
   if (command === 'queue' || command === 'q' || command === 'np') {

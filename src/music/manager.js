@@ -15,6 +15,7 @@ const ffmpegPath = require('ffmpeg-static');
 const { config } = require('../config');
 const { setMusicRequestChannel } = require('../db/repository');
 const { getCachedGuildSettings, invalidateChatterCache } = require('../social/cache');
+const { resolvePlatformUrl } = require('./platforms');
 const {
   buildIdleConfirmPayload,
   buildLiveNowPlayingPayload,
@@ -192,7 +193,7 @@ async function fetchSearchResults(target, rawQuery, requestedBy, source, limit =
   return tracks;
 }
 
-async function searchTracks(rawQuery, requestedBy, limit = 25) {
+async function searchTracks(rawQuery, requestedBy, limit = 25, platform = 'youtube') {
   const query = String(rawQuery || '').trim();
   const count = Math.min(25, Math.max(1, Math.floor(Number(limit) || 25)));
 
@@ -200,7 +201,13 @@ async function searchTracks(rawQuery, requestedBy, limit = 25) {
     throw new Error('Provide a song title or URL.');
   }
   if (isDirectUrl(query)) {
-    return [await fetchTrackInfo(query, query, requestedBy, 'direct')];
+    const resolved = await resolvePlatformUrl(query, requestedBy);
+    if (!resolved.native) return resolved.tracks;
+    return [await fetchTrackInfo(resolved.url, query, requestedBy, resolved.source)];
+  }
+
+  if (platform === 'soundcloud') {
+    return fetchSearchResults(`scsearch${count}:${query}`, query, requestedBy, 'soundcloud', count);
   }
 
   try {
@@ -209,6 +216,17 @@ async function searchTracks(rawQuery, requestedBy, limit = 25) {
     console.warn(`[music] YouTube search failed (${ytError.message}); retrying on SoundCloud...`);
     return fetchSearchResults(`scsearch${count}:${query}`, query, requestedBy, 'soundcloud', count);
   }
+}
+
+async function resolveLazyStream(track) {
+  if (!track || !track.lazyResolve || track.streamUrl) return track;
+  const query = track.searchQuery || track.originalQuery || track.title;
+  const resolved = await resolveTrack(query, track.requestedBy);
+  track.streamUrl = resolved.webpageUrl;
+  track.fallbackQuery = query;
+  if (!track.durationSec && resolved.durationSec) track.durationSec = resolved.durationSec;
+  if (!track.thumbnail && resolved.thumbnail) track.thumbnail = resolved.thumbnail;
+  return track;
 }
 
 async function resolveTrack(rawQuery, requestedBy) {
@@ -476,10 +494,12 @@ function createAudioStream(queue, track) {
   const ytdlp = spawn(
     config.ytdlpPath,
     [
-      '-f', 'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best',
+      '-f', 'bestaudio[acodec=opus]/bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best',
+      '--retries', '3',
+      '--fragment-retries', '3',
       '-o', '-',
       ...buildYtdlpBaseArgs(),
-      track.webpageUrl,
+      track.streamUrl || track.webpageUrl,
     ],
     { stdio: ['ignore', 'pipe', 'pipe'] }
   );
@@ -490,8 +510,13 @@ function createAudioStream(queue, track) {
       '-loglevel', 'error',
       '-i', 'pipe:0',
       '-vn',
+      '-af', 'highpass=f=20,alimiter=limit=0.95',
       '-c:a', 'libopus',
-      '-b:a', '128k',
+      '-b:a', '192k',
+      '-vbr', 'on',
+      '-compression_level', '10',
+      '-application', 'audio',
+      '-frame_duration', '20',
       '-ar', '48000',
       '-ac', '2',
       '-f', 'ogg',
@@ -678,6 +703,7 @@ async function playNext(queue) {
   recordPlayedUrl(queue, nextTrack.webpageUrl);
 
   try {
+    await resolveLazyStream(nextTrack);
     const resource = createAudioStream(queue, nextTrack);
     queue.player.play(resource);
     startProgressTicker(queue);
@@ -814,8 +840,29 @@ async function enqueueResolvedTrack(guild, voiceChannel, textChannel, track) {
 }
 
 async function enqueue(guild, voiceChannel, textChannel, rawQuery, requestedBy) {
+  if (isDirectUrl(rawQuery)) {
+    const resolved = await resolvePlatformUrl(rawQuery, requestedBy);
+    if (!resolved.native) {
+      const [first, ...rest] = resolved.tracks;
+      const firstResult = await enqueueResolvedTrack(guild, voiceChannel, textChannel, first);
+      if (rest.length > 0) {
+        const queue = getQueue(guild.id);
+        if (queue) {
+          queue.tracks.push(...rest);
+        }
+      }
+      return {
+        ...firstResult,
+        addedCount: resolved.tracks.length,
+        playlistName: resolved.playlistName || null,
+      };
+    }
+    const track = await fetchTrackInfo(resolved.url, rawQuery, requestedBy, resolved.source);
+    return { ...(await enqueueResolvedTrack(guild, voiceChannel, textChannel, track)), addedCount: 1, playlistName: null };
+  }
+
   const track = await resolveTrack(rawQuery, requestedBy);
-  return enqueueResolvedTrack(guild, voiceChannel, textChannel, track);
+  return { ...(await enqueueResolvedTrack(guild, voiceChannel, textChannel, track)), addedCount: 1, playlistName: null };
 }
 
 function skip(guildId) {
@@ -998,6 +1045,7 @@ module.exports = {
   isDirectUrl,
   moveTrackToTop,
   normalizeSearchEntry,
+  resolveLazyStream,
   resolvePersistentCard,
   searchTracks,
   toggleAutoplay,

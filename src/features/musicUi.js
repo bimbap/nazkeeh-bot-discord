@@ -165,6 +165,8 @@ function buildLiveNowPlayingPayload({
   paused = false,
   addedTrack = null,
   addedPosition = 0,
+  addedCount = 1,
+  playlistName = null,
 }) {
   const active = track || queue?.current;
   if (!active) return buildPlaybackEndedPayload('Nothing playing.');
@@ -181,9 +183,11 @@ function buildLiveNowPlayingPayload({
     : '';
   const progressLine = `${buildPlaybackBar(elapsedSec, active.durationSec)}${endsNote}`;
   const statusLine = `${progressLine}\n${formatSourceLabel(active.source)} · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\` · Autoplay \`${queue?.autoplay ? 'ON' : 'OFF'}\``;
-  const addedNote = addedTrack
-    ? `\nQueued \`#${addedPosition}\` — **${truncateText(addedTrack.title, 60)}**`
-    : '';
+  const addedNote = addedCount > 1
+    ? `\nQueued \`${addedCount}\` track(s) from **${truncateText(playlistName || 'Playlist', 60)}**`
+    : addedTrack
+      ? `\nQueued \`#${addedPosition}\` — **${truncateText(addedTrack.title, 60)}**`
+      : '';
 
   const upcomingTracks = Array.isArray(queue?.tracks) ? queue.tracks : [];
   let queueSection = '**Up Next**\nNo upcoming tracks. Add more with `/music play` or `n!play`.';
@@ -381,6 +385,7 @@ function buildMusicQuickSelect(autoplayEnabled = false) {
       { label: 'Loop: Track', value: 'loop_track' },
       { label: 'Loop: Queue', value: 'loop_queue' },
       { label: autoplayEnabled ? 'Autoplay: Turn Off' : 'Autoplay: Turn On', value: 'autoplay_toggle' },
+      { label: 'Show Lyrics', value: 'show_lyrics' },
     ]);
 
   return new ActionRowBuilder().addComponents(select);

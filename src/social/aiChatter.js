@@ -7,7 +7,33 @@ const FALLBACK_MODEL = 'gemini-flash-lite-latest';
 const MAX_CONTEXT_MESSAGES = 6;
 const MAX_LINE_CHARS = 160;
 const MAX_REPLY_CHARS = 400;
+const AI_GUILD_RATE_LIMIT = 15;
+const AI_GUILD_WINDOW_MS = 60_000;
 const modeSwitchedAt = new Map();
+const guildAiHits = new Map();
+
+function consumeGuildAiQuota(guildId, now = Date.now()) {
+  if (!guildId) return true;
+  const cutoff = now - AI_GUILD_WINDOW_MS;
+  const prev = guildAiHits.get(guildId) || [];
+  const active = prev.filter((ts) => ts > cutoff);
+  if (active.length >= AI_GUILD_RATE_LIMIT) {
+    guildAiHits.set(guildId, active);
+    return false;
+  }
+  active.push(now);
+  guildAiHits.set(guildId, active);
+  if (guildAiHits.size > 500) {
+    const oldest = guildAiHits.keys().next().value;
+    if (oldest) guildAiHits.delete(oldest);
+  }
+  return true;
+}
+
+function resetGuildAiQuota(guildId = null) {
+  if (guildId) guildAiHits.delete(guildId);
+  else guildAiHits.clear();
+}
 
 function markModeSwitched(guildId) {
   if (!guildId) return;
@@ -97,12 +123,12 @@ function truncateLine(text, max = MAX_LINE_CHARS) {
   return `${clean.slice(0, max - 1)}…`;
 }
 
-async function fetchRecentChannelContext(channel, currentMessageId, botId, guildId) {
+async function fetchRecentChannelContext(channel, currentMessageId, botId, guildId, persistedSwitchMs = 0) {
   if (!channel?.messages?.fetch) return [];
   const fetched = await channel.messages.fetch({ limit: MAX_CONTEXT_MESSAGES }).catch(() => null);
   if (!fetched || typeof fetched.values !== 'function') return [];
 
-  const switchCutoff = guildId ? (modeSwitchedAt.get(guildId) || 0) : 0;
+  const switchCutoff = Math.max(guildId ? (modeSwitchedAt.get(guildId) || 0) : 0, Number(persistedSwitchMs) || 0);
   const ordered = [...fetched.values()]
     .filter((m) => {
       if (m.id === currentMessageId) return false;
@@ -151,9 +177,14 @@ async function generateAiReply({
   botName = 'Nazkeeh Guard',
   mode = 'tongkrongan',
   isAmbientGreeting = false,
+  modeSwitchedAtMs = 0,
   timeoutMs = 8_000,
 }) {
   if (!config.geminiApiKey || !message) return null;
+  if (message.guild?.id && !consumeGuildAiQuota(message.guild.id)) {
+    console.warn(`[ai] Guild ${message.guild.id} hit ${AI_GUILD_RATE_LIMIT}/min cap — falling back to contextIndex`);
+    return null;
+  }
 
   const botId = message.client?.user?.id;
   const speakerName = message.member?.displayName || message.author?.username || 'Member';
@@ -164,11 +195,20 @@ async function generateAiReply({
   if (!cleanedMessage) return null;
 
   const safeMode = ['santai', 'campur', 'tongkrongan'].includes(mode) ? mode : 'tongkrongan';
-  const contextLines = await fetchRecentChannelContext(message.channel, message.id, botId, message.guild?.id);
+  const contextLines = await fetchRecentChannelContext(
+    message.channel,
+    message.id,
+    botId,
+    message.guild?.id,
+    modeSwitchedAtMs
+  );
   let repliedSnippet = '';
   if (message.reference?.messageId && message.channel?.messages?.cache) {
     const refMsg = message.channel.messages.cache.get(message.reference.messageId);
-    const switchCutoff = message.guild?.id ? (modeSwitchedAt.get(message.guild.id) || 0) : 0;
+    const switchCutoff = Math.max(
+      message.guild?.id ? (modeSwitchedAt.get(message.guild.id) || 0) : 0,
+      Number(modeSwitchedAtMs) || 0
+    );
     const isStaleBotReply = switchCutoff > 0 && refMsg?.author?.id === botId && (refMsg.createdTimestamp || 0) < switchCutoff;
     if (refMsg?.content && !isStaleBotReply) {
       const refAuthor = refMsg.author?.id === botId ? 'You' : (refMsg.author?.username || 'Member');
@@ -232,8 +272,11 @@ async function generateAiReply({
 }
 
 module.exports = {
+  AI_GUILD_RATE_LIMIT,
   buildSystemPrompt,
+  consumeGuildAiQuota,
   markModeSwitched,
+  resetGuildAiQuota,
   sanitizeAiOutput,
   generateAiReply,
 };

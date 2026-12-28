@@ -70,6 +70,8 @@ async function handleMusicRequestMessage(message, settings) {
       paused,
       addedTrack: result.startedImmediately ? null : result.track,
       addedPosition: result.position,
+      addedCount: result.addedCount || 1,
+      playlistName: result.playlistName || null,
     });
     await syncNowPlayingMessage(message.guild.id, payload);
   } catch (error) {

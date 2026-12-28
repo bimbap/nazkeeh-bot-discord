@@ -111,6 +111,9 @@ async function handleChatter(message, now, settings) {
     if (now < (mentionCooldowns.get(mKey) || 0)) return;
 
     const mode = ['santai', 'campur'].includes(settings?.chatter_mode) ? settings.chatter_mode : 'tongkrongan';
+    const modeSwitchedAtMs = settings?.chatter_mode_switched_at
+      ? new Date(settings.chatter_mode_switched_at).getTime()
+      : 0;
     const stripped = String(message.content || '').replace(/<@!?\d+>/g, '').trim();
     const willCallAi = Boolean(config.geminiApiKey && settings?.ai_chatter_enabled !== false && stripped.length > 0);
     let replyText = null;
@@ -123,6 +126,7 @@ async function handleChatter(message, now, settings) {
         message,
         botName: message.client.user?.username || 'Nazkeeh Guard',
         mode,
+        modeSwitchedAtMs,
       });
       if (!replyText) {
         replyText = generateMentionReply(message.content, {
@@ -167,6 +171,9 @@ async function handleChatter(message, now, settings) {
       pruneMap(ambientChannelCooldowns, now, 2000);
 
       const mode = ['santai', 'campur'].includes(settings?.chatter_mode) ? settings.chatter_mode : 'tongkrongan';
+      const modeSwitchedAtMs = settings?.chatter_mode_switched_at
+        ? new Date(settings.chatter_mode_switched_at).getTime()
+        : 0;
       let replyText = null;
       if (config.geminiApiKey && settings?.ai_chatter_enabled !== false) {
         await message.channel.sendTyping().catch(() => {});
@@ -175,6 +182,7 @@ async function handleChatter(message, now, settings) {
           botName: message.client.user?.username || 'Nazkeeh Guard',
           mode,
           isAmbientGreeting: true,
+          modeSwitchedAtMs,
         });
       }
       if (!replyText) {

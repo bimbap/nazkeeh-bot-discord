@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.18.0** Multi-platform music (**Spotify**, **Apple Music**, **YT Music**, **SoundCloud**, **JOOX**, **Deezer**, **YouTube**), **192k VBR Opus** studio audio, separate **Lyrics** card (`Show Lyrics` / `/music lyrics` / `n!lyrics`) with optional ID translation, detailed `Created at` / `Joined at` dates in `/user` & `/myinfo`, per-guild AI rate cap (`15/min`), and persisted mode-switch isolation.',
         '**v3.17.0** Added adaptive **`/chatter mode campur`** (warm & helpful when chill, sharp `gua/lu` banter when provoked/dared, temp `0.8`) and stacked the animated GIF avatar cleanly above the animated banner in `README.md`.',
         '**v3.16.5** QA cleanup: removed 7 unused imports across `interactionCreate.js` & `router.js`, polished README hero (side-by-side avatar + banner, centered capitalized badges), and synced architecture docs.',
         '**v3.16.4** Replaced inline status dots with clean colon + monospace badges (`ON` / `OFF` / `ONLINE` / `OFFLINE`) across all config & status cards (kept the round cursor on the music bar).',
-        '**v3.16.3** Isolated AI context history on `/chatter mode` switch (`markModeSwitched`) to stop tone bleed, and sharpened `santai` (`aku/kamu`, warm/helpful, temp `0.65`) vs `tongkrongan` (`gua/lu`, savage banter, temp `0.95`).',
       ],
       footer: `v${BOT_VERSION}`,
     });

@@ -7,7 +7,7 @@ const {
   StringSelectMenuBuilder,
 } = require('discord.js');
 const { getUserLevel, getWarnings } = require('../db/repository');
-const { buildProgressBar } = require('../utils/format');
+const { buildProgressBar, formatCreatedDetail, formatJoinedDetail } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const KEY_PERMISSIONS = [
@@ -46,8 +46,6 @@ function buildUserInspectMenu(userId, { canViewWarnings = false } = {}) {
 async function buildUserProfileContainer(guild, user) {
   const member = await guild.members.fetch(user.id).catch(() => null);
   const avatarUrl = user.displayAvatarURL({ size: 512 });
-  const createdTs = Math.floor(user.createdTimestamp / 1000);
-  const joinedTs = member?.joinedTimestamp ? Math.floor(member.joinedTimestamp / 1000) : null;
 
   const rolesList = member
     ? member.roles.cache
@@ -63,7 +61,7 @@ async function buildUserProfileContainer(guild, user) {
     header: `## ${member ? member.displayName : user.globalName || user.username}\n**Tag** ${user.tag} · ${user.bot ? 'Bot' : 'Member'}`,
     thumbnailUrl: avatarUrl,
     sections: [
-      `**Created** <t:${createdTs}:R>\n**Joined** ${joinedTs ? `<t:${joinedTs}:R>` : 'Not in server'}`,
+      `**Created at**\n${formatCreatedDetail(user.createdTimestamp)}\n**Joined at**\n${formatJoinedDetail(member?.joinedTimestamp, guild.createdTimestamp)}`,
       `**Highest** ${highestRole}\n**Roles (${roleCount})** ${topRoles || 'None'}`,
     ],
     footer: `ID ${user.id}`,

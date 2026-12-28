@@ -62,6 +62,13 @@ const {
   updateSearchSession,
 } = require('../features/musicUi');
 const {
+  buildLyricsPayload,
+  createLyricsSession,
+  fetchLyrics,
+  getLyricsSession,
+  translateLyricsPage,
+} = require('../features/lyrics');
+const {
   enqueue,
   enqueueResolvedTrack,
   extendIdleSession,
@@ -442,6 +449,8 @@ async function handleMusicSearchModal(interaction) {
         paused,
         addedTrack: result.startedImmediately ? null : result.track,
         addedPosition: result.position,
+        addedCount: result.addedCount || 1,
+        playlistName: result.playlistName || null,
       });
       if (session.ephemeralPicker || queue?.persistentCardMessage) {
         if (queue?.persistentCardMessage || queue?.nowPlayingMessage) {
@@ -562,6 +571,8 @@ async function handleMusicAddModal(interaction) {
         paused,
         addedTrack: result.startedImmediately ? null : result.track,
         addedPosition: result.position,
+        addedCount: result.addedCount || 1,
+        playlistName: result.playlistName || null,
       });
       if (queue?.persistentCardMessage || queue?.nowPlayingMessage) {
         await syncNowPlayingMessage(interaction.guildId, livePayload);
@@ -833,6 +844,8 @@ async function handleSelectMenu(interaction) {
         paused,
         addedTrack: result.startedImmediately ? null : result.track,
         addedPosition: result.position,
+        addedCount: result.addedCount || 1,
+        playlistName: result.playlistName || null,
       });
       if (session.ephemeralPicker || queue?.persistentCardMessage) {
         if (queue?.persistentCardMessage || queue?.nowPlayingMessage) {
@@ -881,6 +894,17 @@ async function handleSelectMenu(interaction) {
     const queue = getQueue(interaction.guildId);
     if (!queue || !queue.current) {
       await interaction.reply({ content: 'No active session.', flags: EPHEMERAL });
+      return;
+    }
+    if (value === 'show_lyrics') {
+      await interaction.deferReply({ flags: EPHEMERAL });
+      const result = await fetchLyrics(queue.current.title, queue.current.durationSec || 0);
+      if (!result) {
+        await interaction.editReply({ content: `No lyrics found for **${queue.current.title}**.` });
+        return;
+      }
+      const session = createLyricsSession({ ownerId: interaction.user.id, ...result });
+      await interaction.editReply(buildLyricsPayload(session));
       return;
     }
     setNowPlayingMessage(interaction.guildId, interaction.message);
@@ -1017,6 +1041,37 @@ module.exports = {
       const id = interaction.customId;
       try {
         if (id.startsWith('music_pick_cancel:')) await handleMusicPickCancel(interaction);
+        else if (id.startsWith('lyrics_page:')) {
+          const [, sessionId, pageStr] = id.split(':');
+          const session = getLyricsSession(sessionId);
+          if (!session) {
+            await interaction.reply({ content: 'Lyrics session expired. Run `/music lyrics` again.', flags: EPHEMERAL });
+          } else {
+            session.page = Number.parseInt(pageStr, 10) || 0;
+            await interaction.update(buildLyricsPayload(session));
+          }
+        } else if (id.startsWith('lyrics_tr:')) {
+          const sessionId = id.slice('lyrics_tr:'.length);
+          const session = getLyricsSession(sessionId);
+          if (!session) {
+            await interaction.reply({ content: 'Lyrics session expired. Run `/music lyrics` again.', flags: EPHEMERAL });
+          } else if (session.showingTranslation) {
+            session.showingTranslation = false;
+            await interaction.update(buildLyricsPayload(session));
+          } else {
+            await interaction.deferUpdate();
+            if (!session.translatedPages[session.page]) {
+              const translated = await translateLyricsPage(session.pages[session.page]);
+              if (!translated) {
+                await interaction.followUp({ content: 'Translation failed right now. Try again shortly.', flags: EPHEMERAL });
+                return;
+              }
+              session.translatedPages[session.page] = translated;
+            }
+            session.showingTranslation = true;
+            await interaction.editReply(buildLyricsPayload(session));
+          }
+        }
         else if (id.startsWith('music_search_page:')) await handleMusicSearchPage(interaction);
         else if (id.startsWith('music_search_again:')) await handleMusicSearchAgain(interaction);
         else if (id.startsWith('music_idle_stay:')) await handleMusicIdleStay(interaction);
