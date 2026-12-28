@@ -81,6 +81,7 @@ async function getGuildSettings(guildId) {
             temp_vc_channel_id, temp_vc_category_id, command_prefix,
             starboard_channel_id, starboard_threshold,
             automod_anti_invite, automod_max_mentions, automod_bad_words,
+            automod_flood_limit, automod_flood_window_sec, automod_flood_timeout_min,
             ticket_category_id, ticket_support_role_id, updated_at
      FROM discord_bot.guild_settings
      WHERE guild_id = $1`,
@@ -796,6 +797,27 @@ async function setAutomodMaxMentions(guildId, max) {
   return res.rows[0];
 }
 
+async function setAutomodFlood(guildId, limit, windowSec = 5, timeoutMin = 0) {
+  const rawLimit = Math.floor(Number(limit) || 0);
+  const safeLimit = rawLimit <= 0 ? 0 : Math.min(20, Math.max(3, rawLimit));
+  const safeWindow = Math.min(30, Math.max(2, Math.floor(Number(windowSec) || 5)));
+  const safeTimeout = Math.min(60, Math.max(0, Math.floor(Number(timeoutMin) || 0)));
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (
+       guild_id, automod_flood_limit, automod_flood_window_sec, automod_flood_timeout_min, updated_at
+     )
+     VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       automod_flood_limit = EXCLUDED.automod_flood_limit,
+       automod_flood_window_sec = EXCLUDED.automod_flood_window_sec,
+       automod_flood_timeout_min = EXCLUDED.automod_flood_timeout_min,
+       updated_at = NOW()
+     RETURNING guild_id, automod_flood_limit, automod_flood_window_sec, automod_flood_timeout_min`,
+    [guildId, safeLimit, safeWindow, safeTimeout]
+  );
+  return res.rows[0];
+}
+
 async function addAutomodBadWord(guildId, word) {
   const clean = String(word || '').trim().toLowerCase().slice(0, 40);
   if (!clean) throw new Error('Word cannot be empty.');
@@ -1054,6 +1076,7 @@ module.exports = {
   getStarboardEntry,
   upsertStarboardEntry,
   setAutomodAntiInvite,
+  setAutomodFlood,
   setAutomodMaxMentions,
   addAutomodBadWord,
   removeAutomodBadWord,

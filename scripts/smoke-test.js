@@ -9,7 +9,7 @@ const { StreamType, createAudioResource, generateDependencyReport } = require('@
 const { loadCommands, loadEvents } = require('../src/utils/loader');
 const { buildHelpMenu, autocomplete: helpAutocomplete } = require('../src/commands/help');
 const { autocomplete: tagAutocomplete } = require('../src/commands/tag');
-const { evaluateAutomod } = require('../src/features/automod');
+const { evaluateAutomod, evaluateFlood, resetFloodTracker } = require('../src/features/automod');
 const { buildUserInspectMenu } = require('../src/commands/user');
 const { parsePrefixCommand } = require('../src/prefix/router');
 const { checkModHierarchy } = require('../src/utils/permissions');
@@ -100,6 +100,19 @@ function runSmokeTest() {
   assert.equal(evaluateAutomod({ content: 'ping', mentions: { users: { size: 4 }, roles: { size: 0 } } }, amCfg).triggered, true);
   assert.equal(evaluateAutomod({ content: 'contains SPAMWORD inside' }, amCfg).triggered, true);
   assert.equal(evaluateAutomod({ content: 'hello friendly world', mentions: { users: { size: 1 }, roles: { size: 0 } } }, amCfg).triggered, false);
+
+  // Opt-in anti-spam (flood) sliding-window checks (OFF by default)
+  resetFloodTracker();
+  for (let i = 0; i < 6; i += 1) {
+    assert.equal(evaluateFlood('g1', 'u1', { automod_flood_limit: 0 }, 1000 + i * 100).triggered, false);
+  }
+  const floodCfg = { automod_flood_limit: 4, automod_flood_window_sec: 5, automod_flood_timeout_min: 1 };
+  assert.equal(evaluateFlood('g1', 'u2', floodCfg, 1000).triggered, false);
+  assert.equal(evaluateFlood('g1', 'u2', floodCfg, 2000).triggered, false);
+  assert.equal(evaluateFlood('g1', 'u2', floodCfg, 3000).triggered, false);
+  assert.equal(evaluateFlood('g1', 'u2', floodCfg, 4000).triggered, true);
+  assert.equal(evaluateFlood('g1', 'u2', floodCfg, 9001).triggered, false);
+  resetFloodTracker();
 
   // Ensure repo link is NOT exposed inside /bot command
   const botSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'bot.js'), 'utf8');
@@ -216,6 +229,9 @@ function runSmokeTest() {
   assert.ok(schemaSql.includes('ambient_chatter_enabled'), 'schema.sql missing ambient_chatter_enabled');
   assert.ok(schemaSql.includes('image_url'), 'schema.sql missing image_url');
   assert.ok(schemaSql.includes('command_prefix'), 'schema.sql missing command_prefix');
+  assert.ok(schemaSql.includes('automod_flood_limit INTEGER NOT NULL DEFAULT 0'), 'schema.sql missing automod_flood_limit default 0');
+  assert.ok(schemaSql.includes('automod_flood_window_sec'), 'schema.sql missing automod_flood_window_sec');
+  assert.ok(schemaSql.includes('automod_flood_timeout_min'), 'schema.sql missing automod_flood_timeout_min');
 
   // Components V2 Container check (no ASCII dash dividers!)
   const sampleJson = buildContainer({

@@ -21,7 +21,7 @@ const GROUPS = [
   { key: 'poll', label: 'Polls', summary: '`/poll` — Button polls (2–4 options)', requiredPerm: null },
   { key: 'fun', label: 'Fun', summary: '`/fun [menu]` — AFK, Gun, 8-Ball, Flip, RPS, Color', requiredPerm: null },
   { key: 'mod', label: 'Moderation', summary: '`/mod` — Warn, Purge, Softban, Timeout, Kick, Ban, Lock, Announce', requiredPerm: PermissionFlagsBits.ModerateMembers },
-  { key: 'automod', label: 'Auto-Mod', summary: '`/automod` — Invites, Mentions, Blocked words', requiredPerm: PermissionFlagsBits.ManageGuild },
+  { key: 'automod', label: 'Auto-Mod', summary: '`/automod` — Invites, Mentions, Anti-Spam, Blocked words', requiredPerm: PermissionFlagsBits.ManageGuild },
   { key: 'setup', label: 'Setup', summary: '`/setup` — Prefix, Welcome, Goodbye, Starboard, Self-Roles, Tickets', requiredPerm: PermissionFlagsBits.ManageGuild },
   { key: 'chatter', label: 'Chatter', summary: '`/chatter` — Toggles, triggers & tags', requiredPerm: PermissionFlagsBits.ManageGuild },
   { key: 'giveaway', label: 'Giveaways', summary: '`/giveaway` — Start, End, Reroll', requiredPerm: PermissionFlagsBits.ManageGuild },

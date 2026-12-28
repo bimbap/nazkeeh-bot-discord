@@ -6,6 +6,7 @@ const {
   getGuildSettings,
   removeAutomodBadWord,
   setAutomodAntiInvite,
+  setAutomodFlood,
   setAutomodMaxMentions,
 } = require('../db/repository');
 const { invalidateChatterCache } = require('../social/cache');
@@ -28,6 +29,14 @@ module.exports = {
         .setName('mentions')
         .setDescription('Max user/role mentions per message (0 disables).')
         .addIntegerOption((opt) => opt.setName('max').setDescription('Limit (0-20).').setMinValue(0).setMaxValue(20).setRequired(true))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('spam')
+        .setDescription('Configure rapid-message anti-spam (0 disables; off by default).')
+        .addIntegerOption((opt) => opt.setName('limit').setDescription('Max msgs in window (0 disables, or 3-20).').setMinValue(0).setMaxValue(20).setRequired(true))
+        .addIntegerOption((opt) => opt.setName('seconds').setDescription('Time window in seconds (2-30, default 5).').setMinValue(2).setMaxValue(30))
+        .addIntegerOption((opt) => opt.setName('timeout_min').setDescription('Optional timeout in minutes (0-60, default 0).').setMinValue(0).setMaxValue(60))
     )
     .addSubcommand((sub) =>
       sub
@@ -70,6 +79,28 @@ module.exports = {
       return;
     }
 
+    if (sub === 'spam') {
+      const limit = interaction.options.getInteger('limit', true);
+      if (limit > 0 && limit < 3) {
+        await interaction.reply({
+          content: 'Set `limit` to `0` to disable, or between `3` and `20`.',
+          flags: EPHEMERAL,
+        });
+        return;
+      }
+      const seconds = interaction.options.getInteger('seconds') ?? 5;
+      const timeoutMin = interaction.options.getInteger('timeout_min') ?? 0;
+      const saved = await setAutomodFlood(guildId, limit, seconds, timeoutMin);
+      invalidateChatterCache(guildId);
+      await interaction.reply({
+        content: saved.automod_flood_limit === 0
+          ? 'Anti-spam disabled.'
+          : `Anti-spam enabled: \`${saved.automod_flood_limit}\` msgs / \`${saved.automod_flood_window_sec}s\`${saved.automod_flood_timeout_min > 0 ? ` · timeout \`${saved.automod_flood_timeout_min}m\`` : ''}.`,
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+
     if (sub === 'word-add') {
       const word = interaction.options.getString('word', true);
       try {
@@ -97,11 +128,17 @@ module.exports = {
     const settings = await getGuildSettings(guildId);
     const words = Array.isArray(settings?.automod_bad_words) ? settings.automod_bad_words : [];
     const maxMentions = Number(settings?.automod_max_mentions) || 0;
+    const floodLimit = Number(settings?.automod_flood_limit) || 0;
+    const floodWindow = Number(settings?.automod_flood_window_sec) || 5;
+    const floodTimeout = Number(settings?.automod_flood_timeout_min) || 0;
+    const floodLabel = floodLimit > 0
+      ? `● \`${floodLimit}\` msgs / \`${floodWindow}s\`${floodTimeout > 0 ? ` · timeout \`${floodTimeout}m\`` : ''}`
+      : '○ Off';
     const container = buildContainer({
       color: COLORS.BRAND,
       header: '## Auto-Mod',
       sections: [
-        `**Anti-Invite** ${settings?.automod_anti_invite ? '● On' : '○ Off'}\n**Max Mentions** ${maxMentions > 0 ? `\`${maxMentions}\`` : '○ Off'}\n**Blocked Words** \`${words.length}/50\``,
+        `**Anti-Invite** ${settings?.automod_anti_invite ? '● On' : '○ Off'}\n**Max Mentions** ${maxMentions > 0 ? `\`${maxMentions}\`` : '○ Off'}\n**Anti-Spam** ${floodLabel}\n**Blocked Words** \`${words.length}/50\``,
         words.length > 0 ? words.map((w) => `\`${w}\``).join(' · ').slice(0, 3500) : 'No blocked words configured.',
       ],
       footer: 'Staff bypasses auto-mod automatically',

@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS discord_bot.guild_settings (
   automod_anti_invite BOOLEAN NOT NULL DEFAULT FALSE,
   automod_max_mentions INTEGER NOT NULL DEFAULT 0,
   automod_bad_words JSONB NOT NULL DEFAULT '[]'::jsonb,
+  automod_flood_limit INTEGER NOT NULL DEFAULT 0,
+  automod_flood_window_sec INTEGER NOT NULL DEFAULT 5,
+  automod_flood_timeout_min INTEGER NOT NULL DEFAULT 0,
   ticket_category_id VARCHAR(32),
   ticket_support_role_id VARCHAR(32),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -79,6 +82,15 @@ ALTER TABLE discord_bot.guild_settings
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS automod_bad_words JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS automod_flood_limit INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS automod_flood_window_sec INTEGER NOT NULL DEFAULT 5;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS automod_flood_timeout_min INTEGER NOT NULL DEFAULT 0;
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS ticket_category_id VARCHAR(32);

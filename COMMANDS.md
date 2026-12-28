@@ -27,7 +27,7 @@ Visible only to members with the required Discord permissions.
 | Command | Required Permission | Actions |
 |---|---|---|
 | `/mod` | `Moderate Members` *(per-action checks apply)* | `warn-add`, `warn-list`, `warn-clear`, `purge`, `timeout`, `untimeout`, `kick`, `ban`, `unban`, `softban`, `moderations`, `listmods`, `announce`, `broadcast`, `say`, `slowmode`, `lock`, `unlock`, `nick`, `role`, `addemoji`, `embed` |
-| `/automod` | `Manage Server` | `status`, `invites`, `mentions`, `word-add`, `word-remove` |
+| `/automod` | `Manage Server` | `status`, `invites`, `mentions`, `spam`, `word-add`, `word-remove` |
 | `/setup` | `Manage Server` | `status`, `prefix-set`, `welcome-set/disable`, `goodbye-set/disable`, `auditlog-set/disable`, `autorole-set/disable`, `tempvc-set/disable`, `starboard-set/disable`, `selfrole-add/remove`, `level-reward-add/remove`, `xp-ignore/unignore`, `rolepanel`, `verify-panel`, `ticket-panel` |
 | `/chatter` | `Manage Server` | `toggle`, `ambient-toggle`, `add`, `remove`, `list`, `tag-set`, `tag-delete` |
 | `/giveaway` | `Manage Server` | `start`, `end`, `reroll` |
