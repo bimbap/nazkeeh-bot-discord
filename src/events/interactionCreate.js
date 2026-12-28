@@ -38,7 +38,23 @@ const {
   buildUserWarningsContainer,
 } = require('../commands/user');
 const { buildLeaderboardContainer, buildLeaderboardMenu } = require('../commands/level');
-const { setLoop, setVolume, shuffle, skip, stop, togglePause } = require('../music/manager');
+const {
+  buildMusicControlRow,
+  buildMusicQuickSelect,
+  buildMusicTrackContainer,
+  deleteSearchSession,
+  getSearchSession,
+} = require('../features/musicUi');
+const {
+  enqueueResolvedTrack,
+  getQueue,
+  setLoop,
+  setVolume,
+  shuffle,
+  skip,
+  stop,
+  togglePause,
+} = require('../music/manager');
 const { COLORS, EPHEMERAL, V2_FLAG, buildContainer, v2Payload } = require('../ui/v2');
 
 async function handleVerifyRole(interaction) {
@@ -256,6 +272,31 @@ function canControlMusic(interaction) {
   return false;
 }
 
+async function handleMusicPickCancel(interaction) {
+  const sessionId = interaction.customId.slice('music_pick_cancel:'.length);
+  const session = getSearchSession(sessionId);
+  if (!session) {
+    await interaction.reply({ content: 'This search has expired.', flags: EPHEMERAL });
+    return;
+  }
+  if (interaction.user.id !== session.ownerId) {
+    await interaction.reply({ content: 'Only the requester can cancel this search.', flags: EPHEMERAL });
+    return;
+  }
+  deleteSearchSession(sessionId);
+  const safeQuery = session.query.slice(0, 80).replace(/`/g, "'");
+  await interaction.update(
+    v2Payload({
+      container: buildContainer({
+        color: COLORS.NEUTRAL,
+        header: '## Search Cancelled',
+        sections: [`Query: \`${safeQuery}\``],
+      }),
+      actionRows: [],
+    })
+  );
+}
+
 async function handleMusicButton(interaction) {
   if (!canControlMusic(interaction)) {
     await interaction.reply({
@@ -371,6 +412,73 @@ async function handleSelectMenu(interaction) {
     return;
   }
 
+  if (id.startsWith('music_pick:')) {
+    const sessionId = id.slice('music_pick:'.length);
+    const session = getSearchSession(sessionId);
+    if (!session) {
+      await interaction.reply({
+        content: 'This search has expired. Run `/music action:Play` again.',
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+    if (interaction.user.id !== session.ownerId) {
+      await interaction.reply({
+        content: 'Only the requester can pick a track from this search.',
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+    const index = Number.parseInt(value, 10);
+    const track = Number.isInteger(index) ? session.tracks[index] : null;
+    if (!track) {
+      await interaction.reply({ content: 'Invalid track selection.', flags: EPHEMERAL });
+      return;
+    }
+    const voiceChannel = interaction.member?.voice?.channel;
+    if (!voiceChannel) {
+      await interaction.reply({ content: 'Join a voice channel first.', flags: EPHEMERAL });
+      return;
+    }
+
+    deleteSearchSession(sessionId);
+    await interaction.deferUpdate();
+
+    try {
+      const result = await enqueueResolvedTrack(
+        interaction.guild,
+        voiceChannel,
+        interaction.channel,
+        track
+      );
+      const queue = getQueue(interaction.guildId);
+      const container = buildMusicTrackContainer({
+        result,
+        queue,
+        voiceChannelName: voiceChannel.name,
+        requesterName: interaction.user.username,
+      });
+      await interaction.editReply(
+        v2Payload({
+          container,
+          actionRows: result.startedImmediately ? [buildMusicControlRow(), buildMusicQuickSelect()] : [],
+        })
+      );
+    } catch (error) {
+      await interaction.editReply(
+        v2Payload({
+          container: buildContainer({
+            color: COLORS.DANGER,
+            header: '## Playback Failed',
+            sections: [error.message],
+          }),
+          actionRows: [],
+        })
+      );
+    }
+    return;
+  }
+
   if (id === 'music_quick') {
     if (!canControlMusic(interaction)) {
       await interaction.reply({
@@ -450,9 +558,12 @@ module.exports = {
     if (interaction.isStringSelectMenu()) {
       await handleSelectMenu(interaction).catch((error) => {
         console.error(`[select:${interaction.customId}]`, error.message);
-        interaction
-          .reply({ content: 'Something went wrong processing that menu.', flags: EPHEMERAL })
-          .catch(() => {});
+        const payload = { content: 'Something went wrong processing that menu.', flags: EPHEMERAL };
+        if (interaction.deferred || interaction.replied) {
+          interaction.followUp(payload).catch(() => {});
+        } else {
+          interaction.reply(payload).catch(() => {});
+        }
       });
       return;
     }
@@ -460,7 +571,8 @@ module.exports = {
     if (interaction.isButton()) {
       const id = interaction.customId;
       try {
-        if (id.startsWith('music_')) await handleMusicButton(interaction);
+        if (id.startsWith('music_pick_cancel:')) await handleMusicPickCancel(interaction);
+        else if (id.startsWith('music_')) await handleMusicButton(interaction);
         else if (id.startsWith('role_toggle:')) await handleRoleToggle(interaction);
         else if (id.startsWith('verify_role:')) await handleVerifyRole(interaction);
         else if (id === 'ticket_open') await handleTicketOpen(interaction);
@@ -470,9 +582,12 @@ module.exports = {
         else if (id === 'giveaway_join') await handleGiveawayJoin(interaction);
       } catch (error) {
         console.error(`[button:${id}]`, error.message);
-        await interaction
-          .reply({ content: 'Something went wrong with that button.', flags: EPHEMERAL })
-          .catch(() => {});
+        const payload = { content: 'Something went wrong with that button.', flags: EPHEMERAL };
+        if (interaction.deferred || interaction.replied) {
+          await interaction.followUp(payload).catch(() => {});
+        } else {
+          await interaction.reply(payload).catch(() => {});
+        }
       }
       return;
     }

@@ -25,6 +25,12 @@ const queues = new Map();
 function buildYtdlpBaseArgs() {
   return [
     '--no-playlist',
+    ...buildYtdlpSearchArgs(),
+  ];
+}
+
+function buildYtdlpSearchArgs() {
+  return [
     '--no-warnings',
     '--no-cache-dir',
     '--force-ipv4',
@@ -32,6 +38,10 @@ function buildYtdlpBaseArgs() {
     '--extractor-args', 'youtube:player_client=android,web_embedded,tv,web',
     ...buildCookieArgs(),
   ];
+}
+
+function isDirectUrl(rawQuery) {
+  return /^https?:\/\//i.test(String(rawQuery || '').trim());
 }
 
 function cleanTrackTitleForSearch(title) {
@@ -119,9 +129,80 @@ async function fetchTrackInfo(target, rawQuery, requestedBy, source) {
   };
 }
 
+function normalizeSearchEntry(entry, rawQuery, requestedBy, source) {
+  if (!entry || entry._type === 'playlist') return null;
+
+  const candidateUrl = entry.webpage_url || entry.original_url || entry.url || '';
+  let webpageUrl = '';
+  if (/^https?:\/\//i.test(candidateUrl)) {
+    webpageUrl = candidateUrl;
+  } else if (source === 'youtube') {
+    const id = entry.id || (typeof entry.url === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(entry.url) ? entry.url : '');
+    if (id) webpageUrl = `https://www.youtube.com/watch?v=${id}`;
+  }
+
+  if (!webpageUrl || /\/(channel|c|user|playlist)\b|\/@/i.test(webpageUrl)) {
+    return null;
+  }
+
+  const thumbnails = Array.isArray(entry.thumbnails) ? entry.thumbnails : [];
+  const lastThumb = thumbnails.length > 0 ? thumbnails[thumbnails.length - 1]?.url || null : null;
+
+  return {
+    title: entry.title || 'Unknown Title',
+    webpageUrl,
+    originalQuery: rawQuery,
+    durationSec: Number(entry.duration) || 0,
+    thumbnail: entry.thumbnail || lastThumb || null,
+    uploader: entry.channel || entry.uploader || entry.creator || '',
+    requestedBy,
+    source,
+  };
+}
+
+async function fetchSearchResults(target, rawQuery, requestedBy, source, limit = 5) {
+  const args = [
+    '--flat-playlist',
+    '--dump-single-json',
+    '--skip-download',
+    ...buildYtdlpSearchArgs(),
+    target,
+  ];
+
+  const data = await runCommandJson(config.ytdlpPath, args);
+  const rawEntries = Array.isArray(data.entries) ? data.entries : [data];
+  const tracks = rawEntries
+    .map((entry) => normalizeSearchEntry(entry, rawQuery, requestedBy, source))
+    .filter(Boolean)
+    .slice(0, limit);
+
+  if (tracks.length === 0) {
+    throw new Error('No playable tracks found for that query.');
+  }
+  return tracks;
+}
+
+async function searchTracks(rawQuery, requestedBy, limit = 5) {
+  const query = String(rawQuery || '').trim();
+  const count = Math.min(10, Math.max(1, Math.floor(Number(limit) || 5)));
+
+  if (!query) {
+    throw new Error('Provide a song title or URL.');
+  }
+  if (isDirectUrl(query)) {
+    return [await fetchTrackInfo(query, query, requestedBy, 'direct')];
+  }
+
+  try {
+    return await fetchSearchResults(`ytsearch${count}:${query}`, query, requestedBy, 'youtube', count);
+  } catch (ytError) {
+    console.warn(`[music] YouTube search failed (${ytError.message}); retrying on SoundCloud...`);
+    return fetchSearchResults(`scsearch${count}:${query}`, query, requestedBy, 'soundcloud', count);
+  }
+}
+
 async function resolveTrack(rawQuery, requestedBy) {
-  const isUrl = /^https?:\/\//i.test(rawQuery);
-  if (isUrl) {
+  if (isDirectUrl(rawQuery)) {
     return fetchTrackInfo(rawQuery, rawQuery, requestedBy, 'direct');
   }
 
@@ -436,8 +517,7 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
   return queue;
 }
 
-async function enqueue(guild, voiceChannel, textChannel, rawQuery, requestedBy) {
-  const track = await resolveTrack(rawQuery, requestedBy);
+async function enqueueResolvedTrack(guild, voiceChannel, textChannel, track) {
   const queue = getOrCreateQueue(guild, voiceChannel, textChannel);
 
   if (queue.connection.state.status !== VoiceConnectionStatus.Ready) {
@@ -458,6 +538,11 @@ async function enqueue(guild, voiceChannel, textChannel, rawQuery, requestedBy) 
   }
 
   return { track, startedImmediately: false, position: queue.tracks.length };
+}
+
+async function enqueue(guild, voiceChannel, textChannel, rawQuery, requestedBy) {
+  const track = await resolveTrack(rawQuery, requestedBy);
+  return enqueueResolvedTrack(guild, voiceChannel, textChannel, track);
 }
 
 function skip(guildId) {
@@ -600,6 +685,10 @@ function destroyAll() {
 
 module.exports = {
   cleanTrackTitleForSearch,
+  isDirectUrl,
+  normalizeSearchEntry,
+  searchTracks,
+  enqueueResolvedTrack,
   enqueue,
   skip,
   stop,

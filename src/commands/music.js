@@ -4,7 +4,9 @@ const { SlashCommandBuilder } = require('discord.js');
 const {
   enqueue,
   getQueue,
+  isDirectUrl,
   removeTrack,
+  searchTracks,
   setLoop,
   setVolume,
   shuffle,
@@ -12,13 +14,17 @@ const {
   stop,
   togglePause,
 } = require('../music/manager');
-const { buildMusicControlRow, buildMusicQuickSelect } = require('../features/musicUi');
+const {
+  buildMusicControlRow,
+  buildMusicQuickSelect,
+  buildMusicSearchComponents,
+  buildMusicSearchContainer,
+  buildMusicTrackContainer,
+  createSearchSession,
+  formatSourceLabel,
+} = require('../features/musicUi');
 const { formatDuration } = require('../utils/format');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
-
-function formatSourceLabel(source) {
-  return source ? source.charAt(0).toUpperCase() + source.slice(1) : 'Audio';
-}
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -60,7 +66,8 @@ module.exports = {
 
     if (sub === 'play') {
       const query = interaction.options.getString('query');
-      if (!query || !query.trim()) {
+      const trimmed = String(query || '').trim();
+      if (!trimmed) {
         await interaction.reply({
           content: 'Provide a song title or URL in `query`.',
           flags: EPHEMERAL,
@@ -77,26 +84,39 @@ module.exports = {
       await interaction.deferReply();
 
       try {
-        const result = await enqueue(
-          interaction.guild,
-          voiceChannel,
-          interaction.channel,
-          query,
-          interaction.user.tag
-        );
-        const queue = getQueue(interaction.guildId);
-        const container = buildContainer({
-          color: result.startedImmediately ? COLORS.MUSIC : COLORS.BRAND,
-          header: `## ${result.startedImmediately ? 'Now Playing' : `Queued #${result.position}`}\n[${result.track.title}](${result.track.webpageUrl})`,
-          thumbnailUrl: result.track.thumbnail,
-          sections: [
-            `\`${formatDuration(result.track.durationSec)}\` · ${formatSourceLabel(result.track.source)} · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\``,
-          ],
-          footer: `${voiceChannel.name} · Requested by ${interaction.user.username}`,
-        });
+        if (isDirectUrl(trimmed)) {
+          const result = await enqueue(
+            interaction.guild,
+            voiceChannel,
+            interaction.channel,
+            trimmed,
+            interaction.user.tag
+          );
+          const queue = getQueue(interaction.guildId);
+          const container = buildMusicTrackContainer({
+            result,
+            queue,
+            voiceChannelName: voiceChannel.name,
+            requesterName: interaction.user.username,
+          });
+          const rows = result.startedImmediately ? [buildMusicControlRow(), buildMusicQuickSelect()] : [];
+          await interaction.editReply(v2Payload({ container, actionRows: rows }));
+          return;
+        }
 
-        const rows = result.startedImmediately ? [buildMusicControlRow(), buildMusicQuickSelect()] : [];
-        await interaction.editReply(v2Payload({ container, actionRows: rows }));
+        const tracks = await searchTracks(trimmed, interaction.user.tag, 5);
+        const sessionId = createSearchSession({
+          ownerId: interaction.user.id,
+          guildId: interaction.guildId,
+          query: trimmed,
+          tracks,
+        });
+        await interaction.editReply(
+          v2Payload({
+            container: buildMusicSearchContainer(trimmed, tracks),
+            actionRows: buildMusicSearchComponents(sessionId, tracks),
+          })
+        );
       } catch (error) {
         await interaction.editReply({ content: `Playback failed: ${error.message}` });
       }

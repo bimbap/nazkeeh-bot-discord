@@ -32,7 +32,15 @@ const {
 } = require('../src/social/persona');
 const { buildPollButtons, buildPollContainer } = require('../src/features/poll');
 const { pickUniqueWinners } = require('../src/features/giveaway');
-const { buildMusicControlRow, buildMusicQuickSelect } = require('../src/features/musicUi');
+const {
+  buildMusicControlRow,
+  buildMusicQuickSelect,
+  buildMusicSearchComponents,
+  buildMusicSearchContainer,
+  createSearchSession,
+  deleteSearchSession,
+  getSearchSession,
+} = require('../src/features/musicUi');
 const { COLORS, buildContainer } = require('../src/ui/v2');
 
 function runSmokeTest() {
@@ -122,10 +130,60 @@ function runSmokeTest() {
   const statuses = getPresenceStatuses();
   assert.ok(statuses.length >= 3 && statuses.every((s) => typeof s.type === 'number' && typeof s.text === 'string'));
 
-  // Music manager exports & stdout regression check
+  // Music manager exports, search picker & stdout regression check
   assert.equal(typeof musicManager.shuffle, 'function');
   assert.equal(typeof musicManager.removeTrack, 'function');
   assert.equal(typeof musicManager.setVolume, 'function');
+  assert.equal(typeof musicManager.isDirectUrl, 'function');
+  assert.equal(typeof musicManager.searchTracks, 'function');
+  assert.equal(typeof musicManager.enqueueResolvedTrack, 'function');
+  assert.equal(musicManager.isDirectUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), true);
+  assert.equal(musicManager.isDirectUrl('radwimps yuzutsu'), false);
+  const ytNorm = musicManager.normalizeSearchEntry(
+    { id: 'L-tQ2lx27t8', title: 'Yuzutsu', duration: 245, channel: 'RADWIMPS' },
+    'yuzutsu',
+    'tester#0001',
+    'youtube'
+  );
+  assert.equal(ytNorm.webpageUrl, 'https://www.youtube.com/watch?v=L-tQ2lx27t8');
+  assert.equal(ytNorm.uploader, 'RADWIMPS');
+  assert.equal(
+    musicManager.normalizeSearchEntry(
+      { _type: 'playlist', url: 'https://www.youtube.com/playlist?list=PL123', title: 'Mix' },
+      'mix',
+      'tester#0001',
+      'youtube'
+    ),
+    null
+  );
+  assert.equal(
+    musicManager.normalizeSearchEntry(
+      { url: 'https://www.youtube.com/@SomeChannel', title: 'Channel' },
+      'ch',
+      'tester#0001',
+      'youtube'
+    ),
+    null
+  );
+  const sid = createSearchSession({
+    ownerId: 'u1',
+    guildId: 'g1',
+    query: 'yuzutsu',
+    tracks: [ytNorm],
+  });
+  assert.equal(getSearchSession(sid)?.ownerId, 'u1');
+  const searchCardJson = buildMusicSearchContainer('yuzutsu', [ytNorm]).toJSON();
+  assert.equal(searchCardJson.type, 17);
+  assert.ok(!JSON.stringify(searchCardJson).includes('───'));
+  const [pickRow, cancelRow] = buildMusicSearchComponents(sid, [ytNorm]);
+  const pickJson = pickRow.toJSON().components[0];
+  assert.equal(pickJson.custom_id, `music_pick:${sid}`);
+  assert.ok(pickJson.options[0].label.length <= 100);
+  assert.ok(pickJson.options[0].description.length <= 100);
+  assert.equal(cancelRow.toJSON().components[0].custom_id, `music_pick_cancel:${sid}`);
+  deleteSearchSession(sid);
+  assert.equal(getSearchSession(sid), null);
+
   const managerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'music', 'manager.js'), 'utf8');
   assert.ok(!managerSrc.includes("ffmpeg.stdout.on('data'"), 'Do not attach flowing data listener on ffmpeg.stdout');
   assert.equal(

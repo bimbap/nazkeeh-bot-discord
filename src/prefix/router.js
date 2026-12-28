@@ -31,10 +31,19 @@ const {
   buildUserWarningsContainer,
 } = require('../commands/user');
 const { buildLeaderboardContainer, buildLeaderboardMenu } = require('../commands/level');
-const { buildMusicControlRow, buildMusicQuickSelect } = require('../features/musicUi');
+const {
+  buildMusicControlRow,
+  buildMusicQuickSelect,
+  buildMusicSearchComponents,
+  buildMusicSearchContainer,
+  buildMusicTrackContainer,
+  createSearchSession,
+} = require('../features/musicUi');
 const {
   enqueue,
   getQueue,
+  isDirectUrl,
+  searchTracks,
   setLoop,
   setVolume,
   shuffle,
@@ -393,7 +402,7 @@ async function handlePrefixCommand(message, settings) {
   }
 
   // --- Music Commands ---
-  if (command === 'play' || command === 'p') {
+  if (command === 'play' || command === 'p' || command === 'search') {
     if (!rawArgs) {
       await message.reply(`Isi judul atau URL lagu dulu, contoh: \`${prefix}play RADWIMPS Yuzutsu\``).catch(() => {});
       return true;
@@ -404,21 +413,37 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     try {
-      const result = await enqueue(guild, voiceChannel, channel, rawArgs, author.tag);
-      const queue = getQueue(guild.id);
-      const container = buildContainer({
-        color: result.startedImmediately ? COLORS.MUSIC : COLORS.BRAND,
-        header: `## ${result.startedImmediately ? 'Now Playing' : `Queued #${result.position}`}\n[${result.track.title}](${result.track.webpageUrl})`,
-        thumbnailUrl: result.track.thumbnail,
-        sections: [
-          `\`${formatDuration(result.track.durationSec)}\` · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\``,
-        ],
-        footer: `${voiceChannel.name} · ${author.username}`,
+      if (command !== 'search' && isDirectUrl(rawArgs)) {
+        const result = await enqueue(guild, voiceChannel, channel, rawArgs, author.tag);
+        const queue = getQueue(guild.id);
+        const container = buildMusicTrackContainer({
+          result,
+          queue,
+          voiceChannelName: voiceChannel.name,
+          requesterName: author.username,
+        });
+        await message.reply({
+          ...v2Payload({
+            container,
+            actionRows: result.startedImmediately ? [buildMusicControlRow(), buildMusicQuickSelect()] : [],
+          }),
+          allowedMentions: { repliedUser: false },
+        }).catch(() => {});
+        return true;
+      }
+
+      await channel.sendTyping().catch(() => {});
+      const tracks = await searchTracks(rawArgs, author.tag, 5);
+      const sessionId = createSearchSession({
+        ownerId: author.id,
+        guildId: guild.id,
+        query: rawArgs,
+        tracks,
       });
       await message.reply({
         ...v2Payload({
-          container,
-          actionRows: result.startedImmediately ? [buildMusicControlRow(), buildMusicQuickSelect()] : [],
+          container: buildMusicSearchContainer(rawArgs, tracks),
+          actionRows: buildMusicSearchComponents(sessionId, tracks),
         }),
         allowedMentions: { repliedUser: false },
       }).catch(() => {});
