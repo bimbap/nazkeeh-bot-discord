@@ -1,7 +1,7 @@
 'use strict';
 
 const { Events } = require('discord.js');
-const { getGuildSettings } = require('../db/repository');
+const { getCachedGuildSettings } = require('../social/cache');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 module.exports = {
@@ -9,7 +9,7 @@ module.exports = {
 
   async execute(member) {
     try {
-      const settings = await getGuildSettings(member.guild.id);
+      const settings = await getCachedGuildSettings(member.guild.id);
       if (!settings) return;
 
       if (settings.auto_role_id) {
@@ -27,7 +27,7 @@ module.exports = {
 
       const template =
         settings.welcome_message ||
-        'Haloo {user}, selamat datang di **{server}**! Santai aja di sini, kamu member ke-#{memberCount} kita 🎉';
+        'Welcome {user} to **{server}**. You are member #{memberCount}.';
 
       const description = template
         .replaceAll('{user}', `${member}`)
@@ -36,9 +36,9 @@ module.exports = {
 
       const container = buildContainer({
         color: COLORS.SUCCESS,
-        header: `## 👋 Welcome to ${member.guild.name}\n${description}`,
+        header: `## Welcome — ${member.guild.name}\n${description}`,
         thumbnailUrl: member.user.displayAvatarURL({ size: 256 }),
-        footer: `Member #${member.guild.memberCount} • User ID: ${member.id}`,
+        footer: `Member #${member.guild.memberCount} · ID ${member.id}`,
       });
 
       await channel.send(v2Payload({ container }));

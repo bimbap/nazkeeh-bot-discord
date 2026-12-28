@@ -1,7 +1,7 @@
 'use strict';
 
 const { Events } = require('discord.js');
-const { getGuildSettings } = require('../db/repository');
+const { getCachedGuildSettings } = require('../social/cache');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 module.exports = {
@@ -9,7 +9,7 @@ module.exports = {
 
   async execute(member) {
     try {
-      const settings = await getGuildSettings(member.guild.id);
+      const settings = await getCachedGuildSettings(member.guild.id);
       if (!settings?.audit_log_channel_id) return;
 
       const logChannel = member.guild.channels.cache.get(settings.audit_log_channel_id);
@@ -17,10 +17,10 @@ module.exports = {
 
       const container = buildContainer({
         color: COLORS.NEUTRAL,
-        header: `## 📤 Member Left\n**Member:** ${member.user.tag} (\`${member.id}\`)`,
+        header: '## Member Left',
         thumbnailUrl: member.user.displayAvatarURL({ size: 256 }),
-        sections: [`**Remaining Members:** \`${member.guild.memberCount}\``],
-        footer: 'Audit Log • Member Leave',
+        sections: [`**Member** ${member.user.tag} (\`${member.id}\`)\n**Remaining** \`${member.guild.memberCount}\``],
+        footer: 'Audit Log',
       });
 
       await logChannel.send(v2Payload({ container }));

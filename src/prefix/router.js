@@ -38,11 +38,22 @@ const {
   togglePause,
 } = require('../music/manager');
 const { invalidateChatterCache } = require('../social/cache');
+const { logModAction } = require('../features/auditLog');
+const { checkModHierarchy } = require('../utils/permissions');
 const { formatDuration } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const DEFAULT_PREFIX = config.defaultPrefix || 'n!';
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
+const PREFIX_COOLDOWN_MS = 2_500;
+const prefixCooldowns = new Map();
+
+function pruneCooldowns(now) {
+  if (prefixCooldowns.size <= 5000) return;
+  for (const [k, exp] of prefixCooldowns.entries()) {
+    if (exp <= now) prefixCooldowns.delete(k);
+  }
+}
 
 function resolveGuildPrefix(settings) {
   const custom = settings?.command_prefix;
@@ -107,6 +118,12 @@ async function handlePrefixCommand(message, settings) {
   const { command, args, rawArgs } = parsed;
   const { guild, channel, author, client } = message;
   const memberPerms = message.member?.permissions;
+
+  const now = Date.now();
+  const cdKey = `${guild.id}:${author.id}`;
+  if (now < (prefixCooldowns.get(cdKey) || 0)) return true;
+  prefixCooldowns.set(cdKey, now + PREFIX_COOLDOWN_MS);
+  pruneCooldowns(now);
 
   // --- Public Commands ---
   if (command === 'help' || command === 'h') {
@@ -399,7 +416,7 @@ async function handlePrefixCommand(message, settings) {
     try {
       const saved = await setCommandPrefix(guild.id, args[0]);
       invalidateChatterCache(guild.id);
-      await message.reply(`✅ Command prefix updated to \`${saved.command_prefix}\`.`).catch(() => {});
+      await message.reply(`Command prefix updated to \`${saved.command_prefix}\`.`).catch(() => {});
     } catch (error) {
       await message.reply(error.message).catch(() => {});
     }
@@ -426,8 +443,15 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     const deleted = await channel.bulkDelete(toDelete, true);
-    const notice = await channel.send(`🧹 Deleted **${deleted.size}** message(s).`).catch(() => null);
+    const notice = await channel.send(`Deleted **${deleted.size}** message(s).`).catch(() => null);
     if (notice) setTimeout(() => notice.delete().catch(() => {}), 5000);
+    void logModAction(guild, {
+      action: 'Purge',
+      moderator: `${author} (\`${author.id}\`)`,
+      target: `${channel}`,
+      detail: `${deleted.size} message(s)`,
+      color: COLORS.WARNING,
+    });
     return true;
   }
 
@@ -442,6 +466,12 @@ async function handlePrefixCommand(message, settings) {
       await message.reply(`Usage: \`${prefix}warn <@user|id> <reason>\``).catch(() => {});
       return true;
     }
+    const targetMember = await guild.members.fetch(target.id).catch(() => null);
+    const check = checkModHierarchy(message.member, target.id, targetMember, guild);
+    if (!check.ok) {
+      await message.reply(check.reason).catch(() => {});
+      return true;
+    }
     const record = await addWarning(guild.id, target.id, author.id, reason);
     const container = buildContainer({
       color: COLORS.DANGER,
@@ -449,6 +479,13 @@ async function handlePrefixCommand(message, settings) {
       sections: [`**Member** ${target} (\`${target.id}\`)\n**Mod** ${author}`, `**Reason** ${record.reason}`],
     });
     await channel.send(v2Payload({ container })).catch(() => {});
+    void logModAction(guild, {
+      action: `Warn #${record.id}`,
+      moderator: `${author} (\`${author.id}\`)`,
+      target: `${target.tag} (\`${target.id}\`)`,
+      reason: record.reason,
+      color: COLORS.DANGER,
+    });
     return true;
   }
 
@@ -457,18 +494,11 @@ async function handlePrefixCommand(message, settings) {
       await replyDenied(message, 'Moderate Members');
       return true;
     }
-    const target = await resolveTargetUser(message, args[0]);
-    if (!target) {
-      await message.reply(`Usage: \`${prefix}${command} <@user|id>\``).catch(() => {});
-      return true;
-    }
-    const warnings = await getWarnings(guild.id, target.id, 10);
-    const container = await buildUserWarningsContainer(guild.id, target, true);
     await message.reply({
-      ...v2Payload({ container }),
+      content: 'Use `/mod warn-list` to view warnings privately.',
       allowedMentions: { repliedUser: false },
     }).catch(() => {});
-    return warnings.length >= 0;
+    return true;
   }
 
   if (command === 'timeout' || command === 'mute') {
@@ -484,12 +514,25 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     const member = await guild.members.fetch(target.id).catch(() => null);
+    const check = checkModHierarchy(message.member, target.id, member, guild);
+    if (!check.ok) {
+      await message.reply(check.reason).catch(() => {});
+      return true;
+    }
     if (!member || !member.moderatable) {
       await message.reply('Cannot timeout this member (not found or higher role).').catch(() => {});
       return true;
     }
     await member.timeout(minutes * 60_000, reason);
-    await message.reply(`🔇 Timed out **${target.tag}** for \`${minutes} min\`.`).catch(() => {});
+    await message.reply(`Timed out **${target.tag}** for \`${minutes}m\`.`).catch(() => {});
+    void logModAction(guild, {
+      action: 'Timeout',
+      moderator: `${author} (\`${author.id}\`)`,
+      target: `${target.tag} (\`${target.id}\`)`,
+      detail: `${minutes}m`,
+      reason,
+      color: COLORS.WARNING,
+    });
     return true;
   }
 
@@ -504,12 +547,23 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     const member = await guild.members.fetch(target.id).catch(() => null);
+    const check = checkModHierarchy(message.member, target.id, member, guild);
+    if (!check.ok) {
+      await message.reply(check.reason).catch(() => {});
+      return true;
+    }
     if (!member || !member.moderatable) {
       await message.reply('Cannot untimeout this member.').catch(() => {});
       return true;
     }
     await member.timeout(null, `Removed by ${author.tag}`);
-    await message.reply(`🔊 Timeout removed for **${target.tag}**.`).catch(() => {});
+    await message.reply(`Timeout removed for **${target.tag}**.`).catch(() => {});
+    void logModAction(guild, {
+      action: 'Untimeout',
+      moderator: `${author} (\`${author.id}\`)`,
+      target: `${target.tag} (\`${target.id}\`)`,
+      color: COLORS.SUCCESS,
+    });
     return true;
   }
 
@@ -525,12 +579,24 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     const member = await guild.members.fetch(target.id).catch(() => null);
+    const check = checkModHierarchy(message.member, target.id, member, guild);
+    if (!check.ok) {
+      await message.reply(check.reason).catch(() => {});
+      return true;
+    }
     if (!member || !member.kickable) {
       await message.reply('Cannot kick this member.').catch(() => {});
       return true;
     }
     await member.kick(reason);
-    await message.reply(`👢 Kicked **${target.tag}**. Reason: ${reason}`).catch(() => {});
+    await message.reply(`Kicked **${target.tag}**. Reason: ${reason}`).catch(() => {});
+    void logModAction(guild, {
+      action: 'Kick',
+      moderator: `${author} (\`${author.id}\`)`,
+      target: `${target.tag} (\`${target.id}\`)`,
+      reason,
+      color: COLORS.WARNING,
+    });
     return true;
   }
 
@@ -546,12 +612,24 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     const member = await guild.members.fetch(target.id).catch(() => null);
+    const check = checkModHierarchy(message.member, target.id, member, guild);
+    if (!check.ok) {
+      await message.reply(check.reason).catch(() => {});
+      return true;
+    }
     if (member && !member.bannable) {
       await message.reply('Cannot ban this member.').catch(() => {});
       return true;
     }
     await guild.members.ban(target.id, { reason });
-    await message.reply(`🔨 Banned **${target.tag}**. Reason: ${reason}`).catch(() => {});
+    await message.reply(`Banned **${target.tag}**. Reason: ${reason}`).catch(() => {});
+    void logModAction(guild, {
+      action: 'Ban',
+      moderator: `${author} (\`${author.id}\`)`,
+      target: `${target.tag} (\`${target.id}\`)`,
+      reason,
+      color: COLORS.DANGER,
+    });
     return true;
   }
 
@@ -566,7 +644,14 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     await channel.setRateLimitPerUser(seconds, `Updated by ${author.tag}`);
-    await message.reply(seconds === 0 ? '⏱️ Slowmode disabled.' : `⏱️ Slowmode set to **${seconds}s**.`).catch(() => {});
+    await message.reply(seconds === 0 ? 'Slowmode disabled.' : `Slowmode set to \`${seconds}s\`.`).catch(() => {});
+    void logModAction(guild, {
+      action: 'Slowmode',
+      moderator: `${author} (\`${author.id}\`)`,
+      target: `${channel}`,
+      detail: `${seconds}s`,
+      color: COLORS.WARNING,
+    });
     return true;
   }
 
@@ -584,6 +669,13 @@ async function handlePrefixCommand(message, settings) {
       sections: [`**Channel** ${channel} · **Mod** ${author}\n**Reason** ${reason}`],
     });
     await channel.send(v2Payload({ container })).catch(() => {});
+    void logModAction(guild, {
+      action: isLock ? 'Channel Lock' : 'Channel Unlock',
+      moderator: `${author} (\`${author.id}\`)`,
+      target: `${channel}`,
+      reason,
+      color: isLock ? COLORS.DANGER : COLORS.SUCCESS,
+    });
     return true;
   }
 
@@ -641,6 +733,11 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     const member = await guild.members.fetch(target.id).catch(() => null);
+    const check = checkModHierarchy(message.member, target.id, member, guild);
+    if (!check.ok) {
+      await message.reply(check.reason).catch(() => {});
+      return true;
+    }
     if (!member || !member.manageable) {
       await message.reply('Cannot change nickname for this member.').catch(() => {});
       return true;
@@ -648,6 +745,13 @@ async function handlePrefixCommand(message, settings) {
     const nickname = args.slice(1).join(' ').trim().slice(0, 32) || null;
     await member.setNickname(nickname, `Changed by ${author.tag}`);
     await message.reply(nickname ? `Nickname for **${target.tag}** set to **${nickname}**.` : `Nickname for **${target.tag}** reset.`).catch(() => {});
+    void logModAction(guild, {
+      action: 'Nickname',
+      moderator: `${author} (\`${author.id}\`)`,
+      target: `${target.tag} (\`${target.id}\`)`,
+      detail: nickname || '(reset)',
+      color: COLORS.BRAND,
+    });
     return true;
   }
 

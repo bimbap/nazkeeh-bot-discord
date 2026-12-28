@@ -157,6 +157,6 @@ module.exports = {
       header: '## Level Rewards',
       sections: [`**Roles**\n${rewardText}`, `**Ignored Channels**\n${ignoredText}`],
     });
-    await interaction.editReply(v2Payload({ container }));
+    await interaction.editReply(v2Payload({ container, ephemeral: true }));
   },
 };

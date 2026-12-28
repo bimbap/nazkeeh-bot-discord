@@ -7,6 +7,8 @@ const {
   parseEmoji,
 } = require('discord.js');
 const { addWarning, clearWarnings, getWarnings } = require('../db/repository');
+const { logModAction } = require('../features/auditLog');
+const { checkModHierarchy } = require('../utils/permissions');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
@@ -206,6 +208,12 @@ module.exports = {
     if (sub === 'warn-add') {
       const target = interaction.options.getUser('target', true);
       const reason = interaction.options.getString('reason', true);
+      const targetMember = await interaction.guild.members.fetch(target.id).catch(() => null);
+      const check = checkModHierarchy(interaction.member, target.id, targetMember, interaction.guild);
+      if (!check.ok) {
+        await interaction.reply({ content: check.reason, flags: EPHEMERAL });
+        return;
+      }
       const record = await addWarning(interaction.guildId, target.id, interaction.user.id, reason);
       const container = buildContainer({
         color: COLORS.DANGER,
@@ -216,6 +224,13 @@ module.exports = {
         ],
       });
       await interaction.reply(v2Payload({ container }));
+      void logModAction(interaction.guild, {
+        action: `Warn #${record.id}`,
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${target.tag} (\`${target.id}\`)`,
+        reason: record.reason,
+        color: COLORS.DANGER,
+      });
       return;
     }
 
@@ -244,6 +259,13 @@ module.exports = {
       const target = interaction.options.getUser('target', true);
       const removed = await clearWarnings(interaction.guildId, target.id);
       await interaction.reply({ content: `Cleared **${removed}** warning(s) for **${target.tag}**.`, flags: EPHEMERAL });
+      void logModAction(interaction.guild, {
+        action: 'Warn Clear',
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${target.tag} (\`${target.id}\`)`,
+        detail: `${removed} cleared`,
+        color: COLORS.SUCCESS,
+      });
       return;
     }
 
@@ -268,6 +290,13 @@ module.exports = {
       }
       const deleted = await interaction.channel.bulkDelete(toDelete, true);
       await interaction.editReply(`Deleted **${deleted.size}** message(s)${filterUser ? ` from **${filterUser.tag}**` : ''}.`);
+      void logModAction(interaction.guild, {
+        action: 'Purge',
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: filterUser ? `${filterUser.tag} in ${interaction.channel}` : `${interaction.channel}`,
+        detail: `${deleted.size} message(s)`,
+        color: COLORS.WARNING,
+      });
       return;
     }
 
@@ -276,6 +305,11 @@ module.exports = {
       const minutes = interaction.options.getInteger('minutes', true);
       const reason = interaction.options.getString('reason') || 'No reason provided.';
       const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+      const check = checkModHierarchy(interaction.member, targetUser.id, member, interaction.guild);
+      if (!check.ok) {
+        await interaction.reply({ content: check.reason, flags: EPHEMERAL });
+        return;
+      }
       if (!member || !member.moderatable) {
         await interaction.reply({ content: 'Cannot timeout this member (not found or higher role).', flags: EPHEMERAL });
         return;
@@ -290,6 +324,14 @@ module.exports = {
         ],
       });
       await interaction.reply(v2Payload({ container }));
+      void logModAction(interaction.guild, {
+        action: 'Timeout',
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${targetUser.tag} (\`${targetUser.id}\`)`,
+        detail: `${minutes}m`,
+        reason,
+        color: COLORS.WARNING,
+      });
       return;
     }
 
@@ -297,6 +339,11 @@ module.exports = {
       const targetUser = interaction.options.getUser('target', true);
       const reason = interaction.options.getString('reason') || 'Timeout removed by moderator.';
       const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+      const check = checkModHierarchy(interaction.member, targetUser.id, member, interaction.guild);
+      if (!check.ok) {
+        await interaction.reply({ content: check.reason, flags: EPHEMERAL });
+        return;
+      }
       if (!member || !member.moderatable) {
         await interaction.reply({ content: 'Cannot remove timeout for this member (not found or higher role).', flags: EPHEMERAL });
         return;
@@ -311,6 +358,13 @@ module.exports = {
         ],
       });
       await interaction.reply(v2Payload({ container }));
+      void logModAction(interaction.guild, {
+        action: 'Untimeout',
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${targetUser.tag} (\`${targetUser.id}\`)`,
+        reason,
+        color: COLORS.SUCCESS,
+      });
       return;
     }
 
@@ -323,6 +377,11 @@ module.exports = {
       const targetUser = interaction.options.getUser('target', true);
       const reason = interaction.options.getString('reason') || 'No reason provided.';
       const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+      const check = checkModHierarchy(interaction.member, targetUser.id, member, interaction.guild);
+      if (!check.ok) {
+        await interaction.reply({ content: check.reason, flags: EPHEMERAL });
+        return;
+      }
       if (!member || !member.kickable) {
         await interaction.reply({ content: 'Cannot kick this member (not found or higher role).', flags: EPHEMERAL });
         return;
@@ -334,6 +393,13 @@ module.exports = {
         sections: [`**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user}`, `**Reason** ${reason}`],
       });
       await interaction.reply(v2Payload({ container }));
+      void logModAction(interaction.guild, {
+        action: 'Kick',
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${targetUser.tag} (\`${targetUser.id}\`)`,
+        reason,
+        color: COLORS.WARNING,
+      });
       return;
     }
 
@@ -347,6 +413,11 @@ module.exports = {
       const reason = interaction.options.getString('reason') || 'No reason provided.';
       const deleteDays = interaction.options.getInteger('delete_days') || 0;
       const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+      const check = checkModHierarchy(interaction.member, targetUser.id, member, interaction.guild);
+      if (!check.ok) {
+        await interaction.reply({ content: check.reason, flags: EPHEMERAL });
+        return;
+      }
       if (member && !member.bannable) {
         await interaction.reply({ content: 'Cannot ban this member (higher role or missing perms).', flags: EPHEMERAL });
         return;
@@ -358,6 +429,14 @@ module.exports = {
         sections: [`**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user} · **Purged** \`${deleteDays}d\``, `**Reason** ${reason}`],
       });
       await interaction.reply(v2Payload({ container }));
+      void logModAction(interaction.guild, {
+        action: 'Ban',
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${targetUser.tag} (\`${targetUser.id}\`)`,
+        detail: `Purged ${deleteDays}d`,
+        reason,
+        color: COLORS.DANGER,
+      });
       return;
     }
 
@@ -381,6 +460,13 @@ module.exports = {
           sections: [`**ID** \`${userId}\` · **Mod** ${interaction.user}`, `**Reason** ${reason}`],
         });
         await interaction.reply(v2Payload({ container }));
+        void logModAction(interaction.guild, {
+          action: 'Unban',
+          moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+          target: `\`${userId}\``,
+          reason,
+          color: COLORS.SUCCESS,
+        });
       } catch (error) {
         await interaction.reply({ content: `Unable to unban \`${userId}\`: ${error.message}`, flags: EPHEMERAL });
       }
@@ -515,6 +601,13 @@ module.exports = {
           ? `Slowmode disabled in ${channel}.`
           : `Slowmode set to \`${seconds}s\` in ${channel}.`,
       });
+      void logModAction(interaction.guild, {
+        action: 'Slowmode',
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${channel}`,
+        detail: `${seconds}s`,
+        color: COLORS.WARNING,
+      });
       return;
     }
 
@@ -539,6 +632,13 @@ module.exports = {
         sections: [`**Channel** ${channel} · **Mod** ${interaction.user}\n**Reason** ${reason}`],
       });
       await interaction.reply(v2Payload({ container }));
+      void logModAction(interaction.guild, {
+        action: isLock ? 'Channel Lock' : 'Channel Unlock',
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${channel}`,
+        reason,
+        color: isLock ? COLORS.DANGER : COLORS.SUCCESS,
+      });
       return;
     }
 
@@ -555,8 +655,9 @@ module.exports = {
         await interaction.reply({ content: 'Member not found in this server.', flags: EPHEMERAL });
         return;
       }
-      if (!isGuildOwner(interaction) && member.roles.highest.position >= interaction.member.roles.highest.position) {
-        await interaction.reply({ content: 'You cannot change the nickname of a member with an equal or higher role.', flags: EPHEMERAL });
+      const check = checkModHierarchy(interaction.member, targetUser.id, member, interaction.guild);
+      if (!check.ok) {
+        await interaction.reply({ content: check.reason, flags: EPHEMERAL });
         return;
       }
       if (!member.manageable) {
@@ -569,6 +670,13 @@ module.exports = {
           ? `Nickname for **${targetUser.tag}** updated to **${nickname}**.`
           : `Nickname for **${targetUser.tag}** has been reset.`,
         flags: EPHEMERAL,
+      });
+      void logModAction(interaction.guild, {
+        action: 'Nickname',
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${targetUser.tag} (\`${targetUser.id}\`)`,
+        detail: nickname || '(reset)',
+        color: COLORS.BRAND,
       });
       return;
     }

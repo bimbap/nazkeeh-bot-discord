@@ -8,6 +8,7 @@ const {
 const { version: BOT_VERSION } = require('../../package.json');
 const { checkHealth } = require('../db/pool');
 const { getQueue } = require('../music/manager');
+const { getCachedGuildSettings } = require('../social/cache');
 const { formatDuration } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -95,15 +96,18 @@ async function buildBotContainer(client, guild, view = 'about') {
     });
   }
 
+  const settings = guild ? await getCachedGuildSettings(guild.id).catch(() => null) : null;
+  const activePrefix = settings?.command_prefix || 'n!';
+
   return buildContainer({
     color: COLORS.BRAND,
     header: `## ${botName}`,
     thumbnailUrl: avatarUrl,
     sections: [
-      `**Version** \`v${BOT_VERSION}\` · **Commands** \`${client.commands.size}\`\n**Prefix** \`n!\` (customizable)`,
+      `**Version** \`v${BOT_VERSION}\` · **Commands** \`${client.commands.size}\`\n**Prefix** \`${activePrefix}\``,
       `**Runtime** Node.js \`${process.version}\`\n**Library** \`discord.js\` v14 · \`@discordjs/voice\` v0.19\n**Storage** PostgreSQL`,
     ],
-    footer: `v${BOT_VERSION} · /help or n!help`,
+    footer: `v${BOT_VERSION} · /help or ${activePrefix}help`,
   });
 }
 

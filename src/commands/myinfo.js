@@ -51,6 +51,7 @@ module.exports = {
         v2Payload({
           container,
           actionRows: [buildUserInspectMenu(user.id, { canViewWarnings: true })],
+          ephemeral: isPrivate,
         })
       );
       return;

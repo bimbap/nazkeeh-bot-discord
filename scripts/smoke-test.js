@@ -10,6 +10,7 @@ const { loadCommands, loadEvents } = require('../src/utils/loader');
 const { buildHelpMenu } = require('../src/commands/help');
 const { buildUserInspectMenu } = require('../src/commands/user');
 const { parsePrefixCommand } = require('../src/prefix/router');
+const { checkModHierarchy } = require('../src/utils/permissions');
 const { calculateDailyReward, calculateLevelFromXp, xpForLevel } = require('../src/db/repository');
 const { buildProgressBar, formatDuration } = require('../src/utils/format');
 const musicManager = require('../src/music/manager');
@@ -205,9 +206,38 @@ function runSmokeTest() {
   assert.equal(bar.length, 10);
   assert.ok(bar.includes('▰') && bar.includes('▱'));
 
-  // Ensure private docs/ folder stays gitignored
+  // Ensure private docs/ folder stays gitignored and ops .sh scripts live in altare/scripts/discord-bot/
   const gitignore = fs.readFileSync(path.resolve(__dirname, '..', '.gitignore'), 'utf8');
   assert.ok(/^docs\/$/m.test(gitignore.replace(/\r/g, '')), '.gitignore must ignore docs/');
+  assert.ok(!fs.existsSync(path.resolve(__dirname, 'install.sh')), 'install.sh should live in altare/scripts/discord-bot/');
+  assert.ok(!fs.existsSync(path.resolve(__dirname, 'init-db.sh')), 'init-db.sh should live in altare/scripts/discord-bot/');
+
+  // Role hierarchy guard checks
+  const mockGuild = { ownerId: 'owner1' };
+  const modMember = { id: 'mod1', roles: { highest: { position: 10 } } };
+  const peerMember = { id: 'mod2', roles: { highest: { position: 10 } } };
+  const adminMember = { id: 'admin1', roles: { highest: { position: 20 } } };
+  const lowMember = { id: 'user1', roles: { highest: { position: 2 } } };
+  const ownerMember = { id: 'owner1', roles: { highest: { position: 100 } } };
+  assert.equal(checkModHierarchy(modMember, 'mod1', modMember, mockGuild).ok, false);
+  assert.equal(checkModHierarchy(modMember, 'owner1', ownerMember, mockGuild).ok, false);
+  assert.equal(checkModHierarchy(modMember, 'mod2', peerMember, mockGuild).ok, false);
+  assert.equal(checkModHierarchy(modMember, 'admin1', adminMember, mockGuild).ok, false);
+  assert.equal(checkModHierarchy(modMember, 'user1', lowMember, mockGuild).ok, true);
+  assert.equal(checkModHierarchy(ownerMember, 'admin1', adminMember, mockGuild).ok, true);
+
+  // Event handlers must use cached guild settings
+  for (const evFile of ['guildMemberAdd.js', 'guildMemberRemove.js', 'messageDelete.js', 'messageUpdate.js']) {
+    const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'events', evFile), 'utf8');
+    assert.ok(src.includes('getCachedGuildSettings('), `${evFile} must use getCachedGuildSettings`);
+    assert.ok(!src.includes('getGuildSettings('), `${evFile} must not call uncached getGuildSettings`);
+  }
+
+  // Ephemeral deferred editReply must keep ephemeral flag in v2Payload
+  const myinfoSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'myinfo.js'), 'utf8');
+  assert.ok(myinfoSrc.includes('ephemeral: isPrivate'), 'myinfo.js must pass ephemeral: isPrivate to editReply');
+  const levelSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'level.js'), 'utf8');
+  assert.ok(levelSrc.includes('v2Payload({ container, ephemeral: true })'), 'level.js rewards must keep ephemeral: true');
 
   // Inline volume AudioResource sanity check (destroy streams so process exits immediately!)
   const pass = new PassThrough();
