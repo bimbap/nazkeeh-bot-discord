@@ -1281,6 +1281,14 @@ function getQueue(guildId) {
   return queues.get(guildId) || null;
 }
 
+function getActiveVoiceCount() {
+  let count = 0;
+  for (const queue of queues.values()) {
+    if (!queue.destroying) count += 1;
+  }
+  return count;
+}
+
 function handleVoiceStateUpdate(oldState, newState) {
   const guildId = oldState.guild?.id || newState.guild?.id;
   if (!guildId) return;
@@ -1375,6 +1383,7 @@ module.exports = {
   shuffle,
   removeTrack,
   getQueue,
+  getActiveVoiceCount,
   extendIdleSession,
   setNowPlayingMessage,
   syncNowPlayingMessage,

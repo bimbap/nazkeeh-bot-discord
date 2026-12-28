@@ -99,7 +99,7 @@ const {
 const { config } = require('../src/config');
 const { COLORS, buildContainer } = require('../src/ui/v2');
 
-function runSmokeTest() {
+async function runSmokeTest() {
   const commands = loadCommands();
   assert.equal(commands.length, 29, `Expected 29 top-level commands, got ${commands.length}`);
 
@@ -1006,7 +1006,47 @@ function runSmokeTest() {
   const pB = pickNonRepeating(TRIVIA_BANK, 'nr_test');
   assert.notEqual(pA.q, pB.q, 'Anti-repeat picker must not immediately repeat');
 
+  const { buildHealthPayload, startHealthServer } = require('../src/utils/healthServer');
+  const healthMockClient = {
+    isReady: () => true,
+    ws: { ping: 42 },
+    user: { tag: 'Nazkeeh#0000' },
+    guilds: { cache: new Map([['g1', { memberCount: 120 }]]) },
+  };
+  const okHealth = await buildHealthPayload(healthMockClient, {
+    checkHealthFn: async () => true,
+    getActiveVoiceCountFn: () => 1,
+  });
+  assert.equal(okHealth.statusCode, 200);
+  assert.equal(okHealth.body.ok, true);
+  assert.equal(okHealth.body.activeVoice, 1);
+  const badHealth = await buildHealthPayload(healthMockClient, {
+    checkHealthFn: async () => false,
+    getActiveVoiceCountFn: () => 0,
+  });
+  assert.equal(badHealth.statusCode, 503);
+  assert.equal(badHealth.body.ok, false);
+
+  const srv = startHealthServer(healthMockClient, {
+    host: '127.0.0.1',
+    port: 0,
+    enabled: true,
+    checkHealthFn: async () => true,
+    getActiveVoiceCountFn: () => 0,
+  });
+  await new Promise((resolve) => srv.once('listening', resolve));
+  const addr = srv.address();
+  const res = await fetch(`http://127.0.0.1:${addr.port}/health`);
+  assert.equal(res.status, 200);
+  const json = await res.json();
+  assert.equal(json.ok, true);
+  assert.equal(json.guilds, 1);
+  await new Promise((resolve) => srv.close(resolve));
+
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 29 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 
-runSmokeTest();
+runSmokeTest().catch((err) => {
+  console.error('SMOKE_TEST_FAIL:', err);
+  process.exit(1);
+});

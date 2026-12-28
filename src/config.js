@@ -45,6 +45,11 @@ const config = {
   musicIdleExtendMs: toPositiveInt(process.env.MUSIC_IDLE_EXTEND_SEC, 600) * 1000,
   ytdlpPath: cleanValue(process.env.YTDLP_PATH) || 'yt-dlp',
   ytdlpCookiesPath: cleanValue(process.env.YTDLP_COOKIES_PATH),
+  health: {
+    enabled: cleanValue(process.env.HEALTH_ENABLED).toLowerCase() !== 'false',
+    host: cleanValue(process.env.HEALTH_HOST) || '127.0.0.1',
+    port: toPositiveInt(process.env.HEALTH_PORT, 3890),
+  },
   lavalink: {
     enabled:
       Boolean(cleanValue(process.env.LAVALINK_HOST)) &&

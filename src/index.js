@@ -7,14 +7,21 @@ const { destroyAll } = require('./music/manager');
 const { destroyAllTts } = require('./features/tts');
 const { initLavalink } = require('./music/lavalink');
 const { loadCommands, loadEvents } = require('./utils/loader');
+const { startHealthServer } = require('./utils/healthServer');
 
 let shuttingDown = false;
+let healthServer = null;
 
 async function shutdown(client, signal) {
   if (shuttingDown) return;
   shuttingDown = true;
 
   console.log(`[bot] Received ${signal}. Shutting down gracefully...`);
+  try {
+    healthServer?.close?.();
+  } catch {
+    // Ignore close errors
+  }
   destroyAll();
   destroyAllTts();
   try {
@@ -62,6 +69,7 @@ async function main() {
   process.on('SIGTERM', () => shutdown(client, 'SIGTERM'));
 
   initLavalink(client);
+  healthServer = startHealthServer(client);
   await client.login(config.token);
 }
 
