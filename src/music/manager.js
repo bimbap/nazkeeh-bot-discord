@@ -16,7 +16,7 @@ const ffmpegPath = require('ffmpeg-static');
 const { config } = require('../config');
 const { setMusicRequestChannel } = require('../db/repository');
 const { getCachedGuildSettings, invalidateChatterCache } = require('../social/cache');
-const { resolvePlatformUrl } = require('./platforms');
+const { MAX_PLAYLIST_TRACKS, resolvePlatformUrl } = require('./platforms');
 const {
   isLavalinkReady,
   joinLavalinkVoice,
@@ -61,6 +61,49 @@ function buildYtdlpSearchArgs() {
 
 function isDirectUrl(rawQuery) {
   return /^https?:\/\//i.test(String(rawQuery || '').trim());
+}
+
+function isExplicitPlaylistUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || '').trim());
+  } catch {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  const path = parsed.pathname.toLowerCase();
+  if ((host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') && path === '/playlist' && parsed.searchParams.has('list')) {
+    return true;
+  }
+  if ((host === 'soundcloud.com' || host === 'm.soundcloud.com') && /\/sets\/[^/]+/i.test(parsed.pathname)) {
+    return true;
+  }
+  return false;
+}
+
+async function fetchPlaylistTracks(url, rawQuery, requestedBy, source, limit = MAX_PLAYLIST_TRACKS) {
+  const args = [
+    '--flat-playlist',
+    '--dump-single-json',
+    '--skip-download',
+    '--playlist-end', String(Math.max(1, Math.min(MAX_PLAYLIST_TRACKS, Math.floor(Number(limit) || MAX_PLAYLIST_TRACKS)))),
+    ...buildYtdlpSearchArgs(),
+    url,
+  ];
+  const data = await runCommandJson(config.ytdlpPath, args, 35_000);
+  const rawEntries = Array.isArray(data?.entries) ? data.entries : [];
+  const normSource = source === 'YT Music' || source === 'YouTube' ? 'youtube' : source;
+  const tracks = rawEntries
+    .map((entry) => normalizeSearchEntry(entry, rawQuery, requestedBy, normSource))
+    .filter(Boolean)
+    .slice(0, limit);
+  if (tracks.length === 0) {
+    throw new Error('No playable tracks found in that playlist.');
+  }
+  return {
+    playlistName: data?.title || 'Playlist',
+    tracks,
+  };
 }
 
 function cleanTrackTitleForSearch(title) {
@@ -1458,6 +1501,28 @@ async function enqueue(guild, voiceChannel, textChannel, rawQuery, requestedBy) 
         playlistName: resolved.playlistName || null,
       };
     }
+    if (isExplicitPlaylistUrl(resolved.url)) {
+      const { playlistName, tracks } = await fetchPlaylistTracks(
+        resolved.url,
+        rawQuery,
+        requestedBy,
+        resolved.source,
+        MAX_PLAYLIST_TRACKS
+      );
+      const [first, ...rest] = tracks;
+      const firstResult = await enqueueResolvedTrack(guild, voiceChannel, textChannel, first);
+      if (rest.length > 0) {
+        const queue = getQueue(guild.id);
+        if (queue) {
+          queue.tracks.push(...rest);
+        }
+      }
+      return {
+        ...firstResult,
+        addedCount: tracks.length,
+        playlistName,
+      };
+    }
     const track = await fetchTrackInfo(resolved.url, rawQuery, requestedBy, resolved.source);
     return { ...(await enqueueResolvedTrack(guild, voiceChannel, textChannel, track)), addedCount: 1, playlistName: null };
   }
@@ -1676,6 +1741,7 @@ module.exports = {
   findRelatedTrack,
   getElapsedSec,
   isDirectUrl,
+  isExplicitPlaylistUrl,
   isTitleReasonableMatch,
   moveTrackToTop,
   normalizeSearchEntry,

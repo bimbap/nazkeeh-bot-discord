@@ -1,7 +1,7 @@
 'use strict';
 
 const USER_AGENT = 'Mozilla/5.0 (compatible; NazkeehGuard/3.18)';
-const MAX_PLAYLIST_TRACKS = 25;
+const MAX_PLAYLIST_TRACKS = 200;
 
 function detectPlatform(rawUrl) {
   let parsed;
@@ -184,7 +184,7 @@ async function resolveAppleMusic(rawUrl, requestedBy) {
   if (lookupId) {
     try {
       const res = await fetch(
-        `https://itunes.apple.com/lookup?id=${encodeURIComponent(lookupId)}&entity=song`,
+        `https://itunes.apple.com/lookup?id=${encodeURIComponent(lookupId)}&entity=song&limit=${MAX_PLAYLIST_TRACKS}`,
         { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(8_000) }
       );
       if (res.ok) {
@@ -292,7 +292,23 @@ async function resolveDeezer(rawUrl, requestedBy) {
     };
   }
 
-  const list = Array.isArray(data.tracks?.data) ? data.tracks.data : [];
+  let list = Array.isArray(data.tracks?.data) ? data.tracks.data : [];
+  if (Number(data.nb_tracks) > list.length && list.length < MAX_PLAYLIST_TRACKS) {
+    try {
+      const moreRes = await fetch(
+        `https://api.deezer.com/${type}/${id}/tracks?limit=${MAX_PLAYLIST_TRACKS}`,
+        { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(8_000) }
+      );
+      if (moreRes.ok) {
+        const moreData = await moreRes.json();
+        if (Array.isArray(moreData?.data) && moreData.data.length > list.length) {
+          list = moreData.data;
+        }
+      }
+    } catch {
+      // Fallback to initial track list
+    }
+  }
   if (list.length === 0) throw new Error('No tracks found in that Deezer collection.');
   const cover = data.cover_big || data.picture_big || null;
   const tracks = list.slice(0, MAX_PLAYLIST_TRACKS).map((item) => {

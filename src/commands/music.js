@@ -111,10 +111,10 @@ module.exports = {
         .addIntegerOption((opt) =>
           opt
             .setName('position')
-            .setDescription('Queue position to remove (1–100).')
+            .setDescription('Queue position to remove (1–500).')
             .setRequired(true)
             .setMinValue(1)
-            .setMaxValue(100)
+            .setMaxValue(500)
         )
     )
     .addSubcommand((sub) =>
@@ -134,10 +134,10 @@ module.exports = {
         .addIntegerOption((opt) =>
           opt
             .setName('position')
-            .setDescription('Queue position to move to #1 (2–100).')
+            .setDescription('Queue position to move to #1 (2–500).')
             .setRequired(true)
             .setMinValue(2)
-            .setMaxValue(100)
+            .setMaxValue(500)
         )
     )
     .addSubcommand((sub) =>

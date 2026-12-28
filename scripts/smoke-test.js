@@ -35,7 +35,7 @@ const {
 const musicManager = require('../src/music/manager');
 const lavalink = require('../src/music/lavalink');
 const tts = require('../src/features/tts');
-const { detectPlatform } = require('../src/music/platforms');
+const { MAX_PLAYLIST_TRACKS, detectPlatform } = require('../src/music/platforms');
 const lyrics = require('../src/features/lyrics');
 const { buildPoolConfig } = require('../src/db/pool');
 const {
@@ -829,6 +829,11 @@ function runSmokeTest() {
   assert.equal(lavalink.isLavalinkReady(), false);
   assert.equal(typeof musicManager.getElapsedSec, 'function');
   assert.equal(typeof musicManager.extractDirectStreamUrl, 'function');
+  assert.equal(MAX_PLAYLIST_TRACKS, 200, 'MAX_PLAYLIST_TRACKS must be 200');
+  assert.equal(musicManager.isExplicitPlaylistUrl('https://www.youtube.com/playlist?list=PL123'), true);
+  assert.equal(musicManager.isExplicitPlaylistUrl('https://music.youtube.com/playlist?list=PL123'), true);
+  assert.equal(musicManager.isExplicitPlaylistUrl('https://soundcloud.com/artist/sets/mix'), true);
+  assert.equal(musicManager.isExplicitPlaylistUrl('https://www.youtube.com/watch?v=abc12345678&list=RDabc'), false);
 
   // v3.21.0 Neural TTS assertions (default male ID voice, single temporary bound channel)
   assert.equal(tts.DEFAULT_VOICE_KEY, 'id-male');

@@ -744,13 +744,17 @@ async function handlePrefixCommand(message, settings) {
           paused,
           addedTrack: result.startedImmediately ? null : result.track,
           addedPosition: result.position,
+          addedCount: result.addedCount || 1,
+          playlistName: result.playlistName || null,
         });
         if (queue?.persistentCardMessage) {
           await syncNowPlayingMessage(guild.id, payload);
           await message.reply({
-            content: result.startedImmediately
-              ? `Now playing **${result.track.title}** in <#${queue.persistentCardMessage.channelId}>.`
-              : `Queued \`#${result.position}\` — **${result.track.title}** in <#${queue.persistentCardMessage.channelId}>.`,
+            content: (result.addedCount || 1) > 1
+              ? `Queued \`${result.addedCount}\` track(s) from **${result.playlistName || 'Playlist'}** in <#${queue.persistentCardMessage.channelId}>.`
+              : result.startedImmediately
+                ? `Now playing **${result.track.title}** in <#${queue.persistentCardMessage.channelId}>.`
+                : `Queued \`#${result.position}\` — **${result.track.title}** in <#${queue.persistentCardMessage.channelId}>.`,
             allowedMentions: { repliedUser: false },
           }).catch(() => {});
           return true;
