@@ -517,6 +517,18 @@ function runSmokeTest() {
     isBotAddressed({ client: { user: mockBotUser }, mentions: { everyone: true, has: () => true, repliedUser: { id: 'bot1' } }, reference: { messageId: 'm4' } }).addressed,
     false
   );
+
+  // Hybrid Gemini AI persona & legacy archive checks (v3.16.0)
+  const legacyIndex = require('../src/social/archive/contextIndex.v3.15.legacy');
+  assert.equal(typeof legacyIndex.classifyMessage, 'function', 'Archived legacy contextIndex must remain importable');
+  const aiChatter = require('../src/social/aiChatter');
+  assert.equal(typeof aiChatter.generateAiReply, 'function');
+  assert.equal(typeof aiChatter.buildSystemPrompt, 'function');
+  const sanitized = aiChatter.sanitizeAiOutput('Nazkeeh Guard: woi @everyone @here <@&999>', 'Nazkeeh Guard');
+  assert.equal(sanitized, 'woi everyone here [role]', 'AI sanitizer must strip name prefix and neutralize mass/role pings');
+  const chatterSubs = new Map((cmdMap.get('chatter').options || []).map((o) => [o.name, o]));
+  assert.ok(chatterSubs.has('ai-toggle'), '/chatter must expose ai-toggle subcommand');
+  assert.ok(fs.readFileSync(path.resolve(__dirname, '..', 'schema.sql'), 'utf8').includes('ai_chatter_enabled'));
   assert.ok(generateAmbientReply('Halo', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
   assert.ok(generateAmbientReply('hiiii', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));
   assert.ok(generateAmbientReply('punten', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));

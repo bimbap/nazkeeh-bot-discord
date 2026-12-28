@@ -19,6 +19,7 @@ const {
   generateLevelUpMessage,
   generateMentionReply,
 } = require('../social/persona');
+const { generateAiReply } = require('../social/aiChatter');
 const { handlePrefixCommand } = require('../prefix/router');
 const { enforceAutomod } = require('../features/automod');
 const { handleCountingMessage } = require('../features/counting');
@@ -105,21 +106,35 @@ async function handleChatter(message, now, settings) {
   if (addressed) {
     if (!isDirectMention && !String(message.content || '').trim()) return;
 
-    const replyText = generateMentionReply(message.content, {
-      channelId: message.channel.id,
-    });
-    if (!replyText) return;
-
     const mKey = `${message.guild.id}:${message.author.id}`;
     if (now < (mentionCooldowns.get(mKey) || 0)) return;
     mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
     pruneMap(mentionCooldowns, now, 5000);
 
     await message.channel.sendTyping().catch(() => {});
-    await sleep(450);
+
+    const stripped = String(message.content || '').replace(/<@!?\d+>/g, '').trim();
+    let replyText = null;
+    let usedAi = false;
+    if (config.geminiApiKey && settings?.ai_chatter_enabled !== false && stripped.length > 0) {
+      usedAi = true;
+      replyText = await generateAiReply({
+        message,
+        botName: message.client.user?.username || 'Nazkeeh Guard',
+      });
+    }
+
+    if (!replyText) {
+      replyText = generateMentionReply(message.content, {
+        channelId: message.channel.id,
+      });
+      if (!replyText) return;
+      if (!usedAi) await sleep(350);
+    }
+
     await message.reply({
       content: replyText,
-      allowedMentions: { repliedUser: true },
+      allowedMentions: { parse: [], repliedUser: true },
     }).catch(() => {});
     return;
   }

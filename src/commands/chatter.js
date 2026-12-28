@@ -1,12 +1,14 @@
 'use strict';
 
 const { PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
+const { config } = require('../config');
 const {
   addCustomReply,
   deleteTag,
   getCustomReplies,
   getGuildSettings,
   removeCustomReply,
+  setAiChatterEnabled,
   setAmbientChatterEnabled,
   setChatterEnabled,
   setTag,
@@ -29,6 +31,12 @@ module.exports = {
       sub
         .setName('ambient-toggle')
         .setDescription('Enable or disable auto-replies to plain greetings (Halo / Hello / Hi).')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('ON or OFF.').setRequired(true))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('ai-toggle')
+        .setDescription('Enable or disable Gemini AI persona replies on mention/reply.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('ON or OFF.').setRequired(true))
     )
     .addSubcommand((sub) =>
@@ -82,6 +90,18 @@ module.exports = {
       invalidateChatterCache(guildId);
       await interaction.reply({
         content: `Ambient greeting replies (Halo/Hello/Hi) are now **${enabled ? 'ON' : 'OFF'}**.`,
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+
+    if (sub === 'ai-toggle') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      await setAiChatterEnabled(guildId, enabled);
+      invalidateChatterCache(guildId);
+      const keyNote = !config.geminiApiKey && enabled ? ' *(Note: `GEMINI_API_KEY` is not set yet; using rule-based fallback.)*' : '';
+      await interaction.reply({
+        content: `AI persona replies are now **${enabled ? 'ON' : 'OFF'}**.${keyNote}`,
         flags: EPHEMERAL,
       });
       return;
@@ -142,6 +162,12 @@ module.exports = {
     const [settings, replies] = await Promise.all([getGuildSettings(guildId), getCustomReplies(guildId)]);
     const chatterOn = settings?.chatter_enabled !== false;
     const ambientOn = settings?.ambient_chatter_enabled !== false;
+    const aiOn = settings?.ai_chatter_enabled !== false;
+    const aiState = !config.geminiApiKey
+      ? '○ No API Key'
+      : aiOn
+        ? `● On (\`${config.geminiModel}\`)`
+        : '○ Off';
     const listText = replies.length > 0
       ? replies.map((r) => `• **\`${r.trigger_text}\`** → ${r.reply_text.slice(0, 80)}${r.image_url ? ' 🖼️' : ''}`).join('\n').slice(0, 3500)
       : 'No custom triggers yet. Add one with `/chatter add`.';
@@ -150,7 +176,7 @@ module.exports = {
       color: chatterOn ? COLORS.SUCCESS : COLORS.NEUTRAL,
       header: '## Chatter Config',
       sections: [
-        `**Mentions & Triggers** ${chatterOn ? '● On' : '○ Off'}\n**Ambient Greetings** ${ambientOn ? '● On' : '○ Off'}`,
+        `**Mentions & Triggers** ${chatterOn ? '● On' : '○ Off'}\n**Ambient Greetings** ${ambientOn ? '● On' : '○ Off'}\n**AI Persona** ${aiState}`,
         listText,
       ],
       footer: `${replies.length}/50 trigger(s)`,

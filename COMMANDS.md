@@ -37,7 +37,7 @@ Visible only to members with the required Discord permissions.
 | `/automessage` | `Manage Server` | `add`, `list`, `remove` *(repeating scheduled messages)* |
 | `/modules` | `Manage Server` | `status`, `suggest-set/disable`, `counting-set/disable`, `warn-escalation-set`, `honeypot-set/disable`, `booster-set/disable`, `birthday-set/disable`, `weekly-set/disable/run`, `voicexp-toggle`, `music-channel-set/disable` |
 | `/setup` | `Manage Server` | `status`, `prefix-set`, `music-volume-set`, `welcome-set/disable`, `goodbye-set/disable`, `auditlog-set/disable`, `autorole-set/disable`, `tempvc-set/disable`, `starboard-set/disable`, `selfrole-add/remove`, `level-reward-add/remove`, `xp-ignore/unignore`, `rolepanel`, `verify-panel`, `ticket-panel` |
-| `/chatter` | `Manage Server` | `toggle`, `ambient-toggle`, `add`, `remove`, `list`, `tag-set`, `tag-delete` |
+| `/chatter` | `Manage Server` | `toggle`, `ambient-toggle`, `ai-toggle`, `add`, `remove`, `list`, `tag-set`, `tag-delete` |
 | `/giveaway` | `Manage Server` | `start`, `end`, `reroll` |
 
 ## Text Prefix Commands

@@ -45,6 +45,8 @@ const config = {
   musicIdleExtendMs: toPositiveInt(process.env.MUSIC_IDLE_EXTEND_SEC, 600) * 1000,
   ytdlpPath: cleanValue(process.env.YTDLP_PATH) || 'yt-dlp',
   ytdlpCookiesPath: cleanValue(process.env.YTDLP_COOKIES_PATH),
+  geminiApiKey: cleanValue(process.env.GEMINI_API_KEY),
+  geminiModel: cleanValue(process.env.GEMINI_MODEL) || 'gemini-3.5-flash-lite',
   db: {
     connectionString: databaseUrl,
     host: cleanValue(process.env.DB_POSTGRESDB_HOST),

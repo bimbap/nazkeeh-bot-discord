@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.16.0** Hybrid **Gemini AI persona** (`aiChatter.js` + `/chatter ai-toggle`) reading recent channel context on mention/reply with automatic fallback to the upgraded tongkrongan-style `contextIndex.js` (classic v3.15.1 snapshot archived in `src/social/archive/`).',
         '**v3.15.2** Fixed YouTube duration parsing bug (`lang=id` dotted timestamps → `lang=ms` exact seconds while preserving original Indonesian/JP/EN titles), upgraded live progress bar to `6s` ticks with native Discord `Ends <t:...:R>` countdown, and hardened ticker/prefix card sync.',
         '**v3.15.1** Chatter reply upgrade: direct replies to bot messages now trigger context responses even with ping `@OFF`, plus new bilingual `dare_challenge` & `disappointed` intents.',
         '**v3.15.0** Dynamic music suite: live progress bar, `+ Add Song` modal on player card, queue `Move to Top` / `Remove` dropdown, opt-in related-track **Autoplay**, and dedicated `#music-request` channel (`/modules music-channel-set`).',
-        '**v3.14.0** Converted `/music`, `/fun`, and `/roles` to native Discord subcommands — zero stray sibling options (`pause`, `skip`, `stop`, `queue`, `nowplaying`, `shuffle`, `flip`, `rps`, `list` take 0 options) and clickable subcommand pills in `/help`.',
       ],
       footer: `v${BOT_VERSION}`,
     });
