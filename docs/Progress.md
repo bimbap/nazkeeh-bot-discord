@@ -4,6 +4,7 @@
 
 | Version | Highlights |
 |---|---|
+| **`v3.11.0`** | Music UX overhaul: per-server default volume (`/setup music-volume-set`, `default_music_volume`), 25-result paginated search (`10`/page) with **Search Again** modal, 5-minute idle/paused/empty-VC auto-leave, and live auto-updating Now Playing card (syncs volume, loop, pause/resume, queue & playback ended states in-place). |
 | **`v3.10.0`** | Upgraded bilingual (ID/EN) context-index with 2020–2026 slang & profanity coverage, strict exact-token/word-boundary matching (collapsed repeated chars), removed random fallback replies so unmatched mentions stay silent; added live version badge & links to `README.md` + release sync rule in `docs/Rules.md`. |
 | **`v3.9.2`** | Upgraded `/help` choice commands (`/bot`, `/server`, `/user`, `/myinfo`, `/roles`, `/music`, `/level`, `/fun`) to render clickable `</cmd:id>` pills per option row. Fixed all 4 QA audit items: `n!warn` escalation parity, role hierarchy & channel permission checks in `/modules` / `/automessage` / `/suggest`, empty-string guards, and `ALLOWED_GUILD_COLUMNS` SQL whitelist in `repository.js`. |
 | **`v3.9.1`** | Polished `/help` clickable slash mentions: commands with subcommands render cleanly as `` `/cmd` `` (Discord forbids bare parent `</cmd:id>`), un-deployed subcommands fall back to inline code instead of broken unstyled text, and Home Popular list points to clickable `/game connect4`. |

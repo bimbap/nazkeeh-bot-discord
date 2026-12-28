@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.11.0** Music UX overhaul: default server volume (`/setup music-volume-set`), 25-result paginated search (`10`/page) + Search Again modal, 5m idle auto-leave, live auto-updating Now Playing card.',
         '**v3.10.0** Expanded 2020–2026 ID/EN slang & profanity context-index (stays silent on unmatched mentions), synced README version badge & docs.',
         '**v3.9.2** Clickable slash pills on choice commands in `/help`, `n!warn` escalation parity, module role/channel guards, SQL column whitelist.',
         '**v3.9.1** Fixed subcommand-parent and un-deployed slash mention fallbacks in `/help`.',
-        '**v3.9.0** Redesigned `/help` with Koya-style dual dropdowns, clickable slash mentions, Slash/Text toggle, 6 clean categories, and pagination.',
       ],
       footer: `v${BOT_VERSION}`,
     });

@@ -33,7 +33,15 @@ const {
   buildUserWarningsContainer,
 } = require('../commands/user');
 const { buildLeaderboardContainer, buildLeaderboardMenu } = require('../commands/level');
-const { buildMusicControlRow, buildMusicQuickSelect, buildMusicSearchComponents, buildMusicSearchContainer, buildMusicTrackContainer, createSearchSession } = require('../features/musicUi');
+const {
+  buildLiveNowPlayingPayload,
+  buildMusicControlRow,
+  buildMusicQuickSelect,
+  buildMusicSearchComponents,
+  buildMusicSearchContainer,
+  buildMusicTrackContainer,
+  createSearchSession,
+} = require('../features/musicUi');
 const { getDeletedSnipe, getEditedSnipe } = require('../features/snipe');
 const {
   enqueue,
@@ -41,6 +49,7 @@ const {
   isDirectUrl,
   searchTracks,
   setLoop,
+  setNowPlayingMessage,
   setVolume,
   shuffle,
   skip,
@@ -508,18 +517,19 @@ async function handlePrefixCommand(message, settings) {
           voiceChannelName: voiceChannel.name,
           requesterName: author.username,
         });
-        await message.reply({
+        const sent = await message.reply({
           ...v2Payload({
             container,
-            actionRows: result.startedImmediately ? [buildMusicControlRow(), buildMusicQuickSelect()] : [],
+            actionRows: result.startedImmediately ? [buildMusicControlRow(false), buildMusicQuickSelect()] : [],
           }),
           allowedMentions: { repliedUser: false },
-        }).catch(() => {});
+        }).catch(() => null);
+        if (sent && result.startedImmediately) setNowPlayingMessage(guild.id, sent);
         return true;
       }
 
       await channel.sendTyping().catch(() => {});
-      const tracks = await searchTracks(rawArgs, author.tag, 5);
+      const tracks = await searchTracks(rawArgs, author.tag, 25);
       const sessionId = createSearchSession({
         ownerId: author.id,
         guildId: guild.id,
@@ -528,8 +538,8 @@ async function handlePrefixCommand(message, settings) {
       });
       await message.reply({
         ...v2Payload({
-          container: buildMusicSearchContainer(rawArgs, tracks),
-          actionRows: buildMusicSearchComponents(sessionId, tracks),
+          container: buildMusicSearchContainer(rawArgs, tracks, 0),
+          actionRows: buildMusicSearchComponents(sessionId, tracks, 0),
         }),
         allowedMentions: { repliedUser: false },
       }).catch(() => {});
@@ -603,17 +613,11 @@ async function handlePrefixCommand(message, settings) {
         await message.reply('Nothing is playing right now.').catch(() => {});
         return true;
       }
-      const container = buildContainer({
-        color: COLORS.MUSIC,
-        header: `## Now Playing\n[${track.title}](${track.webpageUrl})`,
-        thumbnailUrl: track.thumbnail,
-        sections: [`\`${formatDuration(track.durationSec)}\` · Vol \`${queue.volume ?? 100}%\` · Loop \`${queue.loopMode.toUpperCase()}\``],
-        footer: `${queue.tracks.length} queued · ${track.requestedBy}`,
-      });
-      await message.reply({
-        ...v2Payload({ container, actionRows: [buildMusicControlRow(), buildMusicQuickSelect()] }),
+      const sent = await message.reply({
+        ...buildLiveNowPlayingPayload({ queue, guild, track }),
         allowedMentions: { repliedUser: false },
-      }).catch(() => {});
+      }).catch(() => null);
+      if (sent) setNowPlayingMessage(guild.id, sent);
       return true;
     }
     const nowLine = queue.current ? `[${queue.current.title}](${queue.current.webpageUrl}) · \`${formatDuration(queue.current.durationSec)}\`` : 'None';

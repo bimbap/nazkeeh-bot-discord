@@ -25,6 +25,7 @@ const {
   setAuditLogChannel,
   setAutoRole,
   setCommandPrefix,
+  setDefaultMusicVolume,
   setGoodbyeChannel,
   setLevelRole,
   setStarboardConfig,
@@ -50,6 +51,12 @@ module.exports = {
         .setName('prefix-set')
         .setDescription('Set custom text command prefix (default: n!).')
         .addStringOption((opt) => opt.setName('prefix').setDescription('1-5 chars, no spaces.').setMinLength(1).setMaxLength(5).setRequired(true))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('music-volume-set')
+        .setDescription('Set default server music volume (1-150%).')
+        .addIntegerOption((opt) => opt.setName('percent').setDescription('Default volume (1-150).').setMinValue(1).setMaxValue(150).setRequired(true))
     )
     .addSubcommand((sub) =>
       sub
@@ -191,12 +198,23 @@ module.exports = {
         color: COLORS.BRAND,
         header: '## Setup Status',
         sections: [
-          `**Prefix** \`${prefix}\`\n**Welcome** ${fmtCh(settings?.welcome_channel_id)}\n**Goodbye** ${fmtCh(settings?.goodbye_channel_id)}\n**Audit Log** ${fmtCh(settings?.audit_log_channel_id)}`,
+          `**Prefix** \`${prefix}\` · **Music Vol** \`${settings?.default_music_volume ?? 100}%\`\n**Welcome** ${fmtCh(settings?.welcome_channel_id)}\n**Goodbye** ${fmtCh(settings?.goodbye_channel_id)}\n**Audit Log** ${fmtCh(settings?.audit_log_channel_id)}`,
           `**Auto-Role** ${fmtRole(settings?.auto_role_id)}\n**Temp VC** ${fmtCh(settings?.temp_vc_channel_id)}\n**Starboard** ${settings?.starboard_channel_id ? `<#${settings.starboard_channel_id}> (★ ${settings.starboard_threshold || 3})` : '○ Off'}`,
           `**Tickets** ${settings?.ticket_support_role_id ? `<@&${settings.ticket_support_role_id}>` : 'Staff default'} · **Self-Roles** \`${selfRoles.length}\``,
         ],
       });
       await interaction.editReply(v2Payload({ container, ephemeral: true }));
+      return;
+    }
+
+    if (sub === 'music-volume-set') {
+      const percent = interaction.options.getInteger('percent', true);
+      const saved = await setDefaultMusicVolume(guildId, percent);
+      invalidateChatterCache(guildId);
+      await interaction.reply({
+        content: `Default music volume set to \`${saved.default_music_volume}%\`.`,
+        flags: EPHEMERAL,
+      });
       return;
     }
 

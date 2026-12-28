@@ -8,9 +8,10 @@ const {
   StringSelectMenuBuilder,
 } = require('discord.js');
 const { formatDuration } = require('../utils/format');
-const { COLORS, buildContainer } = require('../ui/v2');
+const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
-const SEARCH_TTL_MS = 60_000;
+const SEARCH_TTL_MS = 120_000;
+const SEARCH_PAGE_SIZE = 10;
 const MAX_SESSIONS = 200;
 const searchSessions = new Map();
 
@@ -35,6 +36,7 @@ function createSearchSession({ ownerId, guildId, query, tracks }) {
     guildId,
     query: String(query || '').trim(),
     tracks: Array.isArray(tracks) ? tracks : [],
+    page: 0,
     expiresAt: now + SEARCH_TTL_MS,
   });
   return id;
@@ -47,6 +49,16 @@ function getSearchSession(id) {
     searchSessions.delete(id);
     return null;
   }
+  return session;
+}
+
+function updateSearchSession(id, patch = {}) {
+  const session = getSearchSession(id);
+  if (!session) return null;
+  if (typeof patch.query === 'string') session.query = patch.query.trim();
+  if (Array.isArray(patch.tracks)) session.tracks = patch.tracks;
+  if (Number.isFinite(patch.page)) session.page = Math.max(0, Math.floor(patch.page));
+  session.expiresAt = Date.now() + SEARCH_TTL_MS;
   return session;
 }
 
@@ -64,65 +76,151 @@ function formatSourceLabel(source) {
   return source ? source.charAt(0).toUpperCase() + source.slice(1) : 'Audio';
 }
 
-function buildMusicTrackContainer({ result, queue, voiceChannelName, requesterName }) {
+function buildMusicTrackContainer({ result, queue, voiceChannelName, requesterName, paused = false }) {
+  const title = result.startedImmediately
+    ? paused
+      ? 'Paused'
+      : 'Now Playing'
+    : `Queued #${result.position}`;
+  const queuedCount = queue?.tracks?.length ?? 0;
+  const footerParts = [voiceChannelName];
+  if (result.startedImmediately && queuedCount > 0) footerParts.push(`${queuedCount} queued`);
+  footerParts.push(`Requested by ${requesterName}`);
+
   return buildContainer({
-    color: result.startedImmediately ? COLORS.MUSIC : COLORS.BRAND,
-    header: `## ${result.startedImmediately ? 'Now Playing' : `Queued #${result.position}`}\n[${result.track.title}](${result.track.webpageUrl})`,
+    color: paused ? COLORS.WARNING : result.startedImmediately ? COLORS.MUSIC : COLORS.BRAND,
+    header: `## ${title}\n[${result.track.title}](${result.track.webpageUrl})`,
     thumbnailUrl: result.track.thumbnail,
     sections: [
       `\`${formatDuration(result.track.durationSec)}\` · ${formatSourceLabel(result.track.source)} · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\``,
     ],
-    footer: `${voiceChannelName} · Requested by ${requesterName}`,
+    footer: footerParts.filter(Boolean).join(' · '),
   });
 }
 
-function buildMusicSearchContainer(query, tracks) {
+function buildLiveNowPlayingPayload({ queue, guild, track = null, paused = false }) {
+  const active = track || queue?.current;
+  if (!active) return buildPlaybackEndedPayload('Nothing playing.');
+
+  const vcName =
+    guild?.channels?.cache?.get(queue.voiceChannelId)?.name ||
+    'Voice Channel';
+  const container = buildMusicTrackContainer({
+    result: { track: active, startedImmediately: true, position: 0 },
+    queue,
+    voiceChannelName: vcName,
+    requesterName: active.requestedBy || 'Member',
+    paused,
+  });
+
+  return v2Payload({
+    container,
+    actionRows: [buildMusicControlRow(paused), buildMusicQuickSelect()],
+  });
+}
+
+function buildPlaybackEndedPayload(reason = 'Playback ended.') {
+  const container = buildContainer({
+    color: COLORS.NEUTRAL,
+    header: '## Playback Ended',
+    sections: [reason],
+  });
+  return v2Payload({ container, actionRows: [] });
+}
+
+function paginateTracks(tracks, requestedPage = 0) {
+  const list = Array.isArray(tracks) ? tracks : [];
+  const totalPages = Math.max(1, Math.ceil(list.length / SEARCH_PAGE_SIZE));
+  const page = Math.min(totalPages - 1, Math.max(0, Math.floor(Number(requestedPage) || 0)));
+  const start = page * SEARCH_PAGE_SIZE;
+  return {
+    items: list.slice(start, start + SEARCH_PAGE_SIZE),
+    start,
+    page,
+    totalPages,
+    total: list.length,
+  };
+}
+
+function buildMusicSearchContainer(query, tracks, page = 0) {
   const safeQuery = truncateText(String(query || '').replace(/`/g, "'"), 80);
-  const lines = tracks.map((track, idx) => {
-    const num = String(idx + 1).padStart(2, '0');
-    const title = truncateText(track.title, 60);
-    const uploader = track.uploader ? ` · ${truncateText(track.uploader, 28)}` : '';
+  const pg = paginateTracks(tracks, page);
+  const lines = pg.items.map((track, idx) => {
+    const num = String(pg.start + idx + 1).padStart(2, '0');
+    const title = truncateText(track.title, 58);
+    const uploader = track.uploader ? ` · ${truncateText(track.uploader, 26)}` : '';
     return `\`${num}\` [${title}](${track.webpageUrl}) · \`${formatDuration(track.durationSec)}\`${uploader}`;
   });
 
   return buildContainer({
     color: COLORS.BRAND,
     header: `## Search Results\nQuery: \`${safeQuery}\``,
-    sections: [lines.join('\n')],
-    footer: 'Select a track below · Expires in 60s',
+    sections: [lines.length > 0 ? lines.join('\n') : 'No tracks found. Try **Search Again**.'],
+    footer: `Page ${pg.page + 1}/${pg.totalPages} · ${pg.total} result(s) · Expires in 2m`,
   });
 }
 
-function buildMusicSearchComponents(sessionId, tracks) {
-  const select = new StringSelectMenuBuilder()
-    .setCustomId(`music_pick:${sessionId}`)
-    .setPlaceholder('Select a track to play')
-    .addOptions(
-      tracks.map((track, idx) => ({
-        label: truncateText(`${idx + 1}. ${track.title}`, 95),
-        description: truncateText(
-          `${formatDuration(track.durationSec)} · ${track.uploader || formatSourceLabel(track.source)}`,
-          95
-        ),
-        value: String(idx),
-      }))
-    );
+function buildMusicSearchComponents(sessionId, tracks, page = 0) {
+  const pg = paginateTracks(tracks, page);
+  const rows = [];
 
-  const cancelRow = new ActionRowBuilder().addComponents(
+  if (pg.items.length > 0) {
+    const select = new StringSelectMenuBuilder()
+      .setCustomId(`music_pick:${sessionId}`)
+      .setPlaceholder('Select a track to play')
+      .addOptions(
+        pg.items.map((track, idx) => ({
+          label: truncateText(`${pg.start + idx + 1}. ${track.title}`, 95),
+          description: truncateText(
+            `${formatDuration(track.durationSec)} · ${track.uploader || formatSourceLabel(track.source)}`,
+            95
+          ),
+          value: String(pg.start + idx),
+        }))
+      );
+    rows.push(new ActionRowBuilder().addComponents(select));
+  }
+
+  const buttons = [];
+  if (pg.totalPages > 1) {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId(`music_search_page:${sessionId}:${Math.max(0, pg.page - 1)}`)
+        .setLabel('Prev')
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(pg.page <= 0),
+      new ButtonBuilder()
+        .setCustomId('music_search_ind')
+        .setLabel(`${pg.page + 1}/${pg.totalPages}`)
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(true),
+      new ButtonBuilder()
+        .setCustomId(`music_search_page:${sessionId}:${Math.min(pg.totalPages - 1, pg.page + 1)}`)
+        .setLabel('Next')
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(pg.page >= pg.totalPages - 1)
+    );
+  }
+  buttons.push(
+    new ButtonBuilder()
+      .setCustomId(`music_search_again:${sessionId}`)
+      .setLabel('Search Again')
+      .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId(`music_pick_cancel:${sessionId}`)
       .setLabel('Cancel')
       .setStyle(ButtonStyle.Secondary)
   );
+  rows.push(new ActionRowBuilder().addComponents(buttons));
 
-  return [new ActionRowBuilder().addComponents(select), cancelRow];
+  return rows;
 }
 
-function buildMusicControlRow() {
+function buildMusicControlRow(isPaused = false) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('music_pause')
-      .setLabel('Pause')
+      .setLabel(isPaused ? 'Resume' : 'Pause')
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId('music_skip')
@@ -157,13 +255,17 @@ function buildMusicQuickSelect() {
 }
 
 module.exports = {
+  SEARCH_PAGE_SIZE,
+  buildLiveNowPlayingPayload,
   buildMusicControlRow,
   buildMusicQuickSelect,
   buildMusicSearchComponents,
   buildMusicSearchContainer,
   buildMusicTrackContainer,
+  buildPlaybackEndedPayload,
   createSearchSession,
   deleteSearchSession,
   formatSourceLabel,
   getSearchSession,
+  updateSearchSession,
 };

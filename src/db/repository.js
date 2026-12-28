@@ -90,6 +90,7 @@ async function getGuildSettings(guildId) {
             birthday_channel_id,
             weekly_channel_id, weekly_role_id, weekly_last_recap_at,
             voice_xp_enabled,
+            default_music_volume,
             ticket_category_id, ticket_support_role_id, updated_at
      FROM discord_bot.guild_settings
      WHERE guild_id = $1`,
@@ -1460,6 +1461,20 @@ async function setVoiceXpEnabled(guildId, enabled) {
   return upsertGuildColumn(guildId, 'voice_xp_enabled', Boolean(enabled));
 }
 
+async function setDefaultMusicVolume(guildId, percent) {
+  const safeVol = Math.min(150, Math.max(1, Math.round(Number(percent) || 100)));
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, default_music_volume, updated_at)
+     VALUES ($1, $2, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       default_music_volume = EXCLUDED.default_music_volume,
+       updated_at = NOW()
+     RETURNING guild_id, default_music_volume`,
+    [guildId, safeVol]
+  );
+  return res.rows[0];
+}
+
 // --- Suggestions ---
 async function createSuggestion({ guildId, channelId, authorId, content }) {
   const res = await query(
@@ -1708,6 +1723,7 @@ module.exports = {
   setBirthdayChannel,
   setWeeklyRecapConfig,
   setVoiceXpEnabled,
+  setDefaultMusicVolume,
   createSuggestion,
   setSuggestionMessageId,
   getSuggestion,

@@ -39,7 +39,7 @@ const config = {
   statusText: cleanValue(process.env.BOT_STATUS_TEXT) || 'Nazkeeh Squad | /help',
   defaultPrefix: cleanValue(process.env.BOT_DEFAULT_PREFIX) || 'n!',
   xpCooldownMs: toPositiveInt(process.env.XP_COOLDOWN_SEC, 60) * 1000,
-  musicIdleTimeoutMs: toPositiveInt(process.env.MUSIC_IDLE_TIMEOUT_SEC, 180) * 1000,
+  musicIdleTimeoutMs: toPositiveInt(process.env.MUSIC_IDLE_TIMEOUT_SEC, 300) * 1000,
   ytdlpPath: cleanValue(process.env.YTDLP_PATH) || 'yt-dlp',
   ytdlpCookiesPath: cleanValue(process.env.YTDLP_COOKIES_PATH),
   db: {

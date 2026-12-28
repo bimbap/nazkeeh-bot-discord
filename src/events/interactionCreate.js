@@ -6,7 +6,10 @@ const {
   ButtonStyle,
   ChannelType,
   Events,
+  ModalBuilder,
   PermissionFlagsBits,
+  TextInputBuilder,
+  TextInputStyle,
 } = require('discord.js');
 const {
   closeTicketRecord,
@@ -48,16 +51,25 @@ const {
 } = require('../commands/user');
 const { buildLeaderboardContainer, buildLeaderboardMenu } = require('../commands/level');
 const {
+  buildLiveNowPlayingPayload,
   buildMusicControlRow,
   buildMusicQuickSelect,
+  buildMusicSearchComponents,
+  buildMusicSearchContainer,
   buildMusicTrackContainer,
+  buildPlaybackEndedPayload,
   deleteSearchSession,
   getSearchSession,
+  updateSearchSession,
 } = require('../features/musicUi');
 const {
+  enqueue,
   enqueueResolvedTrack,
   getQueue,
+  isDirectUrl,
+  searchTracks,
   setLoop,
+  setNowPlayingMessage,
   setVolume,
   shuffle,
   skip,
@@ -335,6 +347,138 @@ async function handleMusicPickCancel(interaction) {
   );
 }
 
+async function handleMusicSearchPage(interaction) {
+  const [, sessionId, pageStr] = interaction.customId.split(':');
+  const session = getSearchSession(sessionId);
+  if (!session) {
+    await interaction.reply({ content: 'This search has expired.', flags: EPHEMERAL });
+    return;
+  }
+  if (interaction.user.id !== session.ownerId) {
+    await interaction.reply({ content: 'Only the requester can change pages.', flags: EPHEMERAL });
+    return;
+  }
+  const page = Number.parseInt(pageStr, 10) || 0;
+  updateSearchSession(sessionId, { page });
+  await interaction.update(
+    v2Payload({
+      container: buildMusicSearchContainer(session.query, session.tracks, page),
+      actionRows: buildMusicSearchComponents(sessionId, session.tracks, page),
+    })
+  );
+}
+
+async function handleMusicSearchAgain(interaction) {
+  const sessionId = interaction.customId.slice('music_search_again:'.length);
+  const session = getSearchSession(sessionId);
+  if (!session) {
+    await interaction.reply({ content: 'This search has expired.', flags: EPHEMERAL });
+    return;
+  }
+  if (interaction.user.id !== session.ownerId) {
+    await interaction.reply({ content: 'Only the requester can search again.', flags: EPHEMERAL });
+    return;
+  }
+  const modal = new ModalBuilder()
+    .setCustomId(`music_search_modal:${sessionId}`)
+    .setTitle('Search Another Song');
+  const input = new TextInputBuilder()
+    .setCustomId('query')
+    .setLabel('Song title or URL')
+    .setStyle(TextInputStyle.Short)
+    .setRequired(true)
+    .setMaxLength(150)
+    .setPlaceholder('e.g. RADWIMPS Yuzutsu');
+  modal.addComponents(new ActionRowBuilder().addComponents(input));
+  await interaction.showModal(modal);
+}
+
+async function handleMusicSearchModal(interaction) {
+  const sessionId = interaction.customId.slice('music_search_modal:'.length);
+  const session = getSearchSession(sessionId);
+  if (!session) {
+    await interaction.reply({ content: 'This search has expired. Run `/music action:Play` again.', flags: EPHEMERAL });
+    return;
+  }
+  if (interaction.user.id !== session.ownerId) {
+    await interaction.reply({ content: 'Only the requester can search again.', flags: EPHEMERAL });
+    return;
+  }
+  const newQuery = String(interaction.fields.getTextInputValue('query') || '').trim();
+  if (!newQuery) {
+    await interaction.reply({ content: 'Enter a song title or URL.', flags: EPHEMERAL });
+    return;
+  }
+
+  await interaction.deferUpdate();
+
+  if (isDirectUrl(newQuery)) {
+    const voiceChannel = interaction.member?.voice?.channel;
+    if (!voiceChannel) {
+      await interaction.followUp({ content: 'Join a voice channel first.', flags: EPHEMERAL });
+      return;
+    }
+    const existingQueue = getQueue(interaction.guildId);
+    const botVoiceId = interaction.guild.members.me?.voice?.channelId;
+    if (existingQueue && botVoiceId && voiceChannel.id !== botVoiceId) {
+      await interaction.followUp({
+        content: `Join the same voice channel as the bot (<#${botVoiceId}>) to queue music.`,
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+    deleteSearchSession(sessionId);
+    try {
+      const result = await enqueue(interaction.guild, voiceChannel, interaction.channel, newQuery, interaction.user.tag);
+      const queue = getQueue(interaction.guildId);
+      const container = buildMusicTrackContainer({
+        result,
+        queue,
+        voiceChannelName: voiceChannel.name,
+        requesterName: interaction.user.username,
+      });
+      const edited = await interaction.editReply(
+        v2Payload({
+          container,
+          actionRows: result.startedImmediately ? [buildMusicControlRow(false), buildMusicQuickSelect()] : [],
+        })
+      );
+      if (result.startedImmediately) setNowPlayingMessage(interaction.guildId, edited);
+    } catch (error) {
+      await interaction.editReply(
+        v2Payload({
+          container: buildContainer({
+            color: COLORS.DANGER,
+            header: '## Playback Failed',
+            sections: [error.message],
+          }),
+          actionRows: [],
+        })
+      );
+    }
+    return;
+  }
+
+  try {
+    const tracks = await searchTracks(newQuery, interaction.user.tag, 25);
+    updateSearchSession(sessionId, { query: newQuery, tracks, page: 0 });
+    await interaction.editReply(
+      v2Payload({
+        container: buildMusicSearchContainer(newQuery, tracks, 0),
+        actionRows: buildMusicSearchComponents(sessionId, tracks, 0),
+      })
+    );
+  } catch (error) {
+    updateSearchSession(sessionId, { query: newQuery, tracks: [], page: 0 });
+    await interaction.editReply(
+      v2Payload({
+        container: buildMusicSearchContainer(newQuery, [], 0),
+        actionRows: buildMusicSearchComponents(sessionId, [], 0),
+      })
+    );
+  }
+}
+
 async function handleMusicButton(interaction) {
   if (!canControlMusic(interaction)) {
     await interaction.reply({
@@ -347,10 +491,15 @@ async function handleMusicButton(interaction) {
   const id = interaction.customId;
   if (id === 'music_pause') {
     const state = togglePause(interaction.guildId);
-    await interaction.reply({
-      content: state === 'paused' ? 'Paused.' : state === 'resumed' ? 'Resumed.' : 'Nothing playing.',
-      flags: EPHEMERAL,
-    });
+    const queue = getQueue(interaction.guildId);
+    if (!state || !queue?.current) {
+      await interaction.reply({ content: 'Nothing playing.', flags: EPHEMERAL });
+      return;
+    }
+    setNowPlayingMessage(interaction.guildId, interaction.message);
+    await interaction.update(
+      buildLiveNowPlayingPayload({ queue, guild: interaction.guild, paused: state === 'paused' })
+    );
     return;
   }
   if (id === 'music_skip') {
@@ -363,23 +512,29 @@ async function handleMusicButton(interaction) {
   }
   if (id === 'music_shuffle') {
     const count = shuffle(interaction.guildId);
-    await interaction.reply({
-      content:
-        count === null
-          ? 'No active queue.'
-          : count === 0
-            ? 'Need at least 2 upcoming tracks.'
-            : `Shuffled \`${count}\` track(s).`,
+    const queue = getQueue(interaction.guildId);
+    if (count === null || !queue?.current) {
+      await interaction.reply({ content: 'No active queue.', flags: EPHEMERAL });
+      return;
+    }
+    setNowPlayingMessage(interaction.guildId, interaction.message);
+    await interaction.update(
+      buildLiveNowPlayingPayload({ queue, guild: interaction.guild, paused: false })
+    );
+    await interaction.followUp({
+      content: count === 0 ? 'Need at least 2 upcoming tracks.' : `Shuffled \`${count}\` track(s).`,
       flags: EPHEMERAL,
-    });
+    }).catch(() => {});
     return;
   }
   if (id === 'music_stop') {
+    setNowPlayingMessage(interaction.guildId, interaction.message);
     const stopped = stop(interaction.guildId);
-    await interaction.reply({
-      content: stopped ? 'Stopped and disconnected.' : 'Not in a voice channel.',
-      flags: stopped ? undefined : EPHEMERAL,
-    });
+    if (!stopped) {
+      await interaction.reply({ content: 'Not in a voice channel.', flags: EPHEMERAL });
+      return;
+    }
+    await interaction.update(buildPlaybackEndedPayload('Stopped and disconnected.')).catch(() => {});
   }
 }
 
@@ -524,12 +679,13 @@ async function handleSelectMenu(interaction) {
         voiceChannelName: voiceChannel.name,
         requesterName: interaction.user.username,
       });
-      await interaction.editReply(
+      const edited = await interaction.editReply(
         v2Payload({
           container,
-          actionRows: result.startedImmediately ? [buildMusicControlRow(), buildMusicQuickSelect()] : [],
+          actionRows: result.startedImmediately ? [buildMusicControlRow(false), buildMusicQuickSelect()] : [],
         })
       );
+      if (result.startedImmediately) setNowPlayingMessage(interaction.guildId, edited);
     } catch (error) {
       await interaction.editReply(
         v2Payload({
@@ -553,23 +709,23 @@ async function handleSelectMenu(interaction) {
       });
       return;
     }
-    if (value.startsWith('vol_')) {
-      const vol = Number.parseInt(value.slice(4), 10);
-      const updated = setVolume(interaction.guildId, vol);
-      await interaction.reply({
-        content: updated === null ? 'No active session.' : `Volume: \`${updated}%\``,
-        flags: EPHEMERAL,
-      });
+    const queue = getQueue(interaction.guildId);
+    if (!queue || !queue.current) {
+      await interaction.reply({ content: 'No active session.', flags: EPHEMERAL });
       return;
     }
-    if (value.startsWith('loop_')) {
+    setNowPlayingMessage(interaction.guildId, interaction.message);
+    if (value.startsWith('vol_')) {
+      const vol = Number.parseInt(value.slice(4), 10);
+      setVolume(interaction.guildId, vol);
+    } else if (value.startsWith('loop_')) {
       const mode = value.slice(5);
-      const updated = setLoop(interaction.guildId, mode);
-      await interaction.reply({
-        content: updated === null ? 'No active session.' : `Loop: \`${updated.toUpperCase()}\``,
-        flags: EPHEMERAL,
-      });
+      setLoop(interaction.guildId, mode);
     }
+    const paused = queue.player?.state?.status === 'paused';
+    await interaction.update(
+      buildLiveNowPlayingPayload({ queue, guild: interaction.guild, paused })
+    );
     return;
   }
 
@@ -634,10 +790,27 @@ module.exports = {
       return;
     }
 
+    if (interaction.isModalSubmit()) {
+      if (interaction.customId.startsWith('music_search_modal:')) {
+        await handleMusicSearchModal(interaction).catch((error) => {
+          console.error(`[modal:${interaction.customId}]`, error.message);
+          const payload = { content: 'Something went wrong processing that search.', flags: EPHEMERAL };
+          if (interaction.deferred || interaction.replied) {
+            interaction.followUp(payload).catch(() => {});
+          } else {
+            interaction.reply(payload).catch(() => {});
+          }
+        });
+      }
+      return;
+    }
+
     if (interaction.isButton()) {
       const id = interaction.customId;
       try {
         if (id.startsWith('music_pick_cancel:')) await handleMusicPickCancel(interaction);
+        else if (id.startsWith('music_search_page:')) await handleMusicSearchPage(interaction);
+        else if (id.startsWith('music_search_again:')) await handleMusicSearchAgain(interaction);
         else if (id.startsWith('music_')) await handleMusicButton(interaction);
         else if (id.startsWith('role_toggle:')) await handleRoleToggle(interaction);
         else if (id.startsWith('verify_role:')) await handleVerifyRole(interaction);

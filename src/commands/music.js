@@ -8,6 +8,7 @@ const {
   removeTrack,
   searchTracks,
   setLoop,
+  setNowPlayingMessage,
   setVolume,
   shuffle,
   skip,
@@ -15,13 +16,13 @@ const {
   togglePause,
 } = require('../music/manager');
 const {
+  buildLiveNowPlayingPayload,
   buildMusicControlRow,
   buildMusicQuickSelect,
   buildMusicSearchComponents,
   buildMusicSearchContainer,
   buildMusicTrackContainer,
   createSearchSession,
-  formatSourceLabel,
 } = require('../features/musicUi');
 const { formatDuration } = require('../utils/format');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
@@ -109,12 +110,13 @@ module.exports = {
             voiceChannelName: voiceChannel.name,
             requesterName: interaction.user.username,
           });
-          const rows = result.startedImmediately ? [buildMusicControlRow(), buildMusicQuickSelect()] : [];
-          await interaction.editReply(v2Payload({ container, actionRows: rows }));
+          const rows = result.startedImmediately ? [buildMusicControlRow(false), buildMusicQuickSelect()] : [];
+          const edited = await interaction.editReply(v2Payload({ container, actionRows: rows }));
+          if (result.startedImmediately) setNowPlayingMessage(interaction.guildId, edited);
           return;
         }
 
-        const tracks = await searchTracks(trimmed, interaction.user.tag, 5);
+        const tracks = await searchTracks(trimmed, interaction.user.tag, 25);
         const sessionId = createSearchSession({
           ownerId: interaction.user.id,
           guildId: interaction.guildId,
@@ -123,8 +125,8 @@ module.exports = {
         });
         await interaction.editReply(
           v2Payload({
-            container: buildMusicSearchContainer(trimmed, tracks),
-            actionRows: buildMusicSearchComponents(sessionId, tracks),
+            container: buildMusicSearchContainer(trimmed, tracks, 0),
+            actionRows: buildMusicSearchComponents(sessionId, tracks, 0),
           })
         );
       } catch (error) {
@@ -227,16 +229,9 @@ module.exports = {
         await interaction.reply({ content: 'Nothing is playing right now.', flags: EPHEMERAL });
         return;
       }
-      const container = buildContainer({
-        color: COLORS.MUSIC,
-        header: `## Now Playing\n[${track.title}](${track.webpageUrl})`,
-        thumbnailUrl: track.thumbnail,
-        sections: [
-          `\`${formatDuration(track.durationSec)}\` · ${formatSourceLabel(track.source)} · Vol \`${queue.volume ?? 100}%\` · Loop \`${queue.loopMode.toUpperCase()}\``,
-        ],
-        footer: `${queue.tracks.length} queued · ${track.requestedBy}`,
-      });
-      await interaction.reply(v2Payload({ container, actionRows: [buildMusicControlRow(), buildMusicQuickSelect()] }));
+      await interaction.reply(buildLiveNowPlayingPayload({ queue, guild: interaction.guild, track }));
+      const msg = await interaction.fetchReply().catch(() => null);
+      if (msg) setNowPlayingMessage(interaction.guildId, msg);
       return;
     }
 

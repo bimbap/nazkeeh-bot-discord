@@ -13,6 +13,11 @@ const {
 } = require('@discordjs/voice');
 const ffmpegPath = require('ffmpeg-static');
 const { config } = require('../config');
+const { getCachedGuildSettings } = require('../social/cache');
+const {
+  buildLiveNowPlayingPayload,
+  buildPlaybackEndedPayload,
+} = require('../features/musicUi');
 const {
   generateVoiceKickMessage,
   generateVoiceMoveMessage,
@@ -182,9 +187,9 @@ async function fetchSearchResults(target, rawQuery, requestedBy, source, limit =
   return tracks;
 }
 
-async function searchTracks(rawQuery, requestedBy, limit = 5) {
+async function searchTracks(rawQuery, requestedBy, limit = 25) {
   const query = String(rawQuery || '').trim();
-  const count = Math.min(10, Math.max(1, Math.floor(Number(limit) || 5)));
+  const count = Math.min(25, Math.max(1, Math.floor(Number(limit) || 25)));
 
   if (!query) {
     throw new Error('Provide a song title or URL.');
@@ -234,22 +239,47 @@ function clearIdleTimer(queue) {
   }
 }
 
-function scheduleIdleDisconnect(queue) {
+function setNowPlayingMessage(guildId, message) {
+  const queue = queues.get(guildId);
+  if (!queue || !message) return;
+  queue.nowPlayingMessage = message;
+}
+
+async function syncNowPlayingMessage(guildId, overridePayload = null) {
+  const queue = queues.get(guildId);
+  if (!queue || !queue.nowPlayingMessage || typeof queue.nowPlayingMessage.edit !== 'function') return;
+  if (!overridePayload && !queue.current) return;
+
+  const paused = queue.player.state.status === AudioPlayerStatus.Paused;
+  const payload =
+    overridePayload ||
+    buildLiveNowPlayingPayload({ queue, guild: queue.guild, paused });
+  await queue.nowPlayingMessage.edit(payload).catch(() => {});
+}
+
+function scheduleIdleDisconnect(queue, reason = 'Inactive for 5 minutes.') {
   clearIdleTimer(queue);
+  queue.idleReason = reason;
   queue.idleTimer = setTimeout(() => {
-    destroyQueue(queue.guildId);
+    destroyQueue(queue.guildId, queue.idleReason || 'Inactive for 5 minutes.');
   }, config.musicIdleTimeoutMs);
 }
 
-function destroyQueue(guildId) {
+function destroyQueue(guildId, reason = 'Disconnected.') {
   const queue = queues.get(guildId);
   if (!queue) return false;
 
   clearIdleTimer(queue);
   queue.destroying = true;
+  const cardMsg = queue.nowPlayingMessage;
+  queue.nowPlayingMessage = null;
   queue.tracks = [];
   queue.current = null;
   killActiveProcesses(queue);
+
+  if (cardMsg && typeof cardMsg.edit === 'function') {
+    cardMsg.edit(buildPlaybackEndedPayload(reason)).catch(() => {});
+  }
 
   try {
     queue.player.stop(true);
@@ -430,7 +460,7 @@ async function playNext(queue) {
 
   if (!nextTrack) {
     queue.current = null;
-    scheduleIdleDisconnect(queue);
+    scheduleIdleDisconnect(queue, 'Inactive for 5 minutes.');
     return;
   }
 
@@ -440,6 +470,7 @@ async function playNext(queue) {
   try {
     const resource = createAudioStream(queue, nextTrack);
     queue.player.play(resource);
+    void syncNowPlayingMessage(queue.guildId);
   } catch (error) {
     console.error(`[music:${queue.guildId}] Failed to start track:`, error.message);
     playNext(queue);
@@ -465,8 +496,11 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
 
   const queue = {
     guildId: guild.id,
+    guild,
     voiceChannelId: voiceChannel.id,
     textChannel,
+    nowPlayingMessage: null,
+    idleReason: null,
     connection,
     player,
     tracks: [],
@@ -518,7 +552,16 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
 }
 
 async function enqueueResolvedTrack(guild, voiceChannel, textChannel, track) {
+  const isNew = !queues.has(guild.id);
   const queue = getOrCreateQueue(guild, voiceChannel, textChannel);
+
+  if (isNew) {
+    const settings = await getCachedGuildSettings(guild.id).catch(() => null);
+    const defaultVol = Number(settings?.default_music_volume);
+    if (Number.isFinite(defaultVol) && defaultVol >= 1 && defaultVol <= 150) {
+      queue.volume = Math.round(defaultVol);
+    }
+  }
 
   if (queue.connection.state.status !== VoiceConnectionStatus.Ready) {
     try {
@@ -566,10 +609,14 @@ function togglePause(guildId) {
 
   if (queue.player.state.status === AudioPlayerStatus.Paused) {
     queue.player.unpause();
+    clearIdleTimer(queue);
+    void syncNowPlayingMessage(guildId);
     return 'resumed';
   }
 
   queue.player.pause();
+  scheduleIdleDisconnect(queue, 'Paused for 5 minutes.');
+  void syncNowPlayingMessage(guildId);
   return 'paused';
 }
 
@@ -577,6 +624,7 @@ function setLoop(guildId, mode) {
   const queue = queues.get(guildId);
   if (!queue) return null;
   queue.loopMode = mode;
+  void syncNowPlayingMessage(guildId);
   return queue.loopMode;
 }
 
@@ -588,6 +636,7 @@ function setVolume(guildId, percent) {
   if (queue.activeResource?.volume) {
     queue.activeResource.volume.setVolume(clamped / 100);
   }
+  void syncNowPlayingMessage(guildId);
   return clamped;
 }
 
@@ -600,6 +649,7 @@ function shuffle(guildId) {
     const j = Math.floor(Math.random() * (i + 1));
     [queue.tracks[i], queue.tracks[j]] = [queue.tracks[j], queue.tracks[i]];
   }
+  void syncNowPlayingMessage(guildId);
   return queue.tracks.length;
 }
 
@@ -613,6 +663,7 @@ function removeTrack(guildId, oneBasedPosition) {
   }
 
   const [removed] = queue.tracks.splice(index, 1);
+  void syncNowPlayingMessage(guildId);
   return removed;
 }
 
@@ -671,7 +722,7 @@ function handleVoiceStateUpdate(oldState, newState) {
 
   const humanCount = channel.members.filter((member) => !member.user.bot).size;
   if (humanCount === 0) {
-    scheduleIdleDisconnect(queue);
+    scheduleIdleDisconnect(queue, 'Voice channel empty for 5 minutes.');
   } else if (queue.current) {
     clearIdleTimer(queue);
   }
@@ -679,7 +730,7 @@ function handleVoiceStateUpdate(oldState, newState) {
 
 function destroyAll() {
   for (const guildId of [...queues.keys()]) {
-    destroyQueue(guildId);
+    destroyQueue(guildId, 'Bot shutting down.');
   }
 }
 
@@ -698,6 +749,8 @@ module.exports = {
   shuffle,
   removeTrack,
   getQueue,
+  setNowPlayingMessage,
+  syncNowPlayingMessage,
   handleVoiceStateUpdate,
   destroyAll,
 };

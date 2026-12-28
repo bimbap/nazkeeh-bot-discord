@@ -268,9 +268,25 @@ function runSmokeTest() {
   assert.equal(pickJson.custom_id, `music_pick:${sid}`);
   assert.ok(pickJson.options[0].label.length <= 100);
   assert.ok(pickJson.options[0].description.length <= 100);
-  assert.equal(cancelRow.toJSON().components[0].custom_id, `music_pick_cancel:${sid}`);
+  assert.equal(cancelRow.toJSON().components[1].custom_id, `music_pick_cancel:${sid}`);
+  assert.equal(cancelRow.toJSON().components[0].custom_id, `music_search_again:${sid}`);
   deleteSearchSession(sid);
   assert.equal(getSearchSession(sid), null);
+
+  // 25-result music search pagination (10/page) & Resume/Pause toggle
+  const mock25 = Array.from({ length: 25 }, (_, i) => ({
+    ...ytNorm,
+    title: `Track ${i + 1}`,
+    webpageUrl: `https://www.youtube.com/watch?v=vid${String(i).padStart(8, '0')}`,
+  }));
+  const [pg0Select, pg0Btns] = buildMusicSearchComponents('s25', mock25, 0);
+  assert.equal(pg0Select.toJSON().components[0].options.length, 10);
+  assert.equal(pg0Btns.toJSON().components.length, 5);
+  assert.equal(pg0Btns.toJSON().components[1].label, '1/3');
+  const [pg2Select] = buildMusicSearchComponents('s25', mock25, 2);
+  assert.equal(pg2Select.toJSON().components[0].options.length, 5);
+  assert.equal(buildMusicControlRow(false).toJSON().components[0].label, 'Pause');
+  assert.equal(buildMusicControlRow(true).toJSON().components[0].label, 'Resume');
 
   const managerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'music', 'manager.js'), 'utf8');
   assert.ok(!managerSrc.includes("ffmpeg.stdout.on('data'"), 'Do not attach flowing data listener on ffmpeg.stdout');
@@ -318,6 +334,7 @@ function runSmokeTest() {
   assert.ok(schemaSql.includes('automod_flood_limit INTEGER NOT NULL DEFAULT 0'), 'schema.sql missing automod_flood_limit default 0');
   assert.ok(schemaSql.includes('automod_flood_window_sec'), 'schema.sql missing automod_flood_window_sec');
   assert.ok(schemaSql.includes('automod_flood_timeout_min'), 'schema.sql missing automod_flood_timeout_min');
+  assert.ok(schemaSql.includes('default_music_volume INTEGER NOT NULL DEFAULT 100'), 'schema.sql missing default_music_volume default 100');
 
   // Components V2 Container check (no ASCII dash dividers!)
   const sampleJson = buildContainer({
