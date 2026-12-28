@@ -47,6 +47,7 @@ const {
   enqueue,
   getQueue,
   isDirectUrl,
+  moveTrackToTop,
   searchTracks,
   setLoop,
   setNowPlayingMessage,
@@ -54,6 +55,7 @@ const {
   shuffle,
   skip,
   stop,
+  toggleAutoplay,
   togglePause,
 } = require('../music/manager');
 const { invalidateChatterCache } = require('../social/cache');
@@ -547,7 +549,7 @@ async function handlePrefixCommand(message, settings) {
     return true;
   }
 
-  if (['pause', 'skip', 's', 'stop', 'shuffle', 'vol', 'volume', 'loop'].includes(command)) {
+  if (['pause', 'skip', 's', 'stop', 'shuffle', 'vol', 'volume', 'loop', 'autoplay', 'ap', 'move', 'top'].includes(command)) {
     if (!canControlMusic(message)) {
       await message.reply('Join the same voice channel as the bot to control playback.').catch(() => {});
       return true;
@@ -595,6 +597,23 @@ async function handlePrefixCommand(message, settings) {
       }
       const updated = setLoop(guild.id, mode);
       await message.reply(updated ? `Loop: \`${updated.toUpperCase()}\`` : 'No active session.').catch(() => {});
+      return true;
+    }
+    if (command === 'autoplay' || command === 'ap') {
+      const arg = (args[0] || '').toLowerCase();
+      const explicit = arg === 'on' ? true : arg === 'off' ? false : null;
+      const next = toggleAutoplay(guild.id, explicit);
+      await message.reply(next === null ? 'No active session.' : `Autoplay: \`${next ? 'ON' : 'OFF'}\``).catch(() => {});
+      return true;
+    }
+    if (command === 'move' || command === 'top') {
+      const pos = Number.parseInt(args[0], 10);
+      if (!Number.isFinite(pos) || pos < 2) {
+        await message.reply(`Usage: \`${prefix}move <position>=2>\``).catch(() => {});
+        return true;
+      }
+      const moved = moveTrackToTop(guild.id, pos);
+      await message.reply(moved ? `Moved **${moved.title}** to \`#1\`.` : `Invalid position \`#${pos}\`.`).catch(() => {});
       return true;
     }
   }

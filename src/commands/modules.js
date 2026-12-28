@@ -7,11 +7,21 @@ const {
   setBoosterConfig,
   setCountingChannel,
   setHoneypotConfig,
+  setMusicRequestChannel,
   setSuggestChannel,
   setVoiceXpEnabled,
   setWarnEscalation,
   setWeeklyRecapConfig,
 } = require('../db/repository');
+const {
+  buildLiveNowPlayingPayload,
+  buildRequestChannelIdlePayload,
+} = require('../features/musicUi');
+const {
+  bindPersistentCard,
+  getQueue,
+  unbindPersistentCard,
+} = require('../music/manager');
 const { runWeeklyRecapForGuild } = require('../features/scheduler');
 const { invalidateChatterCache } = require('../social/cache');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
@@ -105,6 +115,15 @@ module.exports = {
         .setName('voicexp-toggle')
         .setDescription('Toggle Voice XP (+10 XP every 5m in active VC with >=2 humans).')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('music-channel-set')
+        .setDescription('Set a dedicated #music-request channel with a persistent live player card.')
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Music request channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+    )
+    .addSubcommand((sub) =>
+      sub.setName('music-channel-disable').setDescription('Disable the dedicated #music-request channel.')
     ),
 
   async execute(interaction) {
@@ -264,6 +283,41 @@ module.exports = {
       await interaction.reply({ content: `Voice XP: **${enabled ? 'On' : 'Off'}**.`, flags: EPHEMERAL });
       return;
     }
+    if (sub === 'music-channel-set') {
+      const err = missingChannelPerms(ch, botMember, true);
+      if (err) {
+        await interaction.reply({ content: err, flags: EPHEMERAL });
+        return;
+      }
+      await interaction.deferReply({ flags: EPHEMERAL });
+      const activeQueue = getQueue(guildId);
+      const cardPayload = activeQueue?.current
+        ? buildLiveNowPlayingPayload({
+            queue: activeQueue,
+            guild: interaction.guild,
+            paused: activeQueue.player?.state?.status === 'paused',
+          })
+        : buildRequestChannelIdlePayload();
+      const cardMsg = await ch.send(cardPayload).catch(() => null);
+      if (!cardMsg) {
+        await interaction.editReply({ content: `Failed to post player card in ${ch}.` });
+        return;
+      }
+      await setMusicRequestChannel(guildId, ch.id, cardMsg.id);
+      invalidateChatterCache(guildId);
+      if (activeQueue) bindPersistentCard(guildId, cardMsg);
+      await interaction.editReply({
+        content: `Dedicated music request channel set to ${ch}. Members can type song titles or URLs directly there.`,
+      });
+      return;
+    }
+    if (sub === 'music-channel-disable') {
+      await setMusicRequestChannel(guildId, null, null);
+      invalidateChatterCache(guildId);
+      unbindPersistentCard(guildId);
+      await interaction.reply({ content: 'Dedicated music request channel disabled.', flags: EPHEMERAL });
+      return;
+    }
 
     await interaction.deferReply({ flags: EPHEMERAL });
     const s = await getGuildSettings(guildId);
@@ -274,7 +328,7 @@ module.exports = {
       sections: [
         `**Suggestions** ${fmt(s?.suggest_channel_id)}\n**Counting** ${fmt(s?.counting_channel_id)}\n**Honeypot** ${s?.honeypot_channel_id ? `<#${s.honeypot_channel_id}> (\`${s.honeypot_action}\`)` : '○ Off'}`,
         `**Warn Escalation** timeout \`${s?.warn_timeout_threshold || 'off'}\` · kick \`${s?.warn_kick_threshold || 'off'}\`\n**Booster Rewards** ${fmt(s?.booster_channel_id)}\n**Birthdays** ${fmt(s?.birthday_channel_id)}`,
-        `**Weekly Recap** ${fmt(s?.weekly_channel_id)}\n**Voice XP** ${s?.voice_xp_enabled ? '● On' : '○ Off'}`,
+        `**Weekly Recap** ${fmt(s?.weekly_channel_id)}\n**Voice XP** ${s?.voice_xp_enabled ? '● On' : '○ Off'}\n**Music Channel** ${fmt(s?.music_channel_id)}`,
       ],
       footer: 'All modules default to Off until configured',
     });

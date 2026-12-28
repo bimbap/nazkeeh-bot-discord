@@ -49,6 +49,8 @@ const {
   buildMusicQuickSelect,
   buildMusicSearchComponents,
   buildMusicSearchContainer,
+  buildPlaybackBar,
+  buildRequestChannelIdlePayload,
   createSearchSession,
   deleteSearchSession,
   getSearchSession,
@@ -87,7 +89,7 @@ function runSmokeTest() {
 
   // Native subcommand schema assertions (prevents stray sibling options leaking into zero-arg actions)
   const musicSubs = new Map((cmdMap.get('music').options || []).map((o) => [o.name, o]));
-  assert.equal(musicSubs.size, 10, '/music must expose 10 subcommands');
+  assert.equal(musicSubs.size, 12, '/music must expose 12 subcommands');
   for (const sub of musicSubs.values()) {
     assert.equal(sub.type, 1, `/music ${sub.name} must be a subcommand`);
   }
@@ -104,6 +106,14 @@ function runSmokeTest() {
   assert.equal(musicSubs.get('loop').options[0].choices.length, 3);
   assert.equal(musicSubs.get('remove').options[0].name, 'position');
   assert.equal(musicSubs.get('remove').options[0].required, true);
+  assert.equal(musicSubs.get('autoplay').options[0].name, 'enabled');
+  assert.ok(!musicSubs.get('autoplay').options[0].required);
+  assert.equal(musicSubs.get('move').options[0].name, 'position');
+  assert.equal(musicSubs.get('move').options[0].required, true);
+
+  const moduleSubs = new Map((cmdMap.get('modules').options || []).map((o) => [o.name, o]));
+  assert.equal(moduleSubs.size, 18, '/modules must expose 18 subcommands');
+  assert.ok(moduleSubs.has('music-channel-set') && moduleSubs.has('music-channel-disable'));
 
   const funSubs = new Map((cmdMap.get('fun').options || []).map((o) => [o.name, o]));
   assert.equal(funSubs.size, 6, '/fun must expose 6 subcommands');
@@ -375,7 +385,7 @@ function runSmokeTest() {
   assert.ok(liveStr.includes('Up Next (2 · 8:43)'), 'Live card must show upcoming queue count and total duration');
   assert.ok(liveStr.includes('Vol `25%`') && liveStr.includes('Loop `QUEUE`'), 'Live card must show live settings');
   assert.ok(liveStr.includes('Queued `#2`'), 'Live card must confirm newly queued track');
-  assert.ok(livePayload.components.length === 3, 'Live card must include container + controls + quick select');
+  assert.ok(livePayload.components.length === 4, 'Live card must include container + controls + quick select + queue manage select');
 
   const managerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'music', 'manager.js'), 'utf8');
   assert.ok(!managerSrc.includes("ffmpeg.stdout.on('data'"), 'Do not attach flowing data listener on ffmpeg.stdout');
@@ -495,11 +505,12 @@ function runSmokeTest() {
   const pollJson = buildPollContainer({ question: 'Mabar?', options: ['Valo', 'MC'], votes: { u1: 0, u2: 1, u3: 0 } }).toJSON();
   assert.ok(JSON.stringify(pollJson).includes('67%'));
   assert.equal(buildPollButtons(['A', 'B', 'C']).components.length, 3);
-  assert.equal(buildMusicControlRow().components.length, 4);
+  assert.equal(buildMusicControlRow().components.length, 5);
   assert.equal(buildMusicQuickSelect().components.length, 1);
   const volOpts = buildMusicQuickSelect().toJSON().components[0].options.map((o) => o.value);
   assert.ok(volOpts.includes('vol_15') && volOpts.includes('vol_25'), 'Music presets must include 15% and 25%');
   assert.ok(!volOpts.includes('vol_130'), 'Music presets must not include 130%');
+  assert.ok(volOpts.includes('autoplay_toggle'), 'Music quick select must include Autoplay toggle');
 
   // Snipe & mini-game checks
   clearSnipes();
@@ -532,6 +543,39 @@ function runSmokeTest() {
   const progressSrc = fs.readFileSync(path.resolve(__dirname, '..', 'docs', 'Progress.md'), 'utf8');
   assert.ok(readmeSrc.includes(`v${pkgVersion}`), `README.md must show v${pkgVersion}`);
   assert.ok(progressSrc.includes(`v${pkgVersion}`), `docs/Progress.md must show v${pkgVersion}`);
+
+  // Dynamic music v3.15.0 feature assertions
+  assert.equal(typeof musicManager.moveTrackToTop, 'function');
+  assert.equal(typeof musicManager.toggleAutoplay, 'function');
+  assert.equal(typeof musicManager.findRelatedTrack, 'function');
+  assert.equal(typeof musicManager.resolvePersistentCard, 'function');
+  const progBar = buildPlaybackBar(84, 232);
+  assert.ok(progBar.includes('1:24 / 3:52') && progBar.includes('●'), 'buildPlaybackBar must format elapsed/duration and marker');
+  assert.ok(buildPlaybackBar(15, 0).includes('LIVE'), 'buildPlaybackBar must label live streams');
+  const idleReq = buildRequestChannelIdlePayload();
+  assert.ok(JSON.stringify(idleReq.components[1].toJSON()).includes('music_add_song'), 'Request channel idle card must include + Add Song button');
+  const liveTestPayload = buildLiveNowPlayingPayload({
+    queue: {
+      voiceChannelId: 'vc1',
+      volume: 50,
+      loopMode: 'off',
+      autoplay: true,
+      activeResource: { playbackDuration: 84_000 },
+      current: { title: 'Current Song', webpageUrl: 'https://youtube.com/watch?v=1', durationSec: 232, source: 'youtube', requestedBy: 'tester' },
+      tracks: [
+        { title: 'Next 1', webpageUrl: 'https://youtube.com/watch?v=2', durationSec: 180 },
+        { title: 'Next 2', webpageUrl: 'https://youtube.com/watch?v=3', durationSec: 200 },
+      ],
+    },
+    guild: { channels: { cache: new Map([['vc1', { name: 'Music' }]]) } },
+  });
+  const liveRows = liveTestPayload.components.slice(1).map((r) => r.toJSON());
+  assert.equal(liveRows.length, 3, 'Live player with queued tracks must expose controls, audio menu, and queue manage menu');
+  assert.ok(JSON.stringify(liveRows[0]).includes('music_add_song'), 'Control row must include + Add Song button');
+  assert.ok(JSON.stringify(liveRows[1]).includes('autoplay_toggle'), 'Audio select must include Autoplay toggle');
+  assert.ok(JSON.stringify(liveRows[2]).includes('top:2') && JSON.stringify(liveRows[2]).includes('rm:1'), 'Queue manage menu must include move-to-top and remove options');
+  const schemaSrc = fs.readFileSync(path.resolve(__dirname, '..', 'schema.sql'), 'utf8');
+  assert.ok(schemaSrc.includes('music_channel_id') && schemaSrc.includes('music_channel_message_id'), 'schema.sql must define dedicated music request channel columns');
 
   // Ensure docs/ files exist cleanly and ops .sh scripts live outside this public repo
   for (const docFile of ['PRD.md', 'Architecture.md', 'Design.md', 'Rules.md', 'Progress.md']) {

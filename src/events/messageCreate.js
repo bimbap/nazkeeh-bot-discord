@@ -22,6 +22,7 @@ const {
 const { handlePrefixCommand } = require('../prefix/router');
 const { enforceAutomod } = require('../features/automod');
 const { handleCountingMessage } = require('../features/counting');
+const { handleMusicRequestMessage } = require('../features/musicRequestChannel');
 const { logModAction } = require('../features/auditLog');
 const { processHighlights, recordChannelActivity } = require('../features/highlights');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
@@ -249,6 +250,10 @@ module.exports = {
       // Counting game channel (opt-in)
       const counted = await handleCountingMessage(message, settings);
       if (counted) return;
+
+      // Dedicated #music-request channel (opt-in)
+      const musicRequested = await handleMusicRequestMessage(message, settings);
+      if (musicRequested) return;
 
       const blocked = await enforceAutomod(message, settings);
       if (blocked) return;

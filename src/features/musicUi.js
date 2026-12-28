@@ -26,7 +26,7 @@ function pruneSearchSessions(now = Date.now()) {
   }
 }
 
-function createSearchSession({ ownerId, guildId, query, tracks }) {
+function createSearchSession({ ownerId, guildId, query, tracks, ephemeralPicker = false }) {
   const now = Date.now();
   pruneSearchSessions(now);
   const id = crypto.randomBytes(5).toString('hex');
@@ -37,6 +37,7 @@ function createSearchSession({ ownerId, guildId, query, tracks }) {
     query: String(query || '').trim(),
     tracks: Array.isArray(tracks) ? tracks : [],
     page: 0,
+    ephemeralPicker: Boolean(ephemeralPicker),
     expiresAt: now + SEARCH_TTL_MS,
   });
   return id;
@@ -98,6 +99,65 @@ function buildMusicTrackContainer({ result, queue, voiceChannelName, requesterNa
   });
 }
 
+function buildPlaybackBar(elapsedSec, durationSec, width = 10) {
+  const elapsed = Math.max(0, Math.floor(Number(elapsedSec) || 0));
+  const duration = Math.max(0, Math.floor(Number(durationSec) || 0));
+  if (duration <= 0) {
+    return `\`${formatDuration(elapsed)} / LIVE\``;
+  }
+  const clamped = Math.min(duration, elapsed);
+  const ratio = Math.min(1, Math.max(0, clamped / duration));
+  const marker = Math.min(width - 1, Math.floor(ratio * width));
+  const bar = `${'━'.repeat(marker)}●${'─'.repeat(Math.max(0, width - marker - 1))}`;
+  return `\`${formatDuration(clamped)} / ${formatDuration(duration)}\` ${bar}`;
+}
+
+function buildQueueManageSelect(tracks) {
+  if (!Array.isArray(tracks) || tracks.length === 0) return null;
+  const options = [];
+
+  for (let i = 1; i < Math.min(tracks.length, 10); i += 1) {
+    const pos = i + 1;
+    options.push({
+      label: truncateText(`↑ Top #${pos} · ${tracks[i].title}`, 95),
+      value: `top:${pos}`,
+    });
+  }
+  for (let i = 0; i < Math.min(tracks.length, 10); i += 1) {
+    const pos = i + 1;
+    options.push({
+      label: truncateText(`× Remove #${pos} · ${tracks[i].title}`, 95),
+      value: `rm:${pos}`,
+    });
+  }
+  if (options.length === 0) return null;
+
+  const select = new StringSelectMenuBuilder()
+    .setCustomId('music_queue_manage')
+    .setPlaceholder('Manage queue (move to top / remove)')
+    .addOptions(options.slice(0, 25));
+
+  return new ActionRowBuilder().addComponents(select);
+}
+
+function buildRequestChannelIdlePayload() {
+  const container = buildContainer({
+    color: COLORS.MUSIC,
+    header: '## Music Request Channel',
+    sections: [
+      'Nothing playing right now.\nType any **song title** or **URL** in this channel to play immediately — your message will be cleaned up automatically.',
+    ],
+    footer: 'Join a voice channel first · Or tap + Add Song below',
+  });
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('music_add_song')
+      .setLabel('+ Add Song')
+      .setStyle(ButtonStyle.Success)
+  );
+  return v2Payload({ container, actionRows: [row] });
+}
+
 function buildLiveNowPlayingPayload({
   queue,
   guild,
@@ -112,7 +172,9 @@ function buildLiveNowPlayingPayload({
   const vcName =
     guild?.channels?.cache?.get(queue.voiceChannelId)?.name ||
     'Voice Channel';
-  const statusLine = `\`${formatDuration(active.durationSec)}\` · ${formatSourceLabel(active.source)} · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\``;
+  const elapsedSec = Math.floor((queue?.activeResource?.playbackDuration || 0) / 1000);
+  const progressLine = buildPlaybackBar(elapsedSec, active.durationSec);
+  const statusLine = `${progressLine}\n${formatSourceLabel(active.source)} · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\` · Autoplay \`${queue?.autoplay ? 'ON' : 'OFF'}\``;
   const addedNote = addedTrack
     ? `\nQueued \`#${addedPosition}\` — **${truncateText(addedTrack.title, 60)}**`
     : '';
@@ -136,10 +198,14 @@ function buildLiveNowPlayingPayload({
     footer: `${vcName} · Requested by ${active.requestedBy || 'Member'}`,
   });
 
-  return v2Payload({
-    container,
-    actionRows: [buildMusicControlRow(paused), buildMusicQuickSelect()],
-  });
+  const actionRows = [
+    buildMusicControlRow(paused),
+    buildMusicQuickSelect(Boolean(queue?.autoplay)),
+  ];
+  const manageRow = buildQueueManageSelect(upcomingTracks);
+  if (manageRow) actionRows.push(manageRow);
+
+  return v2Payload({ container, actionRows });
 }
 
 function buildPlaybackEndedPayload(reason = 'Playback ended.') {
@@ -288,11 +354,15 @@ function buildMusicControlRow(isPaused = false) {
     new ButtonBuilder()
       .setCustomId('music_stop')
       .setLabel('Stop')
-      .setStyle(ButtonStyle.Danger)
+      .setStyle(ButtonStyle.Danger),
+    new ButtonBuilder()
+      .setCustomId('music_add_song')
+      .setLabel('+ Add Song')
+      .setStyle(ButtonStyle.Success)
   );
 }
 
-function buildMusicQuickSelect() {
+function buildMusicQuickSelect(autoplayEnabled = false) {
   const select = new StringSelectMenuBuilder()
     .setCustomId('music_quick')
     .setPlaceholder('Audio controls')
@@ -304,6 +374,7 @@ function buildMusicQuickSelect() {
       { label: 'Loop: Off', value: 'loop_off' },
       { label: 'Loop: Track', value: 'loop_track' },
       { label: 'Loop: Queue', value: 'loop_queue' },
+      { label: autoplayEnabled ? 'Autoplay: Turn Off' : 'Autoplay: Turn On', value: 'autoplay_toggle' },
     ]);
 
   return new ActionRowBuilder().addComponents(select);
@@ -319,7 +390,10 @@ module.exports = {
   buildMusicSearchComponents,
   buildMusicSearchContainer,
   buildMusicTrackContainer,
+  buildPlaybackBar,
   buildPlaybackEndedPayload,
+  buildQueueManageSelect,
+  buildRequestChannelIdlePayload,
   createSearchSession,
   deleteSearchSession,
   formatSourceLabel,

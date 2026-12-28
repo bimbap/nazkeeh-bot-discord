@@ -5,6 +5,7 @@ const {
   enqueue,
   getQueue,
   isDirectUrl,
+  moveTrackToTop,
   removeTrack,
   searchTracks,
   setLoop,
@@ -13,6 +14,8 @@ const {
   shuffle,
   skip,
   stop,
+  syncNowPlayingMessage,
+  toggleAutoplay,
   togglePause,
 } = require('../music/manager');
 const {
@@ -96,6 +99,29 @@ module.exports = {
             .setMinValue(1)
             .setMaxValue(100)
         )
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('autoplay')
+        .setDescription('Toggle related-track autoplay when the queue ends.')
+        .addBooleanOption((opt) =>
+          opt
+            .setName('enabled')
+            .setDescription('Turn autoplay on or off (leave blank to toggle).')
+        )
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('move')
+        .setDescription('Move an upcoming track to the top of the queue (#1).')
+        .addIntegerOption((opt) =>
+          opt
+            .setName('position')
+            .setDescription('Queue position to move to #1 (2–100).')
+            .setRequired(true)
+            .setMinValue(2)
+            .setMaxValue(100)
+        )
     ),
 
   async execute(interaction) {
@@ -141,15 +167,23 @@ module.exports = {
           );
           const queue = getQueue(interaction.guildId);
           const paused = queue?.player?.state?.status === 'paused';
-          const edited = await interaction.editReply(
-            buildLiveNowPlayingPayload({
-              queue,
-              guild: interaction.guild,
-              paused,
-              addedTrack: result.startedImmediately ? null : result.track,
-              addedPosition: result.position,
-            })
-          );
+          const payload = buildLiveNowPlayingPayload({
+            queue,
+            guild: interaction.guild,
+            paused,
+            addedTrack: result.startedImmediately ? null : result.track,
+            addedPosition: result.position,
+          });
+          if (queue?.persistentCardMessage) {
+            await syncNowPlayingMessage(interaction.guildId, payload);
+            await interaction.editReply({
+              content: result.startedImmediately
+                ? `Now playing **${result.track.title}** in <#${queue.persistentCardMessage.channelId}>.`
+                : `Queued \`#${result.position}\` — **${result.track.title}** in <#${queue.persistentCardMessage.channelId}>.`,
+            });
+            return;
+          }
+          const edited = await interaction.editReply(payload);
           setNowPlayingMessage(interaction.guildId, edited);
           return;
         }
@@ -251,6 +285,28 @@ module.exports = {
       return;
     }
 
+    if (sub === 'autoplay') {
+      const explicit = interaction.options.getBoolean('enabled');
+      const next = toggleAutoplay(interaction.guildId, explicit);
+      await interaction.reply({
+        content: next === null ? 'No active session.' : `Autoplay: \`${next ? 'ON' : 'OFF'}\``,
+        flags: next === null ? EPHEMERAL : undefined,
+      });
+      return;
+    }
+
+    if (sub === 'move') {
+      const position = interaction.options.getInteger('position', true);
+      const moved = moveTrackToTop(interaction.guildId, position);
+      await interaction.reply({
+        content: moved
+          ? `Moved **${moved.title}** to \`#1\`.`
+          : `Invalid position \`#${position}\` (need at least 2 upcoming tracks).`,
+        flags: moved ? undefined : EPHEMERAL,
+      });
+      return;
+    }
+
     const queue = getQueue(interaction.guildId);
     if (!queue || (!queue.current && queue.tracks.length === 0)) {
       await interaction.reply({ content: 'Queue is empty.', flags: EPHEMERAL });
@@ -263,14 +319,32 @@ module.exports = {
         await interaction.reply({ content: 'Nothing is playing right now.', flags: EPHEMERAL });
         return;
       }
-      await interaction.reply(buildLiveNowPlayingPayload({ queue, guild: interaction.guild, track }));
+      const payload = buildLiveNowPlayingPayload({ queue, guild: interaction.guild, track });
+      if (queue.persistentCardMessage) {
+        await syncNowPlayingMessage(interaction.guildId, payload);
+        await interaction.reply({
+          content: `Updated player in <#${queue.persistentCardMessage.channelId}>.`,
+          flags: EPHEMERAL,
+        });
+        return;
+      }
+      await interaction.reply(payload);
       const msg = await interaction.fetchReply().catch(() => null);
       if (msg) setNowPlayingMessage(interaction.guildId, msg);
       return;
     }
 
     const paused = queue.player?.state?.status === 'paused';
-    await interaction.reply(buildLiveNowPlayingPayload({ queue, guild: interaction.guild, paused }));
+    const payload = buildLiveNowPlayingPayload({ queue, guild: interaction.guild, paused });
+    if (queue.persistentCardMessage) {
+      await syncNowPlayingMessage(interaction.guildId, payload);
+      await interaction.reply({
+        content: `Updated player in <#${queue.persistentCardMessage.channelId}>.`,
+        flags: EPHEMERAL,
+      });
+      return;
+    }
+    await interaction.reply(payload);
     const msg = await interaction.fetchReply().catch(() => null);
     if (msg) setNowPlayingMessage(interaction.guildId, msg);
   },

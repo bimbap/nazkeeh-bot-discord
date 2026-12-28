@@ -110,6 +110,8 @@ const TEXT_COMMANDS = {
     ['vol / volume [1-150]', 'Check or change volume'],
     ['shuffle', 'Shuffle upcoming queue'],
     ['loop <off|track|queue>', 'Set loop mode'],
+    ['autoplay [on|off]', 'Toggle related-track autoplay'],
+    ['move / top <pos>', 'Move a queued track to #1'],
   ],
   community: [
     ['rank [@user]', 'Check XP rank card'],

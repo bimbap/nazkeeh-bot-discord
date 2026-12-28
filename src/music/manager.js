@@ -13,11 +13,13 @@ const {
 } = require('@discordjs/voice');
 const ffmpegPath = require('ffmpeg-static');
 const { config } = require('../config');
-const { getCachedGuildSettings } = require('../social/cache');
+const { setMusicRequestChannel } = require('../db/repository');
+const { getCachedGuildSettings, invalidateChatterCache } = require('../social/cache');
 const {
   buildIdleConfirmPayload,
   buildLiveNowPlayingPayload,
   buildPlaybackEndedPayload,
+  buildRequestChannelIdlePayload,
 } = require('../features/musicUi');
 const {
   generateVoiceKickMessage,
@@ -26,6 +28,7 @@ const {
   generateVoiceUnmuteMessage,
 } = require('../social/persona');
 
+const PROGRESS_TICK_MS = 18_000;
 const queues = new Map();
 
 function buildYtdlpBaseArgs() {
@@ -255,9 +258,80 @@ function clearIdleTimer(queue, { resetExtension = false, keepPrompt = false } = 
   }
 }
 
+function stopProgressTicker(queue) {
+  if (queue?.progressTimer) {
+    clearInterval(queue.progressTimer);
+    queue.progressTimer = null;
+  }
+}
+
+function startProgressTicker(queue) {
+  stopProgressTicker(queue);
+  if (!queue || queue.destroying) return;
+  queue.progressTimer = setInterval(() => {
+    if (
+      queue.destroying ||
+      !queue.current ||
+      queue.player.state.status !== AudioPlayerStatus.Playing
+    ) {
+      stopProgressTicker(queue);
+      return;
+    }
+    void syncNowPlayingMessage(queue.guildId);
+  }, PROGRESS_TICK_MS);
+  queue.progressTimer.unref?.();
+}
+
+function recordPlayedUrl(queue, url) {
+  if (!queue || !url) return;
+  queue.playedUrls.add(url);
+  while (queue.playedUrls.size > 50) {
+    const oldest = queue.playedUrls.values().next().value;
+    if (!oldest) break;
+    queue.playedUrls.delete(oldest);
+  }
+}
+
+function bindPersistentCard(guildId, message) {
+  const queue = queues.get(guildId);
+  if (!queue || !message) return;
+  queue.persistentCardMessage = message;
+  queue.nowPlayingMessage = message;
+}
+
+function unbindPersistentCard(guildId) {
+  const queue = queues.get(guildId);
+  if (!queue) return;
+  queue.persistentCardMessage = null;
+}
+
+async function resolvePersistentCard(guild, settings) {
+  if (!guild || !settings?.music_channel_id) return null;
+  const channel =
+    guild.channels.cache.get(settings.music_channel_id) ||
+    (await guild.channels.fetch(settings.music_channel_id).catch(() => null));
+  if (!channel || !channel.isTextBased()) return null;
+
+  if (settings.music_channel_message_id) {
+    const existing = await channel.messages.fetch(settings.music_channel_message_id).catch(() => null);
+    if (existing) return existing;
+  }
+
+  const freshMsg = await channel.send(buildRequestChannelIdlePayload()).catch(() => null);
+  if (freshMsg) {
+    await setMusicRequestChannel(guild.id, channel.id, freshMsg.id).catch(() => {});
+    invalidateChatterCache(guild.id);
+  }
+  return freshMsg;
+}
+
 function setNowPlayingMessage(guildId, message) {
   const queue = queues.get(guildId);
   if (!queue || !message) return;
+  if (queue.persistentCardMessage) {
+    queue.nowPlayingMessage = queue.persistentCardMessage;
+    return;
+  }
   if (queue.nowPlayingMessage && queue.nowPlayingMessage.id !== message.id) {
     purgeMessage(queue.nowPlayingMessage);
   }
@@ -336,8 +410,11 @@ function destroyQueue(guildId, reason = 'Disconnected.', { purgeCard = false } =
   if (!queue) return false;
 
   queue.destroying = true;
+  stopProgressTicker(queue);
   const promptMsg = queue.idlePromptMessage;
   queue.idlePromptMessage = null;
+  const persistentMsg = queue.persistentCardMessage;
+  queue.persistentCardMessage = null;
   const cardMsg = queue.nowPlayingMessage;
   queue.nowPlayingMessage = null;
   clearIdleTimer(queue, { resetExtension: true, keepPrompt: true });
@@ -346,7 +423,9 @@ function destroyQueue(guildId, reason = 'Disconnected.', { purgeCard = false } =
   killActiveProcesses(queue);
 
   purgeMessage(promptMsg);
-  if (purgeCard) {
+  if (persistentMsg && typeof persistentMsg.edit === 'function') {
+    persistentMsg.edit(buildRequestChannelIdlePayload()).catch(() => {});
+  } else if (purgeCard) {
     purgeMessage(cardMsg);
   } else if (cardMsg && typeof cardMsg.edit === 'function') {
     cardMsg.edit(buildPlaybackEndedPayload(reason)).catch(() => {});
@@ -469,9 +548,39 @@ function createAudioStream(queue, track) {
   return resource;
 }
 
+async function findRelatedTrack(lastTrack, playedUrls = new Set()) {
+  if (!lastTrack || !lastTrack.title) return null;
+  const cleaned = cleanTrackTitleForSearch(lastTrack.title);
+  if (!cleaned) return null;
+
+  const uploader = String(lastTrack.uploader || '').trim();
+  const hasUploader = uploader && cleaned.toLowerCase().includes(uploader.toLowerCase());
+  const query = uploader && !hasUploader ? `${cleaned} ${uploader}` : `${cleaned} mix`;
+
+  const candidates = await searchTracks(query, 'Autoplay', 10);
+  const prevTitle = cleanTrackTitleForSearch(lastTrack.title).toLowerCase();
+  const filtered = candidates.filter((t) => {
+    if (!t || !t.webpageUrl || playedUrls.has(t.webpageUrl)) return false;
+    const normTitle = cleanTrackTitleForSearch(t.title).toLowerCase();
+    if (normTitle && normTitle === prevTitle) return false;
+    return true;
+  });
+
+  if (filtered.length === 0) return null;
+  const shortEnough = filtered.filter((t) => t.durationSec === 0 || t.durationSec <= 900);
+  const pool = (shortEnough.length > 0 ? shortEnough : filtered).slice(0, 3);
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  return { ...chosen, requestedBy: 'Autoplay', isAutoplay: true };
+}
+
 async function playNext(queue) {
   if (queue.destroying) return;
   killActiveProcesses(queue);
+
+  if (queue.current) {
+    queue.lastTrack = queue.current;
+    recordPlayedUrl(queue, queue.current.webpageUrl);
+  }
 
   if (queue.fallbackTrack) {
     const failed = queue.fallbackTrack;
@@ -530,18 +639,31 @@ async function playNext(queue) {
 
   queue.skipping = false;
 
+  if (!nextTrack && queue.autoplay && queue.lastTrack && !queue.destroying) {
+    const related = await findRelatedTrack(queue.lastTrack, queue.playedUrls).catch(() => null);
+    if (related && !queue.destroying) {
+      nextTrack = related;
+    }
+  }
+
   if (!nextTrack) {
+    stopProgressTicker(queue);
     queue.current = null;
     scheduleIdleDisconnect(queue, 'Inactive for 5 minutes.');
+    if (queue.persistentCardMessage && typeof queue.persistentCardMessage.edit === 'function') {
+      queue.persistentCardMessage.edit(buildRequestChannelIdlePayload()).catch(() => {});
+    }
     return;
   }
 
   clearIdleTimer(queue, { resetExtension: true });
   queue.current = nextTrack;
+  recordPlayedUrl(queue, nextTrack.webpageUrl);
 
   try {
     const resource = createAudioStream(queue, nextTrack);
     queue.player.play(resource);
+    startProgressTicker(queue);
     void syncNowPlayingMessage(queue.guildId);
   } catch (error) {
     console.error(`[music:${queue.guildId}] Failed to start track:`, error.message);
@@ -572,6 +694,7 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
     voiceChannelId: voiceChannel.id,
     textChannel,
     nowPlayingMessage: null,
+    persistentCardMessage: null,
     idlePromptMessage: null,
     idleStage: 'none',
     idleExtended: false,
@@ -580,16 +703,21 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
     player,
     tracks: [],
     current: null,
+    lastTrack: null,
+    playedUrls: new Set(),
+    autoplay: false,
     loopMode: 'off', // 'off' | 'track' | 'queue'
     volume: 100, // 1-150 percent
     activeProcs: [],
     idleTimer: null,
+    progressTimer: null,
     skipping: false,
     destroying: false,
   };
 
   player.on(AudioPlayerStatus.Playing, () => {
     console.log(`[music:${guild.id}] Playing: ${queue.current?.title || 'unknown'}`);
+    startProgressTicker(queue);
   });
 
   player.on(AudioPlayerStatus.Idle, () => {
@@ -630,11 +758,20 @@ async function enqueueResolvedTrack(guild, voiceChannel, textChannel, track) {
   const isNew = !queues.has(guild.id);
   const queue = getOrCreateQueue(guild, voiceChannel, textChannel);
 
-  if (isNew) {
+  if (isNew || !queue.persistentCardMessage) {
     const settings = await getCachedGuildSettings(guild.id).catch(() => null);
-    const defaultVol = Number(settings?.default_music_volume);
-    if (Number.isFinite(defaultVol) && defaultVol >= 1 && defaultVol <= 150) {
-      queue.volume = Math.round(defaultVol);
+    if (isNew) {
+      const defaultVol = Number(settings?.default_music_volume);
+      if (Number.isFinite(defaultVol) && defaultVol >= 1 && defaultVol <= 150) {
+        queue.volume = Math.round(defaultVol);
+      }
+    }
+    if (settings?.music_channel_id && !queue.persistentCardMessage) {
+      const cardMsg = await resolvePersistentCard(guild, settings);
+      if (cardMsg) {
+        queue.persistentCardMessage = cardMsg;
+        queue.nowPlayingMessage = cardMsg;
+      }
     }
   }
 
@@ -685,11 +822,13 @@ function togglePause(guildId) {
   if (queue.player.state.status === AudioPlayerStatus.Paused) {
     queue.player.unpause();
     clearIdleTimer(queue, { resetExtension: true });
+    startProgressTicker(queue);
     void syncNowPlayingMessage(guildId);
     return 'resumed';
   }
 
   queue.player.pause();
+  stopProgressTicker(queue);
   scheduleIdleDisconnect(queue, 'Paused for too long.');
   void syncNowPlayingMessage(guildId);
   return 'paused';
@@ -740,6 +879,29 @@ function removeTrack(guildId, oneBasedPosition) {
   const [removed] = queue.tracks.splice(index, 1);
   void syncNowPlayingMessage(guildId);
   return removed;
+}
+
+function moveTrackToTop(guildId, oneBasedPosition) {
+  const queue = queues.get(guildId);
+  if (!queue || queue.tracks.length < 2) return null;
+
+  const index = Math.floor(Number(oneBasedPosition)) - 1;
+  if (!Number.isInteger(index) || index < 1 || index >= queue.tracks.length) {
+    return null;
+  }
+
+  const [moved] = queue.tracks.splice(index, 1);
+  queue.tracks.unshift(moved);
+  void syncNowPlayingMessage(guildId);
+  return moved;
+}
+
+function toggleAutoplay(guildId, explicitState = null) {
+  const queue = queues.get(guildId);
+  if (!queue) return null;
+  queue.autoplay = typeof explicitState === 'boolean' ? explicitState : !queue.autoplay;
+  void syncNowPlayingMessage(guildId);
+  return queue.autoplay;
 }
 
 function getQueue(guildId) {
@@ -810,11 +972,18 @@ function destroyAll() {
 }
 
 module.exports = {
+  PROGRESS_TICK_MS,
+  bindPersistentCard,
   buildYtdlpSearchArgs,
   cleanTrackTitleForSearch,
+  findRelatedTrack,
   isDirectUrl,
+  moveTrackToTop,
   normalizeSearchEntry,
+  resolvePersistentCard,
   searchTracks,
+  toggleAutoplay,
+  unbindPersistentCard,
   enqueueResolvedTrack,
   enqueue,
   skip,

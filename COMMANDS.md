@@ -12,7 +12,7 @@ Staff and admin commands are hidden automatically from members who lack the requ
 | `/user` | `menu`: `Info`, `Rank`, `Avatar`, `Banner` · `target` | Inspect a member profile, XP progress, avatar, or banner. |
 | `/myinfo` | `menu`: `Overview`, `Level`, `Roles`, `Permissions`, `Warnings`, `Media` | Personal dashboard. `Warnings` is shown privately. |
 | `/roles` | `list`, `join`, `leave` | Browse and toggle self-assignable roles. |
-| `/music` | `play`, `pause`, `skip`, `stop`, `queue`, `nowplaying`, `shuffle`, `volume`, `loop`, `remove` | Voice music playback, queue controls, and interactive track picker for keyword searches. |
+| `/music` | `play`, `pause`, `skip`, `stop`, `queue`, `nowplaying`, `shuffle`, `volume`, `loop`, `remove`, `autoplay`, `move` | Voice music playback, live progress bar, queue controls, autoplay, and interactive track picker. |
 | `/level` | `menu`: `Rank`, `Leaderboard`, `Daily`, `Rewards` · `user` | Check XP rank, leaderboard, daily streak, and reward roles. |
 | `/remind` | `set`, `list`, `cancel` | Schedule restart-safe personal reminders (`1m`–`30d`). |
 | `/highlight` | `add`, `list`, `remove`, `clear` | Get DM alerts when subscribed keywords are mentioned (private channels excluded). |
@@ -35,7 +35,7 @@ Visible only to members with the required Discord permissions.
 | `/automod` | `Manage Server` | `status`, `invites`, `mentions`, `spam`, `word-add`, `word-remove` |
 | `/autorole` | `Manage Server` | `status`, `add` *(multi, delay, humans-only)*, `remove`, `persist-toggle`, `persist-clear` |
 | `/automessage` | `Manage Server` | `add`, `list`, `remove` *(repeating scheduled messages)* |
-| `/modules` | `Manage Server` | `status`, `suggest-set/disable`, `counting-set/disable`, `warn-escalation-set`, `honeypot-set/disable`, `booster-set/disable`, `birthday-set/disable`, `weekly-set/disable/run`, `voicexp-toggle` |
+| `/modules` | `Manage Server` | `status`, `suggest-set/disable`, `counting-set/disable`, `warn-escalation-set`, `honeypot-set/disable`, `booster-set/disable`, `birthday-set/disable`, `weekly-set/disable/run`, `voicexp-toggle`, `music-channel-set/disable` |
 | `/setup` | `Manage Server` | `status`, `prefix-set`, `music-volume-set`, `welcome-set/disable`, `goodbye-set/disable`, `auditlog-set/disable`, `autorole-set/disable`, `tempvc-set/disable`, `starboard-set/disable`, `selfrole-add/remove`, `level-reward-add/remove`, `xp-ignore/unignore`, `rolepanel`, `verify-panel`, `ticket-panel` |
 | `/chatter` | `Manage Server` | `toggle`, `ambient-toggle`, `add`, `remove`, `list`, `tag-set`, `tag-delete` |
 | `/giveaway` | `Manage Server` | `start`, `end`, `reroll` |
@@ -49,5 +49,5 @@ Default prefix: **`n!`** *(change per server via `/setup prefix-set` or `n!prefi
 | **General** | `help` (`h`), `ping`, `bot [about\|stats\|features\|changelog]`, `server [info\|icon\|roles\|emojis\|channels]`, `membercount` (`mc`) |
 | **Profile & XP** | `myinfo [overview\|level\|roles\|permissions\|warnings\|media]`, `user [@user]`, `roles`, `rank [@user]`, `lb` (`leaderboard`), `daily`, `afk [reason]`, `remind <delay> <msg>`, `tag [name]` |
 | **Fun** | `8ball <question>`, `flip` (`coinflip`), `color [hex]` |
-| **Music** | `play` (`p`) `<url\|query>`, `search <query>`, `pause`, `skip` (`s`), `stop`, `queue` (`q`), `np`, `vol` (`volume`) `[1-150]`, `shuffle`, `loop <off\|track\|queue>` |
+| **Music** | `play` (`p`) `<url\|query>`, `search <query>`, `pause`, `skip` (`s`), `stop`, `queue` (`q`), `np`, `vol` (`volume`) `[1-150]`, `shuffle`, `loop <off\|track\|queue>`, `autoplay` (`ap`) `[on\|off]`, `move` (`top`) `<pos>` |
 | **Staff** *(permission-checked)* | `prefix [new]`, `purge` (`clear`) `<1-100>`, `warn <@user> <reason>`, `timeout <@user> <min> [reason]`, `untimeout <@user>`, `kick <@user> [reason]`, `ban <@user> [reason]`, `softban <@user> [reason]`, `tempban <@user> <dur> [reason]`, `slowmode <0-21600>`, `lock [reason]`, `unlock`, `say <msg>`, `announce <title> \| <msg>`, `nick <@user> [nick]` |

@@ -4,6 +4,7 @@
 
 | Version | Highlights |
 |---|---|
+| **`v3.15.0`** | Shipped all 5 dynamic music upgrades: **live 18s progress bar** (`01:24 / 03:52 ━━━●──────`), **`+ Add Song` modal** button directly on the Player card (ephemeral search picker updates the public card in-place), **interactive queue dropdown** (`Move to Top` / `Remove`), **opt-in related-track Autoplay** (`/music autoplay` + Audio controls dropdown), and **dedicated `#music-request` channel** (`/modules music-channel-set/disable` with auto-deleting user requests and persistent player card). |
 | **`v3.14.0`** | Converted `/music` (`10` subs), `/fun` (`6` subs), and `/roles` (`3` subs) to native Discord subcommands so actions like `pause`, `skip`, `stop`, `queue`, `nowplaying`, `shuffle`, `flip`, `rps`, and `list` expose zero stray sibling options; all subcommands now render as clickable `</cmd sub:id>` pills in `/help`. |
 | **`v3.13.0`** | Unified music UI into a **single live Player + Queue card**: every newly queued track deletes the previous card and renders `Now Playing` + live settings (`Vol`/`Loop`/`Duration`) + full `Up Next` queue (with total duration) + playback controls; auto-updates in-place on every track transition, SoundCloud fallback, pause/resume, shuffle, remove, volume, and loop change. |
 | **`v3.12.1`** | Forced Indonesian locale (`lang=id`, `Accept-Language: id-ID`) in `yt-dlp` so YouTube returns original/Indonesian track titles instead of English auto-translations; synced `/help` text command reference and expanded `docs/Rules.md` sync policy. |

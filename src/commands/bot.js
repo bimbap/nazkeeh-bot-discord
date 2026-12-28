@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.15.0** Dynamic music suite: live 18s progress bar, `+ Add Song` modal on player card, queue `Move to Top` / `Remove` dropdown, opt-in related-track **Autoplay**, and dedicated `#music-request` channel (`/modules music-channel-set`).',
         '**v3.14.0** Converted `/music`, `/fun`, and `/roles` to native Discord subcommands — zero stray sibling options (`pause`, `skip`, `stop`, `queue`, `nowplaying`, `shuffle`, `flip`, `rps`, `list` take 0 options) and clickable subcommand pills in `/help`.',
         '**v3.13.0** Unified single live Player + Queue card: adding a track deletes the previous card and shows the full live queue, volume & loop state, auto-updating on every track change.',
         '**v3.12.1** Fixed YouTube auto-translated English titles in music search by forcing Indonesian locale (`lang=id`, `Accept-Language: id-ID`) + synced `/help` text description.',
-        '**v3.12.0** 3-minute idle stay confirmation (`Stay +10m` one-time fresh timer / `Leave Now`) with auto-purge of bot music messages on disconnect.',
       ],
       footer: `v${BOT_VERSION}`,
     });
