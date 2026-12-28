@@ -80,6 +80,7 @@ const {
   createLyricsSession,
   fetchLyrics,
   getLyricsSession,
+  romanizeLyricsPage,
   translateLyricsPage,
 } = require('../features/lyrics');
 const {
@@ -1090,13 +1091,34 @@ module.exports = {
             session.page = Number.parseInt(pageStr, 10) || 0;
             await interaction.update(buildLyricsPayload(session));
           }
+        } else if (id.startsWith('lyrics_rom:')) {
+          const sessionId = id.slice('lyrics_rom:'.length);
+          const session = getLyricsSession(sessionId);
+          if (!session) {
+            await interaction.reply({ content: 'Lyrics session expired. Run `/music lyrics` again.', flags: EPHEMERAL });
+          } else if (session.viewMode === 'romanized') {
+            session.viewMode = 'original';
+            await interaction.update(buildLyricsPayload(session));
+          } else {
+            await interaction.deferUpdate();
+            if (!session.romanizedPages[session.page]) {
+              const romanized = await romanizeLyricsPage(session.pages[session.page]);
+              if (!romanized) {
+                await interaction.followUp({ content: 'Romanization failed right now. Try again shortly.', flags: EPHEMERAL });
+                return;
+              }
+              session.romanizedPages[session.page] = romanized;
+            }
+            session.viewMode = 'romanized';
+            await interaction.editReply(buildLyricsPayload(session));
+          }
         } else if (id.startsWith('lyrics_tr:')) {
           const sessionId = id.slice('lyrics_tr:'.length);
           const session = getLyricsSession(sessionId);
           if (!session) {
             await interaction.reply({ content: 'Lyrics session expired. Run `/music lyrics` again.', flags: EPHEMERAL });
-          } else if (session.showingTranslation) {
-            session.showingTranslation = false;
+          } else if (session.viewMode === 'translated') {
+            session.viewMode = 'original';
             await interaction.update(buildLyricsPayload(session));
           } else {
             await interaction.deferUpdate();
@@ -1108,7 +1130,7 @@ module.exports = {
               }
               session.translatedPages[session.page] = translated;
             }
-            session.showingTranslation = true;
+            session.viewMode = 'translated';
             await interaction.editReply(buildLyricsPayload(session));
           }
         }

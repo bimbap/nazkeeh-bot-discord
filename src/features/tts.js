@@ -13,23 +13,23 @@ const {
   joinVoiceChannel,
 } = require('@discordjs/voice');
 const ffmpegPath = require('ffmpeg-static');
-const { EdgeTTS } = require('edge-tts-universal');
 
 const DEFAULT_VOICE_KEY = 'id-male';
 const MAX_TTS_CHARS = 200;
 const MAX_TTS_QUEUE = 15;
 const TTS_IDLE_MS = 5 * 60_000;
 const TTS_EMPTY_VC_MS = 60_000;
+const TTS_FFMPEG_TIMEOUT_MS = 30_000;
 
 const TTS_VOICES = {
-  'id-male': { label: 'Indonesian · Male (Ardi)', edge: 'id-ID-ArdiNeural', gtts: 'id' },
-  'id-female': { label: 'Indonesian · Female (Gadis)', edge: 'id-ID-GadisNeural', gtts: 'id' },
-  'en-male': { label: 'English · Male (Guy)', edge: 'en-US-GuyNeural', gtts: 'en' },
-  'en-female': { label: 'English · Female (Aria)', edge: 'en-US-AriaNeural', gtts: 'en' },
-  'ja-male': { label: 'Japanese · Male (Keita)', edge: 'ja-JP-KeitaNeural', gtts: 'ja' },
-  'ja-female': { label: 'Japanese · Female (Nanami)', edge: 'ja-JP-NanamiNeural', gtts: 'ja' },
-  'ko-male': { label: 'Korean · Male (InJoon)', edge: 'ko-KR-InJoonNeural', gtts: 'ko' },
-  'ko-female': { label: 'Korean · Female (SunHi)', edge: 'ko-KR-SunHiNeural', gtts: 'ko' },
+  'id-male': { label: 'Indonesian · Male', tiktok: 'id_001', gtts: 'id', maleShift: true },
+  'id-female': { label: 'Indonesian · Female', tiktok: 'id_001', gtts: 'id', maleShift: false },
+  'en-male': { label: 'English · Male', tiktok: 'en_us_006', gtts: 'en', maleShift: false },
+  'en-female': { label: 'English · Female', tiktok: 'en_us_001', gtts: 'en', maleShift: false },
+  'ja-male': { label: 'Japanese · Male', tiktok: 'jp_006', gtts: 'ja', maleShift: false },
+  'ja-female': { label: 'Japanese · Female', tiktok: 'jp_001', gtts: 'ja', maleShift: false },
+  'ko-male': { label: 'Korean · Male', tiktok: 'kr_002', gtts: 'ko', maleShift: false },
+  'ko-female': { label: 'Korean · Female', tiktok: 'kr_003', gtts: 'ko', maleShift: false },
 };
 
 const TTS_VOICE_CHOICES = Object.entries(TTS_VOICES).map(([value, info]) => ({
@@ -197,28 +197,33 @@ function destroyAllTts() {
   }
 }
 
-async function synthesizeWithEdge(text, voiceName) {
-  const instance = new EdgeTTS(text, voiceName);
-  const result = await instance.synthesize();
-  const audio = result?.audio;
-  if (!audio) throw new Error('Empty Edge TTS audio payload');
-  if (Buffer.isBuffer(audio)) return audio;
-  if (typeof audio.arrayBuffer === 'function') {
-    return Buffer.from(await audio.arrayBuffer());
+async function synthesizeWithTikTok(text, voiceCode) {
+  const res = await fetch('https://tiktok-tts.weilnet.workers.dev/api/generation', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, voice: voiceCode }),
+    signal: AbortSignal.timeout(7_000),
+  });
+  if (!res.ok) throw new Error(`TikTok TTS HTTP ${res.status}`);
+  const data = await res.json();
+  if (!data?.success || !data?.data) {
+    throw new Error(data?.error || 'TikTok TTS returned empty audio');
   }
-  return Buffer.from(audio);
+  const buf = Buffer.from(data.data, 'base64');
+  if (buf.length < 256) throw new Error('TikTok TTS audio buffer too short');
+  return buf;
 }
 
 async function synthesizeWithGoogle(text, lang) {
   const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(lang)}&q=${encodeURIComponent(text)}`;
   const res = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0',
-    },
-    signal: AbortSignal.timeout(10_000),
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+    signal: AbortSignal.timeout(7_000),
   });
   if (!res.ok) throw new Error(`Google TTS HTTP ${res.status}`);
-  return Buffer.from(await res.arrayBuffer());
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length < 256) throw new Error('Google TTS audio buffer too short');
+  return buf;
 }
 
 async function synthesizeTtsBuffer(rawText, voiceKey = DEFAULT_VOICE_KEY) {
@@ -227,26 +232,32 @@ async function synthesizeTtsBuffer(rawText, voiceKey = DEFAULT_VOICE_KEY) {
   const voice = TTS_VOICES[voiceKey] || TTS_VOICES[DEFAULT_VOICE_KEY];
 
   try {
-    return await synthesizeWithEdge(text, voice.edge);
-  } catch (edgeErr) {
-    console.warn(`[tts] Edge TTS failed (${edgeErr?.message || edgeErr}); falling back to Google TTS...`);
+    return await synthesizeWithTikTok(text, voice.tiktok);
+  } catch (tkErr) {
+    console.warn(`[tts] TikTok TTS failed (${tkErr?.message || tkErr}); falling back to Google TTS...`);
     return synthesizeWithGoogle(text, voice.gtts);
   }
 }
 
-function playBufferThroughFfmpeg(state, mp3Buffer) {
+function playBufferThroughFfmpeg(state, mp3Buffer, { maleShift = false } = {}) {
   return new Promise((resolve) => {
     if (!state.player || !state.connection) {
       resolve();
       return;
     }
 
+    const filters = maleShift
+      ? 'aresample=48000,asetrate=48000*0.84,aresample=48000,atempo=1.19,adelay=350|350,apad=pad_dur=0.25'
+      : 'aresample=48000,adelay=350|350,apad=pad_dur=0.25';
+
     const ffmpeg = spawn(
       resolveFfmpegBinary(),
       [
         '-loglevel', 'error',
+        '-f', 'mp3',
         '-i', 'pipe:0',
         '-vn',
+        '-af', filters,
         '-ar', '48000',
         '-ac', '2',
         '-f', 's16le',
@@ -256,6 +267,22 @@ function playBufferThroughFfmpeg(state, mp3Buffer) {
     );
     state.activeProc = ffmpeg;
 
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(watchdog);
+      state.player?.off?.(AudioPlayerStatus.Idle, onIdle);
+      state.player?.off?.('error', onError);
+      if (state.activeProc === ffmpeg) state.activeProc = null;
+      resolve();
+    };
+    const watchdog = setTimeout(() => {
+      try { ffmpeg.kill('SIGKILL'); } catch { /* ignore */ }
+      finish();
+    }, TTS_FFMPEG_TIMEOUT_MS);
+    watchdog.unref?.();
+
     let ffmpegErr = '';
     ffmpeg.stderr.on('data', (chunk) => {
       ffmpegErr += chunk.toString();
@@ -264,8 +291,7 @@ function playBufferThroughFfmpeg(state, mp3Buffer) {
     ffmpeg.stdin.on('error', () => {});
     ffmpeg.on('error', (err) => {
       console.error(`[tts:${state.guildId}] ffmpeg spawn error:`, err?.message || err);
-      if (state.activeProc === ffmpeg) state.activeProc = null;
-      resolve();
+      finish();
     });
     ffmpeg.on('close', (code) => {
       if (code && code !== 0 && ffmpegErr.trim()) {
@@ -286,19 +312,8 @@ function playBufferThroughFfmpeg(state, mp3Buffer) {
       }
     }
 
-    const onIdle = () => {
-      cleanup();
-      resolve();
-    };
-    const onError = () => {
-      cleanup();
-      resolve();
-    };
-    const cleanup = () => {
-      state.player?.off?.(AudioPlayerStatus.Idle, onIdle);
-      state.player?.off?.('error', onError);
-      if (state.activeProc === ffmpeg) state.activeProc = null;
-    };
+    const onIdle = () => finish();
+    const onError = () => finish();
 
     state.player.once(AudioPlayerStatus.Idle, onIdle);
     state.player.once('error', onError);
@@ -318,8 +333,9 @@ async function drainTtsQueue(state) {
       try {
         const buffer = await synthesizeTtsBuffer(item.text, item.voiceKey);
         if (!state.connection || !state.player) break;
+        const voice = TTS_VOICES[item.voiceKey] || TTS_VOICES[DEFAULT_VOICE_KEY];
         console.log(`[tts:${state.guildId}] Speaking (${buffer.length}B, ${item.voiceKey})`);
-        await playBufferThroughFfmpeg(state, buffer);
+        await playBufferThroughFfmpeg(state, buffer, { maleShift: Boolean(voice.maleShift) });
       } catch (err) {
         console.warn(`[tts:${state.guildId}] Synthesis/playback error:`, err?.message || err);
       }

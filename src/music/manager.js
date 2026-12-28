@@ -323,14 +323,36 @@ function updateLavalinkPlayerShim(queue) {
   };
 }
 
+const TITLE_STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'feat', 'ft', 'official', 'music', 'video', 'audio',
+  'lyric', 'lyrics', 'visualizer', 'mv', 'hd', '4k', 'full', 'ver', 'version',
+]);
+
+function tokenizeTitle(title) {
+  return String(title || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]+/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !TITLE_STOPWORDS.has(t));
+}
+
+function isTitleReasonableMatch(expectedTitle, candidateTitle) {
+  const expected = [...new Set(tokenizeTitle(expectedTitle))];
+  const candidate = new Set(tokenizeTitle(candidateTitle));
+  if (expected.length === 0 || candidate.size === 0) return false;
+  let hits = 0;
+  for (const tok of expected) {
+    if (candidate.has(tok)) hits += 1;
+  }
+  const basis = Math.min(expected.length, candidate.size);
+  const minHits = basis >= 2 ? 2 : 1;
+  return hits >= minHits && hits / basis >= 0.5;
+}
+
 function applyLocalVolume(resource, percent) {
   if (!resource?.volume) return;
-  const ratio = Math.min(1.5, Math.max(0.01, (Number(percent) || 100) / 100));
-  if (typeof resource.volume.setVolumeLogarithmic === 'function') {
-    resource.volume.setVolumeLogarithmic(ratio);
-  } else {
-    resource.volume.setVolume(ratio);
-  }
+  const clamped = Math.min(150, Math.max(1, Number(percent) || 100));
+  resource.volume.setVolume(Math.pow(clamped / 100, 1.25));
 }
 
 function startProgressTicker(queue) {
@@ -592,7 +614,7 @@ function createAudioStream(queue, track) {
       '-loglevel', 'error',
       '-i', 'pipe:0',
       '-vn',
-      '-af', 'highpass=f=20,alimiter=limit=0.95',
+      '-af', 'highpass=f=20,dynaudnorm=f=150:g=15:p=0.92:m=5,alimiter=limit=0.95',
       '-ar', '48000',
       '-ac', '2',
       '-f', 's16le',
@@ -651,7 +673,7 @@ function createAudioStream(queue, track) {
       const lastLine = ytdlpErr.trim().split('\n').slice(-1)[0] || `exit ${code}`;
       console.error(`[music:${queue.guildId}] yt-dlp stream failed (${track.source}): ${lastLine}`);
       if (
-        (queue.activeResource?.playbackDuration || 0) === 0 &&
+        (queue.activeResource?.playbackDuration || 0) < 3_000 &&
         track.source === 'youtube' &&
         !track.ytFailedStream
       ) {
@@ -723,12 +745,21 @@ async function playNext(queue) {
     for (const candidate of searchCandidates) {
       try {
         console.warn(`[music:${queue.guildId}] Retrying "${candidate}" via SoundCloud fallback...`);
-        const scTrack = await fetchTrackInfo(
-          `scsearch1:${candidate}`,
-          candidate,
-          failed.requestedBy,
-          'soundcloud'
-        );
+        const scData = await runCommandJson(config.ytdlpPath, [
+          '--flat-playlist',
+          '--dump-single-json',
+          ...buildYtdlpSearchArgs(),
+          `scsearch5:${candidate}`,
+        ]);
+        const entries = Array.isArray(scData?.entries) ? scData.entries : [];
+        const matchedEntry = entries.find((e) => e?.title && isTitleReasonableMatch(failed.title, e.title));
+        if (!matchedEntry) {
+          console.warn(`[music:${queue.guildId}] No matching SoundCloud track for "${failed.title}".`);
+          continue;
+        }
+        const scUrl = matchedEntry.webpage_url || matchedEntry.url;
+        if (!scUrl) continue;
+        const scTrack = await fetchTrackInfo(scUrl, candidate, failed.requestedBy, 'soundcloud');
         scTrack.ytFailedStream = true;
         queue.current = scTrack;
         queue.lastTickElapsedSec = -1;
@@ -738,7 +769,7 @@ async function playNext(queue) {
         void syncNowPlayingMessage(queue.guildId);
         if (queue.textChannel && typeof queue.textChannel.send === 'function') {
           queue.textChannel
-            .send(`🔄 YouTube diblokir (403) — otomatis dialihkan ke **SoundCloud**: **${scTrack.title}**`)
+            .send(`🔄 YouTube diblokir (403) — dialihkan ke **SoundCloud**: **${scTrack.title}**`)
             .catch(() => {});
         }
         return;
@@ -749,7 +780,7 @@ async function playNext(queue) {
 
     if (queue.textChannel && typeof queue.textChannel.send === 'function') {
       queue.textChannel
-        .send(`⚠️ Gagal memutar **${failed.title}** (YouTube 403 & SoundCloud tidak ditemukan). Coba judul lain atau URL SoundCloud.`)
+        .send(`⚠️ YouTube memblokir stream **${failed.title}** (HTTP 403) dan lagu yang sama tidak ditemukan di SoundCloud. Coba pasang cookies YouTube (\`YTDLP_COOKIES_PATH\`) atau pakai link SoundCloud/Spotify.`)
         .catch(() => {});
     }
   }
@@ -1478,6 +1509,7 @@ module.exports = {
   findRelatedTrack,
   getElapsedSec,
   isDirectUrl,
+  isTitleReasonableMatch,
   moveTrackToTop,
   normalizeSearchEntry,
   resolveLazyStream,

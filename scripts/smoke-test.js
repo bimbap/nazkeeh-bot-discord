@@ -817,8 +817,14 @@ function runSmokeTest() {
 
   // v3.21.0 Neural TTS assertions (default male ID voice, single temporary bound channel)
   assert.equal(tts.DEFAULT_VOICE_KEY, 'id-male');
-  assert.ok(tts.TTS_VOICES['id-male'].edge.includes('ArdiNeural'));
+  assert.equal(tts.TTS_VOICES['id-male'].maleShift, true);
+  assert.equal(tts.TTS_VOICES['en-male'].tiktok, 'en_us_006');
   assert.equal(tts.sanitizeTtsText('halo https://example.com <@12345>   dunia'), 'halo link dunia');
+  assert.equal(musicManager.isTitleReasonableMatch('indigo la End & Hindia - NATSUME', 'Hindia - Natsume'), true);
+  assert.equal(musicManager.isTitleReasonableMatch('indigo la End & Hindia - NATSUME', 'Random Lo-Fi Beat 2026'), false);
+  assert.equal(lyrics.hasNonLatinScript('夕星 -ゆうづつ-'), true);
+  assert.equal(lyrics.hasNonLatinScript('사랑해'), true);
+  assert.equal(lyrics.hasNonLatinScript('About You'), false);
   tts.setTtsTempChannel('test_g', 'ch_1');
   assert.equal(tts.getTtsSession('test_g').boundChannelId, 'ch_1');
   tts.setTtsTempChannel('test_g', 'ch_2');

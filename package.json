@@ -1,6 +1,6 @@
 {
   "name": "nazkeeh-bot-discord",
-  "version": "3.21.2",
+  "version": "3.22.0",
   "private": false,
   "description": "Modern Discord community bot built with discord.js v14 Components V2, categorized slash commands, bilingual ID/EN context persona, music streaming, leveling, moderation, and PostgreSQL.",
   "main": "src/index.js",
@@ -22,7 +22,6 @@
     "@discordjs/voice": "^0.19.2",
     "discord.js": "^14.16.3",
     "dotenv": "^16.4.5",
-    "edge-tts-universal": "^1.4.0",
     "ffmpeg-static": "^5.2.0",
     "libsodium-wrappers": "^0.7.15",
     "opusscript": "^0.0.8",

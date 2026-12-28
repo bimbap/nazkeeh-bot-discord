@@ -4,6 +4,7 @@
 
 | Version | Highlights |
 |---|---|
+| **`v3.22.0`** | Replaced hanging `edge-tts-universal` with verified HTTP **TikTok Neural TTS + Google TTS** (male ID pitch shift, `-f mp3`, `350ms` lead-in, `30s` watchdog). Added **SoundCloud title-similarity guard** (`isTitleReasonableMatch`) to prevent random fallback tracks + fuller `dynaudnorm` audio curve + **`Romaji / Latin`** toggle for JP/KR/ZH lyrics. |
 | **`v3.21.2`** | Fixed **TTS → Music disconnect/timeout race condition** via zero-disconnect `VoiceConnection` handoff (`keepConnection: true` + `getVoiceConnection()` reuse in both `tts.js` and `manager.js`), guarded against duplicate connection listeners, and added TTS `ffmpeg` stderr & playback byte diagnostics. |
 | **`v3.21.1`** | Switched default audio to **native `@discordjs/opus` 128kbps single-pass Raw PCM** (`setBitrate(128000)`, `setFEC(true)`, `setPLP(0.05)`) for music & TTS. Gated Lavalink strictly behind `LAVALINK_ENABLED=true` to eliminate Shoukaku/DAVE voice handshake timeouts on VPS datacenter IPs. |
 | **`v3.21.0`** | **3-tier Lavalink YouTube recovery** (`yt-dlp -g` direct HTTP stream → SoundCloud inside Lavalink → Local single-pass Raw PCM backup) eliminating silent tracks on datacenter IPs. Added **Neural TTS** (`/tts` `say`/`voice`/`channel`/`unbind`/`stop` + `n!tts`) using **`edge-tts-universal`** (default `id-ID-ArdiNeural` male, Google TTS fallback, temporary single-channel auto-unbind). `29` commands, `11` events, `28` tables. |
