@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.6.2** QA hardening: global mention guard, ticket double-click lock, cross-VC & null-track checks, reminder cap, minimalist prefix UI.',
         '**v3.6.1** Interactive music search picker for keyword queries (select 1–5 tracks before playing).',
         '**v3.6.0** Added `/remind`, `/roles`, `/tag`, `/automod`, starboard, goodbye cards, verify & ticket panels, autocomplete.',
         '**v3.5.0** Minimalist UI cards, mobile-safe bars, faster deferred replies.',
-        '**v3.4.0** Custom prefix (`n!`), permission-hidden menus, expanded `/mod`, `/poll` & `/giveaway` split.',
       ],
       footer: `v${BOT_VERSION}`,
     });

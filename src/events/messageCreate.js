@@ -74,7 +74,7 @@ async function handleAfk(message) {
 
   await message.reply({
     content: lines.join('\n'),
-    allowedMentions: { repliedUser: false, users: [] },
+    allowedMentions: { parse: [], repliedUser: false },
   }).catch(() => {});
 }
 

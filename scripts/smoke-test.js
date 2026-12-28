@@ -319,6 +319,21 @@ function runSmokeTest() {
   const levelSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'level.js'), 'utf8');
   assert.ok(levelSrc.includes('v2Payload({ container, ephemeral: true })'), 'level.js rewards must keep ephemeral: true');
 
+  // QA v3.6.2 regression checks: mention safety, ticket lock, null-track guard, minimalist prefix headers
+  const indexSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'index.js'), 'utf8');
+  assert.ok(indexSrc.includes("allowedMentions: { parse: ['users'], repliedUser: false }"), 'index.js must set global allowedMentions');
+  for (const rel of ['src/commands/poll.js', 'src/commands/fun.js', 'src/commands/tag.js', 'src/features/reminder.js', 'src/features/starboard.js', 'src/events/messageCreate.js']) {
+    const src = fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
+    assert.ok(src.includes('parse: []'), `${rel} must explicitly set allowedMentions.parse: []`);
+  }
+  const icSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'events', 'interactionCreate.js'), 'utf8');
+  assert.ok(icSrc.includes('pendingTicketOpens'), 'interactionCreate.js must guard ticket opens with pendingTicketOpens');
+  const musicCmdSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'music.js'), 'utf8');
+  assert.ok(musicCmdSrc.includes('if (!track)'), 'music.js nowplaying must guard against null track');
+  const routerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'prefix', 'router.js'), 'utf8');
+  assert.ok(routerSrc.includes('if (!track)'), 'router.js np must guard against null track');
+  assert.ok(!/##\s*(?:🖼️|🏠|🎧|🎶)/.test(routerSrc), 'router.js must not contain legacy header emojis');
+
   // Inline volume AudioResource sanity check (destroy streams so process exits immediately!)
   const pass = new PassThrough();
   const testRes = createAudioResource(pass, { inputType: StreamType.OggOpus, inlineVolume: true });

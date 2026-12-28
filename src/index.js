@@ -39,6 +39,7 @@ async function main() {
       GatewayIntentBits.MessageContent,
     ],
     partials: [Partials.Message, Partials.Channel, Partials.Reaction],
+    allowedMentions: { parse: ['users'], repliedUser: false },
   });
 
   client.commands = new Collection();

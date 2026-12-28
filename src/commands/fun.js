@@ -89,7 +89,10 @@ module.exports = {
     if (sub === 'afk') {
       const reason = interaction.options.getString('reason') || 'AFK';
       const saved = await setAfk(interaction.guildId, interaction.user.id, reason);
-      await interaction.reply({ content: `AFK set: **${saved.reason}**` });
+      await interaction.reply({
+        content: `AFK set: **${saved.reason}**`,
+        allowedMentions: { parse: [] },
+      });
       return;
     }
 
@@ -105,7 +108,10 @@ module.exports = {
         header: '## 8-Ball',
         sections: [`**Q** ${question.slice(0, 200)}\n**A** ${answer}`],
       });
-      await interaction.reply(v2Payload({ container }));
+      await interaction.reply({
+        ...v2Payload({ container }),
+        allowedMentions: { parse: [] },
+      });
       return;
     }
 

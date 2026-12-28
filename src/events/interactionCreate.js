@@ -78,65 +78,94 @@ async function handleVerifyRole(interaction) {
   await interaction.reply({ content: `Verified. Granted ${role}.`, flags: EPHEMERAL });
 }
 
+const pendingTicketOpens = new Set();
+
 async function handleTicketOpen(interaction) {
-  const existing = await getOpenTicketByUser(interaction.guildId, interaction.user.id);
-  if (existing) {
-    const ch = interaction.guild.channels.cache.get(existing.channel_id);
-    if (ch) {
-      await interaction.reply({ content: `You already have an open ticket: ${ch}.`, flags: EPHEMERAL });
-      return;
+  const botMember = interaction.guild.members.me;
+  if (!botMember?.permissions?.has(PermissionFlagsBits.ManageChannels)) {
+    await interaction.reply({
+      content: 'Bot needs **Manage Channels** permission to create tickets.',
+      flags: EPHEMERAL,
+    });
+    return;
+  }
+
+  const lockKey = `${interaction.guildId}:${interaction.user.id}`;
+  if (pendingTicketOpens.has(lockKey)) {
+    await interaction.reply({
+      content: 'Creating your ticket, please wait...',
+      flags: EPHEMERAL,
+    });
+    return;
+  }
+
+  pendingTicketOpens.add(lockKey);
+  await interaction.deferReply({ flags: EPHEMERAL });
+
+  try {
+    const existing = await getOpenTicketByUser(interaction.guildId, interaction.user.id);
+    if (existing) {
+      const ch = interaction.guild.channels.cache.get(existing.channel_id);
+      if (ch) {
+        await interaction.editReply({ content: `You already have an open ticket: ${ch}.` });
+        return;
+      }
+      await closeTicketRecord(existing.channel_id);
     }
-    await closeTicketRecord(existing.channel_id);
-  }
 
-  const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);
-  const cleanName = interaction.user.username.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20) || 'user';
-  const overwrites = [
-    { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-    {
-      id: interaction.user.id,
-      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
-    },
-  ];
-  if (interaction.client.user) {
-    overwrites.push({
-      id: interaction.client.user.id,
-      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels],
+    const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);
+    const cleanName = interaction.user.username.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20) || 'user';
+    const overwrites = [
+      { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+      {
+        id: interaction.user.id,
+        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+      },
+    ];
+    if (interaction.client.user) {
+      overwrites.push({
+        id: interaction.client.user.id,
+        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels],
+      });
+    }
+    if (settings?.ticket_support_role_id && interaction.guild.roles.cache.has(settings.ticket_support_role_id)) {
+      overwrites.push({
+        id: settings.ticket_support_role_id,
+        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+      });
+    }
+
+    const channel = await interaction.guild.channels.create({
+      name: `ticket-${cleanName}`,
+      type: ChannelType.GuildText,
+      parent: settings?.ticket_category_id || undefined,
+      permissionOverwrites: overwrites,
     });
-  }
-  if (settings?.ticket_support_role_id && interaction.guild.roles.cache.has(settings.ticket_support_role_id)) {
-    overwrites.push({
-      id: settings.ticket_support_role_id,
-      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+
+    await createTicket(channel.id, interaction.guildId, interaction.user.id);
+    const container = buildContainer({
+      color: COLORS.BRAND,
+      header: `## Ticket — ${interaction.user.username}`,
+      sections: [
+        `Opened by ${interaction.user}${settings?.ticket_support_role_id ? ` · <@&${settings.ticket_support_role_id}>` : ''}\nDescribe your request below.`,
+      ],
     });
+    const closeRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('ticket_close').setLabel('Close Ticket').setStyle(ButtonStyle.Danger)
+    );
+    await channel.send(v2Payload({ container, actionRows: [closeRow] }));
+    await interaction.editReply({ content: `Ticket created: ${channel}.` });
+    void logModAction(interaction.guild, {
+      action: 'Ticket Open',
+      moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+      target: `${channel}`,
+      color: COLORS.BRAND,
+    });
+  } catch (err) {
+    await interaction.editReply({ content: `Failed to create ticket: ${err.message}` }).catch(() => {});
+  } finally {
+    pendingTicketOpens.delete(lockKey);
   }
-
-  const channel = await interaction.guild.channels.create({
-    name: `ticket-${cleanName}`,
-    type: ChannelType.GuildText,
-    parent: settings?.ticket_category_id || undefined,
-    permissionOverwrites: overwrites,
-  });
-
-  await createTicket(channel.id, interaction.guildId, interaction.user.id);
-  const container = buildContainer({
-    color: COLORS.BRAND,
-    header: `## Ticket — ${interaction.user.username}`,
-    sections: [
-      `Opened by ${interaction.user}${settings?.ticket_support_role_id ? ` · <@&${settings.ticket_support_role_id}>` : ''}\nDescribe your request below.`,
-    ],
-  });
-  const closeRow = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('ticket_close').setLabel('Close Ticket').setStyle(ButtonStyle.Danger)
-  );
-  await channel.send(v2Payload({ container, actionRows: [closeRow] }));
-  await interaction.reply({ content: `Ticket created: ${channel}.`, flags: EPHEMERAL });
-  void logModAction(interaction.guild, {
-    action: 'Ticket Open',
-    moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
-    target: `${channel}`,
-    color: COLORS.BRAND,
-  });
 }
 
 async function handleTicketClose(interaction) {
@@ -438,6 +467,16 @@ async function handleSelectMenu(interaction) {
     const voiceChannel = interaction.member?.voice?.channel;
     if (!voiceChannel) {
       await interaction.reply({ content: 'Join a voice channel first.', flags: EPHEMERAL });
+      return;
+    }
+
+    const existingQueue = getQueue(interaction.guildId);
+    const botVoiceId = interaction.guild.members.me?.voice?.channelId;
+    if (existingQueue && botVoiceId && voiceChannel.id !== botVoiceId) {
+      await interaction.reply({
+        content: `Join the same voice channel as the bot (<#${botVoiceId}>) to queue music.`,
+        flags: EPHEMERAL,
+      });
       return;
     }
 

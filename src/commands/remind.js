@@ -48,13 +48,19 @@ module.exports = {
 
       await interaction.deferReply({ flags: EPHEMERAL });
       const remindAt = new Date(Date.now() + delayMs);
-      const saved = await createReminder({
-        guildId: interaction.guildId,
-        channelId: interaction.channelId,
-        userId: interaction.user.id,
-        message,
-        remindAt,
-      });
+      let saved;
+      try {
+        saved = await createReminder({
+          guildId: interaction.guildId,
+          channelId: interaction.channelId,
+          userId: interaction.user.id,
+          message,
+          remindAt,
+        });
+      } catch (error) {
+        await interaction.editReply({ content: error.message });
+        return;
+      }
       const ts = Math.floor(remindAt.getTime() / 1000);
       const container = buildContainer({
         color: COLORS.SUCCESS,

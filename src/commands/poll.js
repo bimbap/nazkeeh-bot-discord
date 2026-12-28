@@ -23,8 +23,16 @@ module.exports = {
       if (val && val.trim()) options.push(val.trim().slice(0, 72));
     }
 
+    if (options.length < 2) {
+      await interaction.reply({ content: 'Provide at least 2 non-empty options.', flags: EPHEMERAL });
+      return;
+    }
+
     const container = buildPollContainer({ question, options, votes: {} });
-    await interaction.reply(v2Payload({ container, actionRows: [buildPollButtons(options)] }));
+    await interaction.reply({
+      ...v2Payload({ container, actionRows: [buildPollButtons(options)] }),
+      allowedMentions: { parse: [] },
+    });
     const sent = await interaction.fetchReply();
     await createPoll({
       messageId: sent.id,

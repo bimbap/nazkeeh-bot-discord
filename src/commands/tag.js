@@ -56,6 +56,9 @@ module.exports = {
       header: `## ${tag.name}`,
       sections: [tag.content],
     });
-    await interaction.editReply(v2Payload({ container }));
+    await interaction.editReply({
+      ...v2Payload({ container }),
+      allowedMentions: { parse: [] },
+    });
   },
 };

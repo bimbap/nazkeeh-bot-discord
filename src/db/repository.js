@@ -886,6 +886,16 @@ async function closeTicketRecord(channelId) {
 
 // --- Reminders ---
 async function createReminder({ guildId, channelId, userId, message, remindAt }) {
+  const cntRes = await query(
+    `SELECT COUNT(*)::int AS cnt
+     FROM discord_bot.reminders
+     WHERE guild_id = $1 AND user_id = $2 AND sent = FALSE`,
+    [guildId, userId]
+  );
+  if ((cntRes.rows[0]?.cnt || 0) >= 15) {
+    throw new Error('Maximum of 15 pending reminders reached. Cancel one first.');
+  }
+
   const res = await query(
     `INSERT INTO discord_bot.reminders (guild_id, channel_id, user_id, message, remind_at)
      VALUES ($1, $2, $3, $4, $5)

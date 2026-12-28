@@ -81,6 +81,16 @@ module.exports = {
         return;
       }
 
+      const existingQueue = getQueue(interaction.guildId);
+      const botVoiceId = interaction.guild.members.me?.voice?.channelId;
+      if (existingQueue && botVoiceId && voiceChannel.id !== botVoiceId) {
+        await interaction.reply({
+          content: `Join the same voice channel as the bot (<#${botVoiceId}>) to queue music.`,
+          flags: EPHEMERAL,
+        });
+        return;
+      }
+
       await interaction.deferReply();
 
       try {
@@ -213,6 +223,10 @@ module.exports = {
 
     if (sub === 'nowplaying') {
       const track = queue.current;
+      if (!track) {
+        await interaction.reply({ content: 'Nothing is playing right now.', flags: EPHEMERAL });
+        return;
+      }
       const container = buildContainer({
         color: COLORS.MUSIC,
         header: `## Now Playing\n[${track.title}](${track.webpageUrl})`,

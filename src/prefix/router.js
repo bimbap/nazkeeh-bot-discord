@@ -180,7 +180,7 @@ async function handlePrefixCommand(message, settings) {
       const iconUrl = guild.iconURL({ size: 1024 });
       container = buildContainer({
         color: COLORS.BRAND,
-        header: `## 🖼️ ${guild.name} — Server Icon`,
+        header: `## ${guild.name} — Icon`,
         mediaUrl: iconUrl || undefined,
         sections: iconUrl ? [] : ['No server icon set.'],
       });
@@ -189,12 +189,12 @@ async function handlePrefixCommand(message, settings) {
       const createdTs = Math.floor(guild.createdTimestamp / 1000);
       container = buildContainer({
         color: COLORS.BRAND,
-        header: `## 🏠 ${guild.name}\n**Owner:** ${owner ? owner.user.tag : 'Unknown'}\n**Members:** ${guild.memberCount.toLocaleString()} • **Roles:** ${Math.max(0, guild.roles.cache.size - 1)} • **Emojis:** ${guild.emojis.cache.size}`,
+        header: `## ${guild.name}\n**Owner** ${owner ? owner.user.tag : 'Unknown'}\n**Members** \`${guild.memberCount.toLocaleString()}\` · **Roles** \`${Math.max(0, guild.roles.cache.size - 1)}\` · **Emojis** \`${guild.emojis.cache.size}\``,
         thumbnailUrl: guild.iconURL({ size: 512 }),
         sections: [
-          `**Boost Status:** ${guild.premiumSubscriptionCount || 0} Boosts (Tier ${guild.premiumTier})\n**Prefix:** \`${prefix}\``,
+          `**Boosts** \`${guild.premiumSubscriptionCount || 0}\` (Tier ${guild.premiumTier}) · **Prefix** \`${prefix}\``,
         ],
-        footer: `ID: ${guild.id} • Created <t:${createdTs}:R>`,
+        footer: `ID ${guild.id} · Created <t:${createdTs}:R>`,
       });
     }
     await message.reply({
@@ -285,7 +285,7 @@ async function handlePrefixCommand(message, settings) {
     const saved = await setAfk(guild.id, author.id, reason);
     await message.reply({
       content: `AFK set: **${saved.reason}**`,
-      allowedMentions: { repliedUser: false },
+      allowedMentions: { parse: [], repliedUser: false },
     }).catch(() => {});
     return true;
   }
@@ -319,7 +319,7 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     const container = buildContainer({ color: COLORS.BRAND, header: `## ${tag.name}`, sections: [tag.content] });
-    await message.reply({ ...v2Payload({ container }), allowedMentions: { repliedUser: false } }).catch(() => {});
+    await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
     return true;
   }
 
@@ -331,8 +331,12 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     const remindAt = new Date(Date.now() + delayMs);
-    const saved = await createReminder({ guildId: guild.id, channelId: channel.id, userId: author.id, message: note, remindAt });
-    await message.reply(`Reminder \`#${saved.id}\` set for <t:${Math.floor(remindAt.getTime() / 1000)}:R>.`).catch(() => {});
+    try {
+      const saved = await createReminder({ guildId: guild.id, channelId: channel.id, userId: author.id, message: note, remindAt });
+      await message.reply(`Reminder \`#${saved.id}\` set for <t:${Math.floor(remindAt.getTime() / 1000)}:R>.`).catch(() => {});
+    } catch (error) {
+      await message.reply(error.message).catch(() => {});
+    }
     return true;
   }
 
@@ -342,7 +346,7 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     const answer = EIGHT_BALL_ANSWERS[Math.floor(Math.random() * EIGHT_BALL_ANSWERS.length)];
-    await message.reply({ content: `**Q** ${rawArgs.slice(0, 200)}\n**A** ${answer}`, allowedMentions: { repliedUser: false } }).catch(() => {});
+    await message.reply({ content: `**Q** ${rawArgs.slice(0, 200)}\n**A** ${answer}`, allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
     return true;
   }
 
@@ -409,7 +413,13 @@ async function handlePrefixCommand(message, settings) {
     }
     const voiceChannel = message.member?.voice?.channel;
     if (!voiceChannel) {
-      await message.reply('Join a voice channel first!').catch(() => {});
+      await message.reply('Join a voice channel first.').catch(() => {});
+      return true;
+    }
+    const existingQueue = getQueue(guild.id);
+    const botVoiceId = guild.members.me?.voice?.channelId;
+    if (existingQueue && botVoiceId && voiceChannel.id !== botVoiceId) {
+      await message.reply(`Join the same voice channel as the bot (<#${botVoiceId}>) to queue music.`).catch(() => {});
       return true;
     }
     try {
@@ -460,37 +470,37 @@ async function handlePrefixCommand(message, settings) {
     }
     if (command === 'pause') {
       const state = togglePause(guild.id);
-      await message.reply(state === 'paused' ? '⏸️ Playback paused.' : state === 'resumed' ? '▶️ Playback resumed.' : 'Nothing is currently playing.').catch(() => {});
+      await message.reply(state === 'paused' ? 'Paused.' : state === 'resumed' ? 'Resumed.' : 'Nothing playing.').catch(() => {});
       return true;
     }
     if (command === 'skip' || command === 's') {
       const skipped = skip(guild.id);
-      await message.reply(skipped ? `⏭️ Skipped **${skipped.title}**.` : 'Nothing is currently playing.').catch(() => {});
+      await message.reply(skipped ? `Skipped **${skipped.title}**.` : 'Nothing playing.').catch(() => {});
       return true;
     }
     if (command === 'stop') {
       const stopped = stop(guild.id);
-      await message.reply(stopped ? '⏹️ Stopped playback and disconnected.' : 'Bot is not in a voice channel.').catch(() => {});
+      await message.reply(stopped ? 'Stopped and disconnected.' : 'Not in a voice channel.').catch(() => {});
       return true;
     }
     if (command === 'shuffle') {
       const count = shuffle(guild.id);
-      await message.reply(count === null ? 'No active music queue.' : count === 0 ? 'Add at least 2 upcoming tracks before shuffling.' : `🔀 Shuffled **${count}** upcoming track(s).`).catch(() => {});
+      await message.reply(count === null ? 'No active queue.' : count === 0 ? 'Need at least 2 upcoming tracks.' : `Shuffled \`${count}\` track(s).`).catch(() => {});
       return true;
     }
     if (command === 'vol' || command === 'volume') {
       const queue = getQueue(guild.id);
       if (!queue) {
-        await message.reply('No active music session.').catch(() => {});
+        await message.reply('No active session.').catch(() => {});
         return true;
       }
       const vol = Number.parseInt(args[0], 10);
       if (!Number.isFinite(vol)) {
-        await message.reply(`🔊 Current volume: **${queue.volume ?? 100}%**`).catch(() => {});
+        await message.reply(`Volume: \`${queue.volume ?? 100}%\``).catch(() => {});
         return true;
       }
       const updated = setVolume(guild.id, Math.max(1, Math.min(150, vol)));
-      await message.reply(`🔊 Volume set to **${updated}%**.`).catch(() => {});
+      await message.reply(`Volume set to \`${updated}%\`.`).catch(() => {});
       return true;
     }
     if (command === 'loop') {
@@ -500,7 +510,7 @@ async function handlePrefixCommand(message, settings) {
         return true;
       }
       const updated = setLoop(guild.id, mode);
-      await message.reply(updated ? `🔁 Loop mode set to **${updated.toUpperCase()}**.` : 'No active music session.').catch(() => {});
+      await message.reply(updated ? `Loop: \`${updated.toUpperCase()}\`` : 'No active session.').catch(() => {});
       return true;
     }
   }
@@ -508,17 +518,21 @@ async function handlePrefixCommand(message, settings) {
   if (command === 'queue' || command === 'q' || command === 'np') {
     const queue = getQueue(guild.id);
     if (!queue || (!queue.current && queue.tracks.length === 0)) {
-      await message.reply('The music queue is empty.').catch(() => {});
+      await message.reply('Queue is empty.').catch(() => {});
       return true;
     }
     if (command === 'np') {
       const track = queue.current;
+      if (!track) {
+        await message.reply('Nothing is playing right now.').catch(() => {});
+        return true;
+      }
       const container = buildContainer({
         color: COLORS.MUSIC,
-        header: `## 🎧 Now Playing\n**[${track.title}](${track.webpageUrl})**`,
+        header: `## Now Playing\n[${track.title}](${track.webpageUrl})`,
         thumbnailUrl: track.thumbnail,
-        sections: [`**Duration:** \`${formatDuration(track.durationSec)}\` • **Volume:** \`${queue.volume ?? 100}%\` • **Loop:** \`${queue.loopMode.toUpperCase()}\``],
-        footer: `Requested by ${track.requestedBy}`,
+        sections: [`\`${formatDuration(track.durationSec)}\` · Vol \`${queue.volume ?? 100}%\` · Loop \`${queue.loopMode.toUpperCase()}\``],
+        footer: `${queue.tracks.length} queued · ${track.requestedBy}`,
       });
       await message.reply({
         ...v2Payload({ container, actionRows: [buildMusicControlRow(), buildMusicQuickSelect()] }),
@@ -526,13 +540,13 @@ async function handlePrefixCommand(message, settings) {
       }).catch(() => {});
       return true;
     }
-    const nowLine = queue.current ? `**[${queue.current.title}](${queue.current.webpageUrl})** (\`${formatDuration(queue.current.durationSec)}\`)` : 'None';
-    const upcoming = queue.tracks.slice(0, 10).map((t, i) => `\`${String(i + 1).padStart(2, '0')}.\` [${t.title}](${t.webpageUrl}) — \`${formatDuration(t.durationSec)}\``);
+    const nowLine = queue.current ? `[${queue.current.title}](${queue.current.webpageUrl}) · \`${formatDuration(queue.current.durationSec)}\`` : 'None';
+    const upcoming = queue.tracks.slice(0, 10).map((t, i) => `\`${String(i + 1).padStart(2, '0')}\` [${t.title}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``);
     const container = buildContainer({
       color: COLORS.BRAND,
-      header: `## 🎶 Music Queue • Loop: ${queue.loopMode.toUpperCase()}`,
-      sections: [`**Now Playing:**\n${nowLine}`, upcoming.length > 0 ? `**Up Next:**\n${upcoming.join('\n')}` : '*No upcoming tracks in queue.*'],
-      footer: `${queue.tracks.length} upcoming • Volume: ${queue.volume ?? 100}%`,
+      header: `## Queue · Loop ${queue.loopMode.toUpperCase()}`,
+      sections: [`**Playing**\n${nowLine}`, upcoming.length > 0 ? `**Up Next**\n${upcoming.join('\n')}` : 'No upcoming tracks.'],
+      footer: `${queue.tracks.length} queued · Vol ${queue.volume ?? 100}%`,
     });
     await message.reply({
       ...v2Payload({ container, actionRows: [buildMusicControlRow(), buildMusicQuickSelect()] }),

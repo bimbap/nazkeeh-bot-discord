@@ -25,10 +25,18 @@ function startReminderScheduler(client) {
         });
         const channel = await client.channels.fetch(r.channel_id).catch(() => null);
         if (channel && channel.isTextBased()) {
-          await channel.send(v2Payload({ container })).catch(() => {});
+          await channel.send({
+            ...v2Payload({ container }),
+            allowedMentions: { parse: [], users: [r.user_id] },
+          }).catch(() => {});
         } else {
           const user = await client.users.fetch(r.user_id).catch(() => null);
-          if (user) await user.send(v2Payload({ container })).catch(() => {});
+          if (user) {
+            await user.send({
+              ...v2Payload({ container }),
+              allowedMentions: { parse: [], users: [r.user_id] },
+            }).catch(() => {});
+          }
         }
       }
     } catch (error) {

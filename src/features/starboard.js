@@ -45,7 +45,10 @@ async function handleStarReaction(reaction) {
     if (existing) {
       const starMsg = await starChannel.messages.fetch(existing.starboard_message_id).catch(() => null);
       if (starMsg) {
-        await starMsg.edit(v2Payload({ container })).catch(() => {});
+        await starMsg.edit({
+          ...v2Payload({ container }),
+          allowedMentions: { parse: [] },
+        }).catch(() => {});
         await upsertStarboardEntry({
           guildId: message.guild.id,
           sourceMessageId: message.id,
@@ -58,7 +61,10 @@ async function handleStarReaction(reaction) {
     }
 
     if (count < threshold) return;
-    const sent = await starChannel.send(v2Payload({ container }));
+    const sent = await starChannel.send({
+      ...v2Payload({ container }),
+      allowedMentions: { parse: [] },
+    });
     await upsertStarboardEntry({
       guildId: message.guild.id,
       sourceMessageId: message.id,
