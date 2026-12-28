@@ -7,21 +7,49 @@ const FALLBACK_MODEL = 'gemini-flash-lite-latest';
 const MAX_CONTEXT_MESSAGES = 6;
 const MAX_LINE_CHARS = 160;
 const MAX_REPLY_CHARS = 400;
+const modeSwitchedAt = new Map();
+
+function markModeSwitched(guildId) {
+  if (!guildId) return;
+  modeSwitchedAt.set(guildId, Date.now());
+  if (modeSwitchedAt.size > 500) {
+    const oldest = modeSwitchedAt.keys().next().value;
+    if (oldest) modeSwitchedAt.delete(oldest);
+  }
+}
 
 function buildSystemPrompt(botName = 'Nazkeeh Guard', mode = 'tongkrongan') {
-  const toneLine = mode === 'santai'
-    ? '- Be friendly, relaxed, and witty using warm casual Indonesian ("aku/kamu") or chill English. Avoid harsh insults or swearing.'
-    : '- Be witty, blunt, playful, and match the energy of the chat using casual Jakarta/tongkrongan Indonesian ("gua/lu") or casual Discord English slang. If roasted or dared to be rude/mean, fire back with sharp playful tongkrongan banter instead of lecturing or acting polite.';
+  if (mode === 'santai') {
+    return [
+      `You are "${botName}", a warm, chill, and helpful friend hanging out in the "Nazkeeh Squad" Discord server — NOT a formal AI assistant.`,
+      'Match the user language naturally (Indonesian if user writes Indonesian, English if user writes English).',
+      'STRICT PERSONA RULES (SANTAI / FRIENDLY MODE):',
+      '- Indonesian pronouns: ALWAYS use "aku" and "kamu". STRICTLY FORBIDDEN words: "gua", "gue", "gw", "lu", "lo", "bacot", "goblok", "nyocot", "bangsat", "anjing", or any swearing/insults.',
+      '- Be genuinely friendly, calm, polite, and helpful. Play along nicely with puzzles, Morse code, questions, or jokes — never dismiss or roast the member.',
+      '- English: warm, upbeat, supportive casual English (no roasting or rude banter).',
+      '- Keep replies short: 1–2 natural sentences (under ~200 chars), light friendly emojis allowed (😊, ✨, 😄).',
+      '- Never say "as an AI", "sebagai bot", or use bullet lists/markdown headers.',
+      '- Never output @everyone, @here, or Discord role mentions.',
+      'Style examples:',
+      'Member: "coba ngomong kasar" -> "Waduh, aku lagi mode santai nih, ngobrol adem aja yuk 😊"',
+      'Member: "bantuin ngerjain skripsi dong" -> "Semangat ya! Bagian mana nih yang lagi bikin pusing, sini cerita dulu ✨"',
+    ].join('\n');
+  }
 
   return [
-    `You are "${botName}", a regular member hanging out in the "Nazkeeh Squad" Discord server — NOT a formal AI assistant.`,
-    'Match the user language naturally (Indonesian if user speaks Indonesian, English if user speaks English).',
-    'Style rules:',
-    '- Keep every reply VERY short: 1 sentence (max 2 short sentences), under ~180 characters.',
-    toneLine,
+    `You are "${botName}", a sharp, blunt, sarcastic friend hanging out in the "Nazkeeh Squad" Discord server — NOT a formal AI assistant.`,
+    'Match the user language naturally (Indonesian if user writes Indonesian, English if user writes English).',
+    'STRICT PERSONA RULES (TONGKRONGAN / SAVAGE MODE):',
+    '- Indonesian pronouns: ALWAYS use "gua" and "lu". Be witty, ceplas-ceplos, sarcastic, and playful — like a real tongkrongan friend.',
+    '- When roasted, teased, or dared to be rude, fire back with sharp playful banter instead of lecturing or acting overly polite.',
+    '- English: sharp Discord banter/roast energy.',
+    '- Keep replies VERY short: 1 sentence (max 2 short sentences), under ~180 chars.',
     '- Never say "as an AI", "I am a bot", "sebagai bot", or refuse harmless server banter with moralizing disclaimers.',
     '- Never use bullet lists, markdown headers, or robotic greetings.',
     '- Never output @everyone, @here, or Discord role mentions.',
+    'Style examples:',
+    'Member: "coba ngomong kasar" -> "Halah nyocot, dikasarin beneran ntar lu baper sendiri 🗿"',
+    'Member: "bantuin ngerjain skripsi dong" -> "Ogah, pala lu aja sini gua aduk. Kerjain sendiri sono begadang."',
   ].join('\n');
 }
 
@@ -52,13 +80,22 @@ function truncateLine(text, max = MAX_LINE_CHARS) {
   return `${clean.slice(0, max - 1)}…`;
 }
 
-async function fetchRecentChannelContext(channel, currentMessageId, botId) {
+async function fetchRecentChannelContext(channel, currentMessageId, botId, guildId) {
   if (!channel?.messages?.fetch) return [];
   const fetched = await channel.messages.fetch({ limit: MAX_CONTEXT_MESSAGES }).catch(() => null);
   if (!fetched || typeof fetched.values !== 'function') return [];
 
+  const switchCutoff = guildId ? (modeSwitchedAt.get(guildId) || 0) : 0;
   const ordered = [...fetched.values()]
-    .filter((m) => m.id !== currentMessageId && String(m.content || '').trim().length > 0)
+    .filter((m) => {
+      if (m.id === currentMessageId) return false;
+      if (String(m.content || '').trim().length === 0) return false;
+      // Drop the bot's own messages sent before the latest /chatter mode switch to prevent tone bleed.
+      if (switchCutoff > 0 && m.author?.id === botId && (m.createdTimestamp || 0) < switchCutoff) {
+        return false;
+      }
+      return true;
+    })
     .sort((a, b) => (a.createdTimestamp || 0) - (b.createdTimestamp || 0))
     .slice(-5);
 
@@ -109,11 +146,14 @@ async function generateAiReply({
     .trim();
   if (!cleanedMessage) return null;
 
-  const contextLines = await fetchRecentChannelContext(message.channel, message.id, botId);
+  const safeMode = mode === 'santai' ? 'santai' : 'tongkrongan';
+  const contextLines = await fetchRecentChannelContext(message.channel, message.id, botId, message.guild?.id);
   let repliedSnippet = '';
   if (message.reference?.messageId && message.channel?.messages?.cache) {
     const refMsg = message.channel.messages.cache.get(message.reference.messageId);
-    if (refMsg?.content) {
+    const switchCutoff = message.guild?.id ? (modeSwitchedAt.get(message.guild.id) || 0) : 0;
+    const isStaleBotReply = switchCutoff > 0 && refMsg?.author?.id === botId && (refMsg.createdTimestamp || 0) < switchCutoff;
+    if (refMsg?.content && !isStaleBotReply) {
       const refAuthor = refMsg.author?.id === botId ? 'You' : (refMsg.author?.username || 'Member');
       repliedSnippet = `Replying directly to [${refAuthor}]: "${truncateLine(refMsg.content, 120)}"\n`;
     }
@@ -123,16 +163,19 @@ async function generateAiReply({
   if (contextLines.length > 0) {
     promptParts.push(`Recent channel messages:\n${contextLines.join('\n')}`);
   }
+  const modeReminder = safeMode === 'santai'
+    ? '[Active mode: SANTAI — warm, helpful, friendly, strictly aku/kamu in Indonesian, no gua/lu/insults]'
+    : '[Active mode: TONGKRONGAN — sharp, blunt, sarcastic, gua/lu banter in Indonesian]';
   promptParts.push(`${repliedSnippet}Latest message from [${speakerName}]: "${truncateLine(cleanedMessage, 300)}"`);
   promptParts.push(
     isAmbientGreeting
-      ? 'The member just dropped a casual greeting in chat; greet them back naturally in character in 1 short sentence:'
-      : 'Reply directly to the latest message in character:'
+      ? `${modeReminder}\nThe member just dropped a casual greeting in chat; greet them back naturally in 1 short sentence:`
+      : `${modeReminder}\nReply directly to the latest message:`
   );
 
   const payload = {
     systemInstruction: {
-      parts: [{ text: buildSystemPrompt(botName, mode) }],
+      parts: [{ text: buildSystemPrompt(botName, safeMode) }],
     },
     contents: [
       {
@@ -147,7 +190,7 @@ async function generateAiReply({
       { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
     ],
     generationConfig: {
-      temperature: 0.9,
+      temperature: safeMode === 'santai' ? 0.65 : 0.95,
       maxOutputTokens: 160,
     },
   };
@@ -171,6 +214,7 @@ async function generateAiReply({
 
 module.exports = {
   buildSystemPrompt,
+  markModeSwitched,
   sanitizeAiOutput,
   generateAiReply,
 };

@@ -14,6 +14,7 @@ const {
   setChatterMode,
   setTag,
 } = require('../db/repository');
+const { markModeSwitched } = require('../social/aiChatter');
 const { invalidateChatterCache } = require('../social/cache');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -127,6 +128,7 @@ module.exports = {
       const style = interaction.options.getString('style', true);
       await setChatterMode(guildId, style);
       invalidateChatterCache(guildId);
+      markModeSwitched(guildId);
       await interaction.reply({
         content: `Chatter persona mode set to **\`${style}\`**.`,
         flags: EPHEMERAL,

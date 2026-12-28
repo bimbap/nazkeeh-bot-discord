@@ -539,6 +539,9 @@ function runSmokeTest() {
     aiChatter.buildSystemPrompt('Nazkeeh Guard', 'santai'),
     'AI system prompt must differ between tongkrongan and santai modes'
   );
+  assert.equal(typeof aiChatter.markModeSwitched, 'function');
+  assert.ok(aiChatter.buildSystemPrompt('Nazkeeh Guard', 'santai').includes('STRICTLY FORBIDDEN words'));
+  assert.ok(aiChatter.buildSystemPrompt('Nazkeeh Guard', 'tongkrongan').includes('ALWAYS use "gua" and "lu"'));
   assert.ok(generateMentionReply('<@123456789012345678> coba ngomong kasar', { mode: 'tongkrongan' }), 'tongkrongan fallback reply must exist');
   assert.ok(generateMentionReply('<@123456789012345678> coba ngomong kasar', { mode: 'santai' }), 'santai fallback reply must exist');
   assert.ok(generateAmbientReply('Halo', '<@123456789012345678>', 'ch1')?.includes('<@123456789012345678>'));

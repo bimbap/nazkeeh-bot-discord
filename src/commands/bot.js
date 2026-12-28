@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.16.3** Isolated AI context history on `/chatter mode` switch (`markModeSwitched`) to stop tone bleed, and sharpened `santai` (`aku/kamu`, warm/helpful, temp `0.65`) vs `tongkrongan` (`gua/lu`, savage banter, temp `0.95`).',
         '**v3.16.2** Flexible multi-word ambient greetings (`halo dunia`, `pagi semua`, `hello world`, `assalamualaikum wr wb`, up to 5 words) routed through the active Gemini AI persona & `/chatter mode` (`tongkrongan` / `santai`).',
         '**v3.16.1** Added `/chatter mode` (`tongkrongan` / `santai`), fixed ghost-typing indicator on silent unmatched mentions, added `n!remove` / `n!rm` prefix parity, and synced all docs.',
         '**v3.16.0** Hybrid **Gemini AI persona** (`aiChatter.js` + `/chatter ai-toggle`) reading recent channel context on mention/reply with automatic fallback to the upgraded tongkrongan-style `contextIndex.js` (classic v3.15.1 snapshot archived in `src/social/archive/`).',
-        '**v3.15.2** Fixed YouTube duration parsing bug (`lang=id` dotted timestamps → `lang=ms` exact seconds while preserving original Indonesian/JP/EN titles), upgraded live progress bar to `6s` ticks with native Discord `Ends <t:...:R>` countdown, and hardened ticker/prefix card sync.',
       ],
       footer: `v${BOT_VERSION}`,
     });
