@@ -10,17 +10,17 @@ const { getCachedGuildSettings } = require('../social/cache');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const GROUPS = [
-  { key: 'bot', emoji: '🤖', label: 'About Bot', summary: '`/bot [menu]` — About, Stats, Features, Changelog', requiredPerm: null },
-  { key: 'server', emoji: '🏠', label: 'Server & Status', summary: '`/server [menu]` — Info, Status, Icon, Roles, Emojis', requiredPerm: null },
-  { key: 'user', emoji: '👤', label: 'Member & Profile', summary: '`/myinfo [menu]` & `/user [menu]` — Info, Rank, Roles, Perms, Warnings, Media', requiredPerm: null },
-  { key: 'music', emoji: '🎧', label: 'Music Player', summary: '`/music [action]` — Play, Pause, Skip, Stop, Volume, Queue, Loop, Shuffle, Remove', requiredPerm: null },
-  { key: 'level', emoji: '🏆', label: 'Leveling & XP', summary: '`/level [menu]` — Rank, Leaderboard, Daily, Rewards', requiredPerm: null },
-  { key: 'poll', emoji: '📊', label: 'Polls', summary: '`/poll` — Interactive button polls (2–4 options)', requiredPerm: null },
-  { key: 'fun', emoji: '🎮', label: 'Fun & AFK', summary: '`/fun [menu]` — AFK, Gun meme', requiredPerm: null },
-  { key: 'mod', emoji: '🛡️', label: 'Moderation', summary: '`/mod` — Warn, Purge, Timeout, Kick, Ban, Announce, Broadcast, Lock, Role, Nick', requiredPerm: PermissionFlagsBits.ModerateMembers },
-  { key: 'setup', emoji: '⚙️', label: 'Server Setup', summary: '`/setup` — Prefix, Welcome, Audit Log, Auto-role, Temp VC, XP Rewards, Role Panel', requiredPerm: PermissionFlagsBits.ManageGuild },
-  { key: 'chatter', emoji: '💬', label: 'Chatter & Persona', summary: '`/chatter` — Toggle, Ambient, Custom Triggers', requiredPerm: PermissionFlagsBits.ManageGuild },
-  { key: 'giveaway', emoji: '🎉', label: 'Giveaways', summary: '`/giveaway` — Start, End, Reroll', requiredPerm: PermissionFlagsBits.ManageGuild },
+  { key: 'bot', label: 'Bot', summary: '`/bot [menu]` — About, Stats, Features, Changelog', requiredPerm: null },
+  { key: 'server', label: 'Server', summary: '`/server [menu]` — Info, Status, Icon, Roles, Emojis', requiredPerm: null },
+  { key: 'user', label: 'Profile', summary: '`/myinfo [menu]` · `/user [menu]`', requiredPerm: null },
+  { key: 'music', label: 'Music', summary: '`/music [action]` — Play, Queue, Volume, Loop', requiredPerm: null },
+  { key: 'level', label: 'Leveling', summary: '`/level [menu]` — Rank, Leaderboard, Daily, Rewards', requiredPerm: null },
+  { key: 'poll', label: 'Polls', summary: '`/poll` — Button polls (2–4 options)', requiredPerm: null },
+  { key: 'fun', label: 'Fun', summary: '`/fun [menu]` — AFK, Gun', requiredPerm: null },
+  { key: 'mod', label: 'Moderation', summary: '`/mod` — Warn, Purge, Timeout, Kick, Ban, Announce, Lock', requiredPerm: PermissionFlagsBits.ModerateMembers },
+  { key: 'setup', label: 'Setup', summary: '`/setup` — Prefix, Welcome, Audit, Auto-role, Temp VC', requiredPerm: PermissionFlagsBits.ManageGuild },
+  { key: 'chatter', label: 'Chatter', summary: '`/chatter` — Toggles & custom triggers', requiredPerm: PermissionFlagsBits.ManageGuild },
+  { key: 'giveaway', label: 'Giveaways', summary: '`/giveaway` — Start, End, Reroll', requiredPerm: PermissionFlagsBits.ManageGuild },
 ];
 
 function getVisibleGroups(memberPermissions) {
@@ -54,23 +54,23 @@ function buildHelpContainer(client, selected = 'overview', { memberPermissions =
           : `\`/${json.name}\` — ${json.description}`;
       return buildContainer({
         color: COLORS.BRAND,
-        header: `## ${meta ? meta.emoji : '📌'} /${json.name} — ${meta ? meta.label : json.description}`,
+        header: `## /${json.name} — ${meta ? meta.label : json.description}`,
         sections: [body.slice(0, 3800)],
-        footer: `Prefix: ${prefix} • Pick another category from the dropdown below`,
+        footer: `Prefix: ${prefix}`,
       });
     }
   }
 
-  const lines = visibleGroups.map((g) => `${g.emoji} **${g.label}**\n> ${g.summary}`);
+  const lines = visibleGroups.map((g) => `**${g.label}** — ${g.summary}`);
   return buildContainer({
     color: COLORS.BRAND,
-    header: `## 🛡️ Nazkeeh Guard — Command Center\nClean categorized commands powered by **Components V2**.`,
+    header: '## Commands',
     thumbnailUrl: client.user?.displayAvatarURL({ size: 256 }),
     sections: [
       lines.join('\n'),
-      `**Prefix:** \`${prefix}\` (e.g. \`${prefix}help\`, \`${prefix}play\`, \`${prefix}rank\`)\n**Quick Start:** \`/myinfo\` • \`/server info\` • \`/music play\` • \`/level daily\` • \`/poll\``,
+      `**Prefix** \`${prefix}\` (e.g. \`${prefix}help\`, \`${prefix}play\`, \`${prefix}rank\`)`,
     ],
-    footer: `${visibleGroups.length} visible command group(s) • Bilingual ID/EN context persona`,
+    footer: `${visibleGroups.length} group(s) visible`,
   });
 }
 
@@ -81,13 +81,12 @@ function buildHelpMenu(active = 'overview', memberPermissions = null) {
 
   const select = new StringSelectMenuBuilder()
     .setCustomId('help_category')
-    .setPlaceholder('Browse command category...')
+    .setPlaceholder('Browse category')
     .addOptions([
-      { label: 'Overview', value: 'overview', emoji: '🏠', default: safeActive === 'overview' },
+      { label: 'Overview', value: 'overview', default: safeActive === 'overview' },
       ...visibleGroups.map((g) => ({
         label: g.label,
         value: g.key,
-        emoji: g.emoji,
         default: safeActive === g.key,
       })),
     ]);
@@ -101,7 +100,7 @@ module.exports = {
   buildHelpMenu,
   data: new SlashCommandBuilder()
     .setName('help')
-    .setDescription('Interactive command center tailored to your permissions.'),
+    .setDescription('Command list filtered to your permissions.'),
 
   async execute(interaction) {
     const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);

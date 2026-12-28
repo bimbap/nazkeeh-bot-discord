@@ -16,17 +16,15 @@ const {
 const { buildUserLevelContainer } = require('./user');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 
-const MEDALS = ['🥇', '🥈', '🥉'];
-
 function buildLeaderboardMenu() {
   const select = new StringSelectMenuBuilder()
     .setCustomId('lb_view')
-    .setPlaceholder('Change leaderboard view...')
+    .setPlaceholder('View')
     .addOptions([
-      { label: 'Top 5', value: 'top_5', emoji: '🏅' },
-      { label: 'Top 10', value: 'top_10', emoji: '🏆' },
-      { label: 'Top 20', value: 'top_20', emoji: '👑' },
-      { label: 'My Rank & Progress', value: 'self_rank', emoji: '👤' },
+      { label: 'Top 5', value: 'top_5' },
+      { label: 'Top 10', value: 'top_10' },
+      { label: 'Top 20', value: 'top_20' },
+      { label: 'My Rank', value: 'self_rank' },
     ]);
 
   return new ActionRowBuilder().addComponents(select);
@@ -41,23 +39,22 @@ async function buildLeaderboardContainer(guild, userId, limit = 10) {
   if (rows.length === 0) {
     return buildContainer({
       color: COLORS.GOLD,
-      header: `## 🏆 ${guild.name} — XP Leaderboard`,
-      sections: ['Nobody is on the leaderboard yet. Start chatting or claim `/level menu:Daily`!'],
+      header: `## Leaderboard — ${guild.name}`,
+      sections: ['No XP recorded yet.'],
     });
   }
 
-  const lines = rows.map((entry, idx) => {
-    const badge = MEDALS[idx] || `\`#${String(entry.rank).padStart(2, '0')}\``;
-    return `${badge} <@${entry.userId}> — Level \`${entry.level}\` • \`${entry.xp.toLocaleString()} XP\``;
-  });
-  const selfRank = selfStats.rank ? `#${selfStats.rank}` : 'Unranked';
+  const lines = rows.map(
+    (entry) => `\`#${String(entry.rank).padStart(2, '0')}\` <@${entry.userId}> · Lv \`${entry.level}\` · \`${entry.xp.toLocaleString()}\``
+  );
+  const selfRank = selfStats.rank ? `#${selfStats.rank}` : '—';
 
   return buildContainer({
     color: COLORS.GOLD,
-    header: `## 🏆 ${guild.name} — Top ${rows.length} XP`,
+    header: `## Leaderboard — Top ${rows.length}`,
     thumbnailUrl: guild.iconURL({ size: 256 }),
     sections: [lines.join('\n')],
-    footer: `Your standing: ${selfRank} • Level ${selfStats.level} • ${selfStats.xp.toLocaleString()} XP`,
+    footer: `You: ${selfRank} · Lv ${selfStats.level} · ${selfStats.xp.toLocaleString()} XP`,
   });
 }
 
@@ -66,46 +63,48 @@ module.exports = {
   buildLeaderboardContainer,
   data: new SlashCommandBuilder()
     .setName('level')
-    .setDescription('XP leveling, daily streak rewards & leaderboard.')
+    .setDescription('XP rank, leaderboard, daily streak, and rewards.')
     .addStringOption((opt) =>
       opt
         .setName('menu')
-        .setDescription('Pick a leveling menu')
+        .setDescription('Section to view')
         .setRequired(true)
         .addChoices(
-          { name: 'Rank — Check XP & level', value: 'rank' },
-          { name: 'Leaderboard — Top 10 XP', value: 'leaderboard' },
-          { name: 'Daily — Claim daily XP streak', value: 'daily' },
-          { name: 'Rewards — Level roles & ignored channels', value: 'rewards' }
+          { name: 'Rank', value: 'rank' },
+          { name: 'Leaderboard', value: 'leaderboard' },
+          { name: 'Daily', value: 'daily' },
+          { name: 'Rewards', value: 'rewards' }
         )
     )
     .addUserOption((opt) =>
-      opt.setName('user').setDescription('Target member for Rank (defaults to you).')
+      opt.setName('user').setDescription('Target member for Rank.')
     ),
 
   async execute(interaction) {
     const sub = interaction.options.getString('menu', true);
 
     if (sub === 'rank') {
+      await interaction.deferReply();
       const target = interaction.options.getUser('user') || interaction.user;
       const container = await buildUserLevelContainer(interaction.guildId, target);
-      await interaction.reply(v2Payload({ container }));
+      await interaction.editReply(v2Payload({ container }));
       return;
     }
 
     if (sub === 'leaderboard') {
+      await interaction.deferReply();
       const container = await buildLeaderboardContainer(interaction.guild, interaction.user.id, 10);
-      await interaction.reply(v2Payload({ container, actionRows: [buildLeaderboardMenu()] }));
+      await interaction.editReply(v2Payload({ container, actionRows: [buildLeaderboardMenu()] }));
       return;
     }
 
     if (sub === 'daily') {
+      await interaction.deferReply();
       const result = await claimDailyXp(interaction.guildId, interaction.user.id);
       if (!result.claimed) {
         const nextTs = Math.floor(result.nextClaimAt.getTime() / 1000);
-        await interaction.reply({
-          content: `Kamu sudah klaim hari ini! Bisa klaim lagi <t:${nextTs}:R>. (Streak: **${result.streak} hari**)`,
-          flags: EPHEMERAL,
+        await interaction.editReply({
+          content: `Already claimed. Next claim <t:${nextTs}:R> · Streak \`${result.streak}d\`.`,
         });
         return;
       }
@@ -126,38 +125,38 @@ module.exports = {
       }
 
       const sections = [
-        `Mantap ${interaction.user}, kamu dapat **+${result.rewardXp} XP**!\n**Streak:** 🔥 Day ${result.streak}\n**Level:** \`${result.level}\` • **Total XP:** \`${result.xp.toLocaleString()}\``,
+        `**+${result.rewardXp} XP** · Streak \`${result.streak}d\`\n**Lv** \`${result.level}\` · **Total** \`${result.xp.toLocaleString()} XP\``,
       ];
       if (result.leveledUp) {
-        const bonus = unlockedRoles.length > 0 ? `\nNew role(s): ${unlockedRoles.join(', ')}` : '';
-        sections.push(`**🎉 Level Up!** \`${result.previousLevel}\` → **\`${result.level}\`**${bonus}`);
+        const bonus = unlockedRoles.length > 0 ? `\nUnlocked: ${unlockedRoles.join(', ')}` : '';
+        sections.push(`Level up: \`${result.previousLevel}\` → \`${result.level}\`${bonus}`);
       }
 
       const container = buildContainer({
         color: COLORS.GOLD,
-        header: '## 🎁 Daily XP Claimed',
+        header: '## Daily Claimed',
         sections,
-        footer: 'Claim daily to keep your streak up to +275 XP',
+        footer: 'Streak bonus caps at +275 XP',
       });
-      await interaction.reply(v2Payload({ container }));
+      await interaction.editReply(v2Payload({ container }));
       return;
     }
 
+    await interaction.deferReply({ flags: EPHEMERAL });
     const [rewards, ignored] = await Promise.all([
       getLevelRoles(interaction.guildId),
       getXpIgnoredChannels(interaction.guildId),
     ]);
     const rewardText = rewards.length > 0
-      ? rewards.map((r) => `• Level \`${r.level}\` → <@&${r.roleId}>`).join('\n')
+      ? rewards.map((r) => `Lv \`${r.level}\` → <@&${r.roleId}>`).join('\n')
       : 'None configured.';
-    const ignoredText = ignored.length > 0 ? ignored.map((id) => `<#${id}>`).join(', ') : 'None configured.';
+    const ignoredText = ignored.length > 0 ? ignored.map((id) => `<#${id}>`).join(', ') : 'None.';
 
     const container = buildContainer({
       color: COLORS.GOLD,
-      header: '## ⚙️ Leveling Configuration',
-      sections: [`**Level Reward Roles:**\n${rewardText}`, `**XP-Ignored Channels:**\n${ignoredText}`],
-      footer: 'Admins can configure via /setup level-reward-* and /setup xp-*',
+      header: '## Level Rewards',
+      sections: [`**Roles**\n${rewardText}`, `**Ignored Channels**\n${ignoredText}`],
     });
-    await interaction.reply(v2Payload({ container, ephemeral: true }));
+    await interaction.editReply(v2Payload({ container }));
   },
 };

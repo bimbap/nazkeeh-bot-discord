@@ -28,15 +28,12 @@ function buildGiveawayContainer(giveaway) {
   const ended = Boolean(giveaway.ended);
 
   const sections = [
-    ended
-      ? 'Giveaway ini sudah berakhir.'
-      : 'Klik tombol **🎉 Ikutan!** di bawah untuk masuk undian.',
     [
-      `**Host:** <@${giveaway.host_id}>`,
-      `**Peserta:** \`${entries.length}\` • **Pemenang:** \`${giveaway.winner_count}\``,
+      `**Host** <@${giveaway.host_id}>`,
+      `**Entries** \`${entries.length}\` · **Winners** \`${giveaway.winner_count}\``,
       ended
-        ? `**Berakhir:** <t:${endsTs}:f>`
-        : `**Berakhir:** <t:${endsTs}:R> (<t:${endsTs}:f>)`,
+        ? `**Ended** <t:${endsTs}:f>`
+        : `**Ends** <t:${endsTs}:R>`,
     ].join('\n'),
   ];
 
@@ -44,15 +41,15 @@ function buildGiveawayContainer(giveaway) {
     const winnerText =
       winners.length > 0
         ? winners.map((id) => `<@${id}>`).join(', ')
-        : 'Tidak ada peserta yang ikutan.';
-    sections.push(`**🏆 Pemenang:** ${winnerText}`);
+        : 'None';
+    sections.push(`**Winner(s)** ${winnerText}`);
   }
 
   return buildContainer({
     color: ended ? COLORS.NEUTRAL : COLORS.GOLD,
-    header: `## 🎉 GIVEAWAY — ${giveaway.prize}`,
+    header: `## ${giveaway.prize}`,
     sections,
-    footer: ended ? 'Status: Selesai' : 'Status: Aktif',
+    footer: ended ? 'Giveaway ended' : 'Giveaway active',
   });
 }
 
@@ -60,7 +57,7 @@ function buildGiveawayRow(ended = false) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('giveaway_join')
-      .setLabel(ended ? 'Giveaway Selesai' : '🎉 Ikutan!')
+      .setLabel(ended ? 'Ended' : 'Enter')
       .setStyle(ended ? ButtonStyle.Secondary : ButtonStyle.Success)
       .setDisabled(ended)
   );

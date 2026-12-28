@@ -209,12 +209,11 @@ module.exports = {
       const record = await addWarning(interaction.guildId, target.id, interaction.user.id, reason);
       const container = buildContainer({
         color: COLORS.DANGER,
-        header: `## ⚠️ Warning Issued • Case #${record.id}`,
+        header: `## Warning #${record.id}`,
         sections: [
-          `**Member:** ${target} (\`${target.id}\`)\n**Moderator:** ${interaction.user}`,
-          `**Reason:**\n${record.reason}`,
+          `**Member** ${target} (\`${target.id}\`)\n**Mod** ${interaction.user}`,
+          `**Reason** ${record.reason}`,
         ],
-        footer: 'Moderation • Warn',
       });
       await interaction.reply(v2Payload({ container }));
       return;
@@ -233,9 +232,9 @@ module.exports = {
       });
       const container = buildContainer({
         color: COLORS.WARNING,
-        header: `## ⚠️ Warnings — ${target.tag} (${warnings.length})`,
+        header: `## Warnings — ${target.tag} (${warnings.length})`,
         sections: [lines.join('\n\n').slice(0, 3800)],
-        footer: `User ID: ${target.id}`,
+        footer: `ID ${target.id}`,
       });
       await interaction.reply(v2Payload({ container, ephemeral: true }));
       return;
@@ -284,12 +283,11 @@ module.exports = {
       await member.timeout(minutes * 60_000, reason);
       const container = buildContainer({
         color: COLORS.WARNING,
-        header: '## 🔇 Member Timed Out',
+        header: '## Timeout Issued',
         sections: [
-          `**Member:** ${targetUser.tag} (\`${targetUser.id}\`)\n**Duration:** \`${minutes} min\`\n**Moderator:** ${interaction.user}`,
-          `**Reason:**\n${reason}`,
+          `**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Duration** \`${minutes}m\` · **Mod** ${interaction.user}`,
+          `**Reason** ${reason}`,
         ],
-        footer: 'Moderation • Timeout',
       });
       await interaction.reply(v2Payload({ container }));
       return;
@@ -306,12 +304,11 @@ module.exports = {
       await member.timeout(null, reason);
       const container = buildContainer({
         color: COLORS.SUCCESS,
-        header: '## 🔊 Timeout Removed',
+        header: '## Timeout Removed',
         sections: [
-          `**Member:** ${targetUser.tag} (\`${targetUser.id}\`)\n**Moderator:** ${interaction.user}`,
-          `**Reason:**\n${reason}`,
+          `**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user}`,
+          `**Reason** ${reason}`,
         ],
-        footer: 'Moderation • Untimeout',
       });
       await interaction.reply(v2Payload({ container }));
       return;
@@ -333,9 +330,8 @@ module.exports = {
       await member.kick(reason);
       const container = buildContainer({
         color: COLORS.WARNING,
-        header: '## 👢 Member Kicked',
-        sections: [`**Member:** ${targetUser.tag} (\`${targetUser.id}\`)\n**Moderator:** ${interaction.user}`, `**Reason:**\n${reason}`],
-        footer: 'Moderation • Kick',
+        header: '## Member Kicked',
+        sections: [`**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user}`, `**Reason** ${reason}`],
       });
       await interaction.reply(v2Payload({ container }));
       return;
@@ -358,9 +354,8 @@ module.exports = {
       await interaction.guild.members.ban(targetUser.id, { reason, deleteMessageSeconds: deleteDays * 86400 });
       const container = buildContainer({
         color: COLORS.DANGER,
-        header: '## 🔨 Member Banned',
-        sections: [`**Member:** ${targetUser.tag} (\`${targetUser.id}\`)\n**Moderator:** ${interaction.user} • **History Purged:** \`${deleteDays}d\``, `**Reason:**\n${reason}`],
-        footer: 'Moderation • Ban',
+        header: '## Member Banned',
+        sections: [`**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user} · **Purged** \`${deleteDays}d\``, `**Reason** ${reason}`],
       });
       await interaction.reply(v2Payload({ container }));
       return;
@@ -382,9 +377,8 @@ module.exports = {
         await interaction.guild.bans.remove(userId, reason);
         const container = buildContainer({
           color: COLORS.SUCCESS,
-          header: '## 🕊️ User Unbanned',
-          sections: [`**User ID:** \`${userId}\`\n**Moderator:** ${interaction.user}`, `**Reason:**\n${reason}`],
-          footer: 'Moderation • Unban',
+          header: '## User Unbanned',
+          sections: [`**ID** \`${userId}\` · **Mod** ${interaction.user}`, `**Reason** ${reason}`],
         });
         await interaction.reply(v2Payload({ container }));
       } catch (error) {
@@ -422,10 +416,10 @@ module.exports = {
 
       const container = buildContainer({
         color,
-        header: `${mentionPrefix}## 📢 ${title.slice(0, 200)}`,
+        header: `${mentionPrefix}## ${title.slice(0, 200)}`,
         sections: [message.slice(0, 3800)],
         mediaUrl: imageUrl,
-        footer: `Announcement by ${interaction.user.tag}`,
+        footer: `By ${interaction.user.tag}`,
       });
 
       await channel.send({
@@ -459,10 +453,10 @@ module.exports = {
 
       const container = buildContainer({
         color,
-        header: `## 📣 ${title.slice(0, 200)}`,
+        header: `## ${title.slice(0, 200)}`,
         sections: [message.slice(0, 3800)],
         mediaUrl: imageUrl,
-        footer: `Broadcast by ${interaction.user.tag}`,
+        footer: `Broadcast · ${interaction.user.tag}`,
       });
 
       await interaction.deferReply({ flags: EPHEMERAL });
@@ -518,8 +512,8 @@ module.exports = {
       await channel.setRateLimitPerUser(seconds, `Updated by ${interaction.user.tag}`);
       await interaction.reply({
         content: seconds === 0
-          ? `⏱️ Slowmode disabled in ${channel}.`
-          : `⏱️ Slowmode set to **${seconds}s** in ${channel}.`,
+          ? `Slowmode disabled in ${channel}.`
+          : `Slowmode set to \`${seconds}s\` in ${channel}.`,
       });
       return;
     }
@@ -541,9 +535,8 @@ module.exports = {
       );
       const container = buildContainer({
         color: isLock ? COLORS.DANGER : COLORS.SUCCESS,
-        header: isLock ? `## 🔒 Channel Locked` : `## 🔓 Channel Unlocked`,
-        sections: [`**Channel:** ${channel}\n**Moderator:** ${interaction.user}\n**Reason:** ${reason}`],
-        footer: `Moderation • ${isLock ? 'Lock' : 'Unlock'}`,
+        header: isLock ? '## Channel Locked' : '## Channel Unlocked',
+        sections: [`**Channel** ${channel} · **Mod** ${interaction.user}\n**Reason** ${reason}`],
       });
       await interaction.reply(v2Payload({ container }));
       return;

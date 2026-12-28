@@ -118,13 +118,13 @@ function getPresenceStatuses(defaultStatus) {
   const customMain =
     defaultStatus && defaultStatus !== 'Nazkeeh Squad | /help'
       ? defaultStatus
-      : '🛡️ Guarding Nazkeeh | /help • n!help';
+      : '/help · n!help';
   return [
     { type: ActivityType.Custom, text: customMain },
-    { type: ActivityType.Listening, text: '/music play • High-Res Audio' },
-    { type: ActivityType.Watching, text: '{members} members • /server info' },
-    { type: ActivityType.Playing, text: '/level daily • Grind XP & Rank' },
-    { type: ActivityType.Custom, text: '✨ Mention me or run /bot' },
+    { type: ActivityType.Listening, text: '/music play' },
+    { type: ActivityType.Watching, text: '{members} members' },
+    { type: ActivityType.Playing, text: '/level daily' },
+    { type: ActivityType.Custom, text: '/bot · /server' },
   ];
 }
 

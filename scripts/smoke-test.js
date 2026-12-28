@@ -201,9 +201,13 @@ function runSmokeTest() {
   assert.equal(calculateDailyReward(1), 125);
   assert.equal(calculateDailyReward(7), 275);
   assert.equal(formatDuration(3661), '1:01:01');
-  const bar = buildProgressBar(50, 100, 10);
+  const bar = buildProgressBar(50, 100);
   assert.equal(bar.length, 10);
   assert.ok(bar.includes('▰') && bar.includes('▱'));
+
+  // Ensure private docs/ folder stays gitignored
+  const gitignore = fs.readFileSync(path.resolve(__dirname, '..', '.gitignore'), 'utf8');
+  assert.ok(/^docs\/$/m.test(gitignore.replace(/\r/g, '')), '.gitignore must ignore docs/');
 
   // Inline volume AudioResource sanity check (destroy streams so process exits immediately!)
   const pass = new PassThrough();

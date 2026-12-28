@@ -24,12 +24,12 @@ function formatUptime(sec) {
 function buildBotMenu(active = 'about') {
   const select = new StringSelectMenuBuilder()
     .setCustomId('bot_inspect')
-    .setPlaceholder('Explore bot information...')
+    .setPlaceholder('View')
     .addOptions([
-      { label: 'About', value: 'about', emoji: '🤖', description: 'Identity, stack & quick links', default: active === 'about' },
-      { label: 'Live Stats', value: 'stats', emoji: '📊', description: 'Ping, DB latency, RAM & music state', default: active === 'stats' },
-      { label: 'Features', value: 'features', emoji: '✨', description: 'Core modules & capabilities', default: active === 'features' },
-      { label: 'Changelog', value: 'changelog', emoji: '📝', description: 'Recent release notes', default: active === 'changelog' },
+      { label: 'About', value: 'about', default: active === 'about' },
+      { label: 'Stats', value: 'stats', default: active === 'stats' },
+      { label: 'Features', value: 'features', default: active === 'features' },
+      { label: 'Changelog', value: 'changelog', default: active === 'changelog' },
     ]);
 
   return new ActionRowBuilder().addComponents(select);
@@ -37,6 +37,7 @@ function buildBotMenu(active = 'about') {
 
 async function buildBotContainer(client, guild, view = 'about') {
   const avatarUrl = client.user?.displayAvatarURL({ size: 512 });
+  const botName = client.user?.username || 'Nazkeeh Guard';
 
   if (view === 'stats') {
     const start = Date.now();
@@ -45,65 +46,64 @@ async function buildBotContainer(client, guild, view = 'about') {
     const mem = process.memoryUsage();
     const rssMb = (mem.rss / 1024 / 1024).toFixed(1);
     const heapMb = (mem.heapUsed / 1024 / 1024).toFixed(1);
-    const cachedMembers = client.guilds.cache.reduce((acc, g) => acc + g.memberCount, 0);
+    const totalMembers = client.guilds.cache.reduce((acc, g) => acc + g.memberCount, 0);
     const queue = guild ? getQueue(guild.id) : null;
-    const musicState = queue?.current
+    const voiceState = queue?.current
       ? `Playing **${queue.current.title}** (\`${formatDuration(queue.current.durationSec)}\`)`
       : 'Idle';
 
     return buildContainer({
       color: dbOk ? COLORS.SUCCESS : COLORS.WARNING,
-      header: `## 📊 ${client.user?.username || 'Nazkeeh Guard'} — Live Stats\nReal-time runtime & infrastructure telemetry.`,
+      header: `## ${botName} — Stats`,
       thumbnailUrl: avatarUrl,
       sections: [
-        `**WebSocket Ping:** \`${client.ws.ping}ms\`\n**Database:** ${dbOk ? `🟢 Online (\`${dbLatency}ms\`)` : '🔴 Unreachable'}\n**Uptime:** \`${formatUptime(process.uptime())}\``,
-        `**Memory:** RSS \`${rssMb} MB\` • Heap \`${heapMb} MB\`\n**Guilds:** \`${client.guilds.cache.size}\` • **Total Members:** \`${cachedMembers.toLocaleString()}\`\n**Commands:** \`${client.commands.size}\` top-level groups`,
-        `**Voice / Music:** ${musicState}\n**Runtime:** Node.js \`${process.version}\` (${process.platform})`,
+        `**Ping** \`${client.ws.ping}ms\` · **DB** ${dbOk ? `● \`${dbLatency}ms\`` : '○ Offline'}\n**Uptime** \`${formatUptime(process.uptime())}\``,
+        `**Memory** \`${rssMb} MB\` RSS · \`${heapMb} MB\` Heap\n**Guilds** \`${client.guilds.cache.size}\` · **Members** \`${totalMembers.toLocaleString()}\``,
+        `**Voice** ${voiceState}\n**Node.js** \`${process.version}\``,
       ],
-      footer: `Nazkeeh Guard v${BOT_VERSION} • Live snapshot`,
+      footer: `v${BOT_VERSION}`,
     });
   }
 
   if (view === 'features') {
     return buildContainer({
       color: COLORS.BRAND,
-      header: `## ✨ ${client.user?.username || 'Nazkeeh Guard'} — Features\nModular community engine built for speed & readability.`,
+      header: `## ${botName} — Features`,
       thumbnailUrl: avatarUrl,
       sections: [
-        `**🎨 Native Components V2 UI**\nDyno-style clean containers, native dividers, thumbnails & dropdown menus.`,
-        `**🧠 Bilingual Context-Index Persona**\nUnderstands Indonesian & English intents (banter, mood, coding, campus, greetings) with anti-repeat memory & ambient replies.`,
-        `**🎧 Modern Voice Streaming**\n\`@discordjs/voice\` 0.19 (DAVE E2EE), \`yt-dlp\` + SoundCloud fallback, live volume (1–150%) & playful voice reactions.`,
-        `**🏆 Leveling, Events & Self-Inspection**\nXP ranks, leaderboards, daily streaks, polls, giveaways, temp VC, role panels, and deep \`/myinfo\` / \`/user\` inspection tabs.`,
+        '**Voice & Music**\nQueue, skip, shuffle, loop, live volume (`1–150%`), fallback lookup.',
+        '**Moderation**\nWarns, purge, timeout, kick, ban, lock, slowmode, announce, broadcast.',
+        '**Leveling & Events**\nXP ranks, leaderboards, daily streaks, polls, giveaways.',
+        '**Bilingual Chatter**\nIndonesian / English context replies and custom triggers.',
       ],
-      footer: `Nazkeeh Guard v${BOT_VERSION} • Type /help to browse all commands`,
+      footer: `v${BOT_VERSION} · Run /help for commands`,
     });
   }
 
   if (view === 'changelog') {
     return buildContainer({
       color: COLORS.GOLD,
-      header: `## 📝 ${client.user?.username || 'Nazkeeh Guard'} — Changelog\nLatest milestones from the repository.`,
+      header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
-        `**v3.4.0** — Added custom prefix (\`n!\`), permission-gated command menus, expanded \`/mod\` broadcast/announce/channel tools & global slash command badge sync.`,
-        `**v3.3.0** — Added \`/bot [menu]\` explorer (About, Stats, Features, Changelog) & expanded \`/myinfo [menu]\` + \`/user\` dropdown with **Permissions** & **Warnings** tabs.`,
-        `**v3.2.0** — Switched user-facing commands to single-row required choice pickers (\`/server\`, \`/user\`, \`/music\`, \`/level\`, \`/fun\`). Moved admin leveling setup into \`/setup\`.`,
-        `**v3.1.0** — Expanded bilingual (ID/EN) context-index to 22 weighted intents, short ping playful replies & ambient anti-spam cooldowns.`,
+        '**v3.5.0** Minimalist UI cards, mobile-safe bars, faster deferred replies.',
+        '**v3.4.0** Custom prefix (`n!`), permission-hidden menus, expanded `/mod`, `/poll` & `/giveaway` split.',
+        '**v3.3.0** Added `/bot` explorer and extended `/myinfo` inspection tabs.',
+        '**v3.2.0** Single-row choice pickers for user-facing commands.',
       ],
-      footer: `Nazkeeh Guard v${BOT_VERSION} • Continuous Updates`,
+      footer: `v${BOT_VERSION}`,
     });
   }
 
   return buildContainer({
     color: COLORS.BRAND,
-    header: `## 🤖 ${client.user?.username || 'Nazkeeh Guard'} — About\nModern community Discord bot built with **Components V2**.`,
+    header: `## ${botName}`,
     thumbnailUrl: avatarUrl,
     sections: [
-      `**Version:** \`v${BOT_VERSION}\`\n**Command Groups:** \`${client.commands.size}\` categorized slash commands\n**Prefix:** \`n!\` (customizable per server)`,
-      `**Tech Stack**\n• \`discord.js\` v14 (Components V2)\n• \`@discordjs/voice\` v0.19 + DAVE E2EE\n• \`PostgreSQL\` (isolated schema, pooled)\n• \`Node.js\` \`${process.version}\``,
-      `**Quick Start**\nTry \`/help\`, \`/myinfo\`, \`/server info\`, \`/music play\`, \`n!help\`, or mention me directly!`,
+      `**Version** \`v${BOT_VERSION}\` · **Commands** \`${client.commands.size}\`\n**Prefix** \`n!\` (customizable)`,
+      `**Runtime** Node.js \`${process.version}\`\n**Library** \`discord.js\` v14 · \`@discordjs/voice\` v0.19\n**Storage** PostgreSQL`,
     ],
-    footer: `Nazkeeh Guard v${BOT_VERSION} • Select a tab below to explore more`,
+    footer: `v${BOT_VERSION} · /help or n!help`,
   });
 }
 
@@ -112,28 +112,30 @@ module.exports = {
   buildBotContainer,
   data: new SlashCommandBuilder()
     .setName('bot')
-    .setDescription('Explore information, live stats, features & changelog about this bot.')
+    .setDescription('Bot overview, stats, features, and changelog.')
     .addStringOption((opt) =>
       opt
         .setName('menu')
-        .setDescription('Pick what you want to view')
+        .setDescription('Section to view')
         .setRequired(true)
         .addChoices(
-          { name: 'About — Identity & stack', value: 'about' },
-          { name: 'Stats — Ping, DB & memory', value: 'stats' },
-          { name: 'Features — Capabilities', value: 'features' },
-          { name: 'Changelog — Release notes', value: 'changelog' }
+          { name: 'About', value: 'about' },
+          { name: 'Stats', value: 'stats' },
+          { name: 'Features', value: 'features' },
+          { name: 'Changelog', value: 'changelog' }
         )
     ),
 
   async execute(interaction) {
     const view = interaction.options.getString('menu', true);
+    if (view === 'stats') {
+      await interaction.deferReply();
+      const container = await buildBotContainer(interaction.client, interaction.guild, view);
+      await interaction.editReply(v2Payload({ container, actionRows: [buildBotMenu(view)] }));
+      return;
+    }
+
     const container = await buildBotContainer(interaction.client, interaction.guild, view);
-    await interaction.reply(
-      v2Payload({
-        container,
-        actionRows: [buildBotMenu(view)],
-      })
-    );
+    await interaction.reply(v2Payload({ container, actionRows: [buildBotMenu(view)] }));
   },
 };

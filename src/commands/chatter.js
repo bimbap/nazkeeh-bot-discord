@@ -111,12 +111,12 @@ module.exports = {
 
     const container = buildContainer({
       color: chatterOn ? COLORS.SUCCESS : COLORS.NEUTRAL,
-      header: `## 💬 Chatter Config`,
+      header: '## Chatter Config',
       sections: [
-        `**Mention & Custom Triggers:** ${chatterOn ? '🟢 ON' : '🔴 OFF'}\n**Ambient Greetings (Halo/Hello):** ${ambientOn ? '🟢 ON' : '🔴 OFF'}`,
+        `**Mentions & Triggers** ${chatterOn ? '● On' : '○ Off'}\n**Ambient Greetings** ${ambientOn ? '● On' : '○ Off'}`,
         listText,
       ],
-      footer: `${replies.length}/50 custom trigger(s)`,
+      footer: `${replies.length}/50 trigger(s)`,
     });
     await interaction.reply(v2Payload({ container, ephemeral: true }));
   },

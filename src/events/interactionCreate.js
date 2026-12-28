@@ -86,9 +86,7 @@ async function handleGiveawayJoin(interaction) {
     .catch(() => {});
 
   await interaction.reply({
-    content: result.joined
-      ? '🎉 Kamu berhasil ikutan giveaway ini! Semoga beruntung!'
-      : 'Kamu sudah keluar dari giveaway ini.',
+    content: result.joined ? 'Entered giveaway.' : 'Left giveaway.',
     flags: EPHEMERAL,
   });
 }
@@ -119,7 +117,7 @@ async function handleMusicButton(interaction) {
   if (id === 'music_pause') {
     const state = togglePause(interaction.guildId);
     await interaction.reply({
-      content: state === 'paused' ? '⏸️ Playback paused.' : state === 'resumed' ? '▶️ Playback resumed.' : 'Nothing is currently playing.',
+      content: state === 'paused' ? 'Paused.' : state === 'resumed' ? 'Resumed.' : 'Nothing playing.',
       flags: EPHEMERAL,
     });
     return;
@@ -127,7 +125,7 @@ async function handleMusicButton(interaction) {
   if (id === 'music_skip') {
     const skipped = skip(interaction.guildId);
     await interaction.reply({
-      content: skipped ? `⏭️ Skipped **${skipped.title}**.` : 'Nothing is currently playing.',
+      content: skipped ? `Skipped **${skipped.title}**.` : 'Nothing playing.',
       flags: skipped ? undefined : EPHEMERAL,
     });
     return;
@@ -137,10 +135,10 @@ async function handleMusicButton(interaction) {
     await interaction.reply({
       content:
         count === null
-          ? 'No active music queue.'
+          ? 'No active queue.'
           : count === 0
-            ? 'Add at least 2 upcoming tracks before shuffling.'
-            : `🔀 Shuffled **${count}** upcoming track(s).`,
+            ? 'Need at least 2 upcoming tracks.'
+            : `Shuffled \`${count}\` track(s).`,
       flags: EPHEMERAL,
     });
     return;
@@ -148,7 +146,7 @@ async function handleMusicButton(interaction) {
   if (id === 'music_stop') {
     const stopped = stop(interaction.guildId);
     await interaction.reply({
-      content: stopped ? '⏹️ Playback stopped and disconnected.' : 'Bot is not in a voice channel.',
+      content: stopped ? 'Stopped and disconnected.' : 'Not in a voice channel.',
       flags: stopped ? undefined : EPHEMERAL,
     });
   }
@@ -195,7 +193,7 @@ async function handleSelectMenu(interaction) {
       const iconUrl = guild.iconURL({ size: 1024 });
       container = buildContainer({
         color: COLORS.BRAND,
-        header: `## 🖼️ ${guild.name} — Server Icon`,
+        header: `## ${guild.name} — Icon`,
         mediaUrl: iconUrl || undefined,
         sections: iconUrl ? [] : ['No server icon set.'],
       });
@@ -233,7 +231,7 @@ async function handleSelectMenu(interaction) {
       const vol = Number.parseInt(value.slice(4), 10);
       const updated = setVolume(interaction.guildId, vol);
       await interaction.reply({
-        content: updated === null ? 'No active music session.' : `🔊 Volume set to **${updated}%**.`,
+        content: updated === null ? 'No active session.' : `Volume: \`${updated}%\``,
         flags: EPHEMERAL,
       });
       return;
@@ -242,7 +240,7 @@ async function handleSelectMenu(interaction) {
       const mode = value.slice(5);
       const updated = setLoop(interaction.guildId, mode);
       await interaction.reply({
-        content: updated === null ? 'No active music session.' : `🔁 Loop mode set to **${updated.toUpperCase()}**.`,
+        content: updated === null ? 'No active session.' : `Loop: \`${updated.toUpperCase()}\``,
         flags: EPHEMERAL,
       });
     }

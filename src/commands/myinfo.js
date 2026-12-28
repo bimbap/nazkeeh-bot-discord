@@ -3,7 +3,7 @@
 const { SlashCommandBuilder } = require('discord.js');
 const { getAfkStatus, getUserLevel, getWarningCount } = require('../db/repository');
 const { buildProgressBar } = require('../utils/format');
-const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
+const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 const {
   buildUserInspectMenu,
   buildUserLevelContainer,
@@ -16,25 +16,28 @@ const {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('myinfo')
-    .setDescription('View and explore your personal profile, XP, roles, permissions, warnings & media.')
+    .setDescription('View your profile, XP, roles, permissions, warnings, and media.')
     .addStringOption((opt) =>
       opt
         .setName('menu')
-        .setDescription('Jump directly to a specific personal tab')
+        .setDescription('Section to view')
         .setRequired(false)
         .addChoices(
-          { name: 'Overview — Complete personal card', value: 'overview' },
-          { name: 'Level — Rank, XP & daily streak', value: 'level' },
-          { name: 'Roles — Your server roles', value: 'roles' },
-          { name: 'Permissions — Key perms & boost', value: 'permissions' },
-          { name: 'Warnings — Private warning history', value: 'warnings' },
-          { name: 'Media — Avatar & banner', value: 'media' }
+          { name: 'Overview', value: 'overview' },
+          { name: 'Level', value: 'level' },
+          { name: 'Roles', value: 'roles' },
+          { name: 'Permissions', value: 'permissions' },
+          { name: 'Warnings', value: 'warnings' },
+          { name: 'Media', value: 'media' }
         )
     ),
 
   async execute(interaction) {
     const { guild, user, member, client } = interaction;
     const view = interaction.options.getString('menu') || 'overview';
+    const isPrivate = view === 'warnings';
+
+    await interaction.deferReply(isPrivate ? { flags: EPHEMERAL } : undefined);
 
     if (view !== 'overview') {
       let container;
@@ -44,11 +47,10 @@ module.exports = {
       else if (view === 'warnings') container = await buildUserWarningsContainer(guild.id, user, true);
       else container = await buildUserMediaContainer(client, user);
 
-      await interaction.reply(
+      await interaction.editReply(
         v2Payload({
           container,
           actionRows: [buildUserInspectMenu(user.id, { canViewWarnings: true })],
-          ephemeral: view === 'warnings',
         })
       );
       return;
@@ -70,25 +72,25 @@ module.exports = {
       : null;
     const highestRole = rolesList && rolesList.size > 0 ? `${rolesList.first()}` : 'None';
 
-    const bar = buildProgressBar(stats.xpIntoLevel, stats.xpNeededForNext, 14);
+    const bar = buildProgressBar(stats.xpIntoLevel, stats.xpNeededForNext, 10);
     const pct = Math.min(100, Math.round((stats.xpIntoLevel / Math.max(1, stats.xpNeededForNext)) * 100));
-    const rankLabel = stats.rank ? `#${stats.rank}` : 'Unranked';
-    const afkText = afk
-      ? `🟡 AFK — **${afk.reason}** (<t:${Math.floor(new Date(afk.set_at).getTime() / 1000)}:R>)`
-      : '🟢 Active';
+    const rankLabel = stats.rank ? `#${stats.rank}` : '—';
+    const statusText = afk
+      ? `○ AFK — ${afk.reason} (<t:${Math.floor(new Date(afk.set_at).getTime() / 1000)}:R>)`
+      : '● Active';
 
     const container = buildContainer({
       color: member?.displayColor || COLORS.BRAND,
-      header: `## 👤 ${member ? member.displayName : user.username}\n**Username:** ${user.tag}\n**Status:** ${afkText}`,
+      header: `## ${member ? member.displayName : user.username}\n${statusText}`,
       thumbnailUrl: avatarUrl,
       sections: [
-        `**Rank:** \`${rankLabel}\` • **Level:** \`${stats.level}\` • **Total XP:** \`${stats.xp.toLocaleString()}\`\n\`${bar}\` **${pct}%** (${stats.xpIntoLevel.toLocaleString()} / ${stats.xpNeededForNext.toLocaleString()} XP)\n**Daily Streak:** 🔥 \`${stats.dailyStreak}\` day(s) • **Messages:** \`${stats.messagesCount.toLocaleString()}\``,
-        `**Highest Role:** ${highestRole} (${rolesList ? rolesList.size : 0} total)\n**Warnings:** \`${warnCount}\`\n**Joined:** ${joinedTs ? `<t:${joinedTs}:f> (<t:${joinedTs}:R>)` : 'Unknown'}\n**Created:** <t:${createdTs}:R>`,
+        `**Rank** \`${rankLabel}\` · **Lv** \`${stats.level}\` · **XP** \`${stats.xp.toLocaleString()}\`\n\`${bar}\` ${pct}% · Streak \`${stats.dailyStreak}d\``,
+        `**Role** ${highestRole} (${rolesList ? rolesList.size : 0}) · **Warns** \`${warnCount}\`\n**Joined** ${joinedTs ? `<t:${joinedTs}:R>` : '—'} · **Created** <t:${createdTs}:R>`,
       ],
-      footer: `User ID: ${user.id} • ${guild.name}`,
+      footer: `ID ${user.id}`,
     });
 
-    await interaction.reply(
+    await interaction.editReply(
       v2Payload({ container, actionRows: [buildUserInspectMenu(user.id, { canViewWarnings: true })] })
     );
   },

@@ -24,15 +24,15 @@ function buildPollContainer(poll) {
   const lines = options.map((label, idx) => {
     const count = counts[idx];
     const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
-    const bar = buildProgressBar(count, Math.max(totalVotes, 1), 12);
-    return `**${idx + 1}. ${label}**\n\`${bar}\` **${pct}%** (${count} vote)`;
+    const bar = buildProgressBar(count, Math.max(totalVotes, 1), 10);
+    return `**${idx + 1}. ${label}**\n\`${bar}\` ${pct}% · ${count}`;
   });
 
   return buildContainer({
     color: COLORS.BRAND,
-    header: `## 📊 ${poll.question}`,
+    header: `## ${poll.question}`,
     sections: [lines.join('\n\n')],
-    footer: `Total voters: ${totalVotes} • Klik tombol di bawah untuk vote`,
+    footer: `${totalVotes} vote(s)`,
   });
 }
 
@@ -40,7 +40,7 @@ function buildPollButtons(options) {
   const buttons = options.slice(0, 5).map((label, idx) =>
     new ButtonBuilder()
       .setCustomId(`poll_vote:${idx}`)
-      .setLabel(`${idx + 1}. ${String(label).slice(0, 72)}`)
+      .setLabel(`${idx + 1}. ${String(label).slice(0, 68)}`)
       .setStyle(ButtonStyle.Primary)
   );
   return new ActionRowBuilder().addComponents(buttons);

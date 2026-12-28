@@ -14,7 +14,7 @@ function formatDuration(seconds) {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
-function buildProgressBar(current, total, width = 12) {
+function buildProgressBar(current, total, width = 10) {
   const safeTotal = Math.max(1, Number(total) || 1);
   const ratio = Math.min(1, Math.max(0, (Number(current) || 0) / safeTotal));
   const filled = Math.round(ratio * width);

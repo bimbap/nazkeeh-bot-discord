@@ -23,12 +23,12 @@ const VERIFICATION_LABELS = {
 function buildServerInspectMenu() {
   const select = new StringSelectMenuBuilder()
     .setCustomId('server_inspect')
-    .setPlaceholder('Inspect server details...')
+    .setPlaceholder('Inspect details')
     .addOptions([
-      { label: 'View Roles', value: 'roles', emoji: '🎭', description: 'List server roles sorted by position' },
-      { label: 'View Emojis', value: 'emojis', emoji: '😄', description: 'Preview custom emojis in this server' },
-      { label: 'Channel Breakdown', value: 'channels', emoji: '📺', description: 'Categories, text, voice, stage & threads' },
-      { label: 'Server Icon', value: 'icon', emoji: '🖼️', description: 'Full-size server icon preview' },
+      { label: 'Roles', value: 'roles' },
+      { label: 'Emojis', value: 'emojis' },
+      { label: 'Channels', value: 'channels' },
+      { label: 'Icon', value: 'icon' },
     ]);
 
   return new ActionRowBuilder().addComponents(select);
@@ -39,7 +39,7 @@ async function buildServerInfoPayload(guild) {
   const owner = await guild.fetchOwner().catch(() => null);
   const createdTs = Math.floor(guild.createdTimestamp / 1000);
 
-  const categoryCount = guild.channels.cache.filter((c) => c.type === ChannelType.GuildCategory).size;
+  const categories = guild.channels.cache.filter((c) => c.type === ChannelType.GuildCategory).size;
   const textCount = guild.channels.cache.filter(
     (c) => c.type === ChannelType.GuildText || c.type === ChannelType.GuildAnnouncement
   ).size;
@@ -54,13 +54,13 @@ async function buildServerInfoPayload(guild) {
 
   const container = buildContainer({
     color: COLORS.BRAND,
-    header: `## ${guild.name}\n**Owner:** ${owner ? owner.user.tag : 'Unknown'}\n**Members:** ${guild.memberCount.toLocaleString()} (${humans.toLocaleString()} humans • ${bots.toLocaleString()} bots)\n**Roles:** ${rolesCount} • **Emojis:** ${emojiCount}`,
+    header: `## ${guild.name}\n**Owner** ${owner ? owner.user.tag : 'Unknown'}\n**Members** \`${guild.memberCount.toLocaleString()}\` (${humans} humans · ${bots} bots)`,
     thumbnailUrl: iconUrl,
     sections: [
-      `**Category Channels:** ${categoryCount}\n**Text Channels:** ${textCount}\n**Voice Channels:** ${voiceCount}`,
-      `**Boost Status:** ${guild.premiumSubscriptionCount || 0} Boosts (Tier ${guild.premiumTier})\n**Verification:** ${verifyLabel}`,
+      `**Categories** \`${categories}\` · **Text** \`${textCount}\` · **Voice** \`${voiceCount}\`\n**Roles** \`${rolesCount}\` · **Emojis** \`${emojiCount}\``,
+      `**Boosts** \`${guild.premiumSubscriptionCount || 0}\` (Tier ${guild.premiumTier}) · **Verify** ${verifyLabel}`,
     ],
-    footer: `ID: ${guild.id}\nCreated <t:${createdTs}:f> (<t:${createdTs}:R>)`,
+    footer: `ID ${guild.id} · Created <t:${createdTs}:R>`,
   });
 
   return v2Payload({ container, actionRows: [buildServerInspectMenu()] });
@@ -71,26 +71,26 @@ function buildRolesContainer(guild) {
     .filter((r) => r.id !== guild.id)
     .sort((a, b) => b.position - a.position);
   const preview = roles.first(45).map((r) => `${r}`).join(' ');
-  const extra = roles.size > 45 ? `\n*...and ${roles.size - 45} more role(s).*` : '';
+  const extra = roles.size > 45 ? `\n+${roles.size - 45} more` : '';
 
   return buildContainer({
     color: COLORS.BRAND,
-    header: `## 🎭 Roles — ${guild.name} (${roles.size})`,
-    sections: [`${preview || 'No custom roles found.'}${extra}`],
-    footer: `Server ID: ${guild.id}`,
+    header: `## Roles (${roles.size})`,
+    sections: [`${preview || 'No custom roles.'}${extra}`],
+    footer: guild.name,
   });
 }
 
 function buildEmojisContainer(guild) {
   const emojis = [...guild.emojis.cache.values()];
   const preview = emojis.slice(0, 45).map((e) => `${e}`).join(' ');
-  const extra = emojis.length > 45 ? `\n*...and ${emojis.length - 45} more emoji(s).*` : '';
+  const extra = emojis.length > 45 ? `\n+${emojis.length - 45} more` : '';
 
   return buildContainer({
     color: COLORS.BRAND,
-    header: `## 😄 Emojis — ${guild.name} (${emojis.length})`,
-    sections: [`${preview || 'No custom emojis yet.'}${extra}`],
-    footer: `Server ID: ${guild.id}`,
+    header: `## Emojis (${emojis.length})`,
+    sections: [`${preview || 'No custom emojis.'}${extra}`],
+    footer: guild.name,
   });
 }
 
@@ -104,11 +104,11 @@ function buildChannelsContainer(guild) {
 
   return buildContainer({
     color: COLORS.BRAND,
-    header: `## 📺 Channels — ${guild.name}`,
+    header: `## Channels — ${guild.name}`,
     sections: [
-      `**Categories:** ${categories}\n**Text:** ${text} • **Announcement:** ${announce}\n**Voice:** ${voice} • **Stage:** ${stage}\n**Forum:** ${forum}`,
+      `**Categories** \`${categories}\` · **Forum** \`${forum}\`\n**Text** \`${text}\` · **News** \`${announce}\`\n**Voice** \`${voice}\` · **Stage** \`${stage}\``,
     ],
-    footer: `Total cached channels: ${guild.channels.cache.size}`,
+    footer: `${guild.channels.cache.size} cached`,
   });
 }
 
@@ -128,18 +128,18 @@ module.exports = {
   buildChannelsContainer,
   data: new SlashCommandBuilder()
     .setName('server')
-    .setDescription('Server information, live bot status, roles, emojis & icon.')
+    .setDescription('Server overview, bot status, icon, roles, and emojis.')
     .addStringOption((opt) =>
       opt
         .setName('menu')
-        .setDescription('Pick what you want to view')
+        .setDescription('Section to view')
         .setRequired(true)
         .addChoices(
-          { name: 'Info — Server overview', value: 'info' },
-          { name: 'Status — Bot ping, uptime & DB', value: 'status' },
-          { name: 'Icon — Full server icon', value: 'icon' },
-          { name: 'Roles — List server roles', value: 'roles' },
-          { name: 'Emojis — Server custom emojis', value: 'emojis' }
+          { name: 'Info', value: 'info' },
+          { name: 'Status', value: 'status' },
+          { name: 'Icon', value: 'icon' },
+          { name: 'Roles', value: 'roles' },
+          { name: 'Emojis', value: 'emojis' }
         )
     ),
 
@@ -155,27 +155,27 @@ module.exports = {
     }
 
     if (sub === 'status') {
+      await interaction.deferReply();
       const start = Date.now();
       const dbOk = await checkHealth().catch(() => false);
       const dbLatency = Date.now() - start;
       const memMb = (process.memoryUsage().rss / 1024 / 1024).toFixed(1);
       const queue = getQueue(guild.id);
-      const musicState = queue?.current
+      const voiceState = queue?.current
         ? `Playing **${queue.current.title}** (\`${formatDuration(queue.current.durationSec)}\`)`
         : 'Idle';
 
       const container = buildContainer({
         color: dbOk ? COLORS.SUCCESS : COLORS.WARNING,
-        header: `## 📡 ${interaction.client.user.username} — System Status`,
+        header: '## System Status',
         sections: [
-          `**WebSocket Ping:** \`${interaction.client.ws.ping}ms\`\n**Database:** ${dbOk ? `🟢 Online (\`${dbLatency}ms\`)` : '🔴 Unreachable'}\n**Uptime:** \`${formatUptime(process.uptime())}\``,
-          `**Memory (RSS):** \`${memMb} MB\`\n**Node.js:** \`${process.version}\`\n**Guilds:** \`${interaction.client.guilds.cache.size}\``,
-          `**Voice / Music:** ${musicState}`,
+          `**Ping** \`${interaction.client.ws.ping}ms\` · **DB** ${dbOk ? `● \`${dbLatency}ms\`` : '○ Offline'}\n**Uptime** \`${formatUptime(process.uptime())}\``,
+          `**Memory** \`${memMb} MB\` · **Guilds** \`${interaction.client.guilds.cache.size}\`\n**Voice** ${voiceState}`,
         ],
-        footer: `Nazkeeh Guard v3.0 • Components V2`,
+        footer: `Node.js ${process.version}`,
       });
 
-      await interaction.reply(v2Payload({ container }));
+      await interaction.editReply(v2Payload({ container }));
       return;
     }
 
@@ -183,10 +183,9 @@ module.exports = {
       const iconUrl = guild.iconURL({ size: 1024 });
       const container = buildContainer({
         color: COLORS.BRAND,
-        header: `## 🖼️ ${guild.name} — Server Icon`,
+        header: `## ${guild.name} — Icon`,
         mediaUrl: iconUrl || undefined,
-        sections: iconUrl ? [] : ['This server does not have an icon set.'],
-        footer: `Requested by ${interaction.user.tag}`,
+        sections: iconUrl ? [] : ['No server icon set.'],
       });
       await interaction.reply(v2Payload({ container }));
       return;

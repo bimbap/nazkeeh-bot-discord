@@ -27,30 +27,30 @@ module.exports = {
     .addStringOption((opt) =>
       opt
         .setName('action')
-        .setDescription('Pick a music action')
+        .setDescription('Music action')
         .setRequired(true)
         .addChoices(
-          { name: 'Play — Play song or URL (fill query)', value: 'play' },
+          { name: 'Play', value: 'play' },
           { name: 'Pause / Resume', value: 'pause' },
-          { name: 'Skip — Next track', value: 'skip' },
-          { name: 'Stop — Disconnect & clear', value: 'stop' },
-          { name: 'Queue — Show queue', value: 'queue' },
-          { name: 'Now Playing — Current track', value: 'nowplaying' },
-          { name: 'Shuffle — Shuffle queue', value: 'shuffle' },
-          { name: 'Volume — Set 1-150% (fill number)', value: 'volume' },
+          { name: 'Skip', value: 'skip' },
+          { name: 'Stop', value: 'stop' },
+          { name: 'Queue', value: 'queue' },
+          { name: 'Now Playing', value: 'nowplaying' },
+          { name: 'Shuffle', value: 'shuffle' },
+          { name: 'Volume', value: 'volume' },
           { name: 'Loop: Off', value: 'loop_off' },
-          { name: 'Loop: Current Track', value: 'loop_track' },
-          { name: 'Loop: Whole Queue', value: 'loop_queue' },
-          { name: 'Remove — Remove track # (fill number)', value: 'remove' }
+          { name: 'Loop: Track', value: 'loop_track' },
+          { name: 'Loop: Queue', value: 'loop_queue' },
+          { name: 'Remove', value: 'remove' }
         )
     )
     .addStringOption((opt) =>
-      opt.setName('query').setDescription('Song title or direct URL (for Play).')
+      opt.setName('query').setDescription('Song title or URL (for Play).')
     )
     .addIntegerOption((opt) =>
       opt
         .setName('number')
-        .setDescription('Volume % (1-150) for Volume, or position # for Remove.')
+        .setDescription('Volume 1–150 (Volume) or queue position (Remove).')
         .setMinValue(1)
         .setMaxValue(150)
     ),
@@ -62,7 +62,7 @@ module.exports = {
       const query = interaction.options.getString('query');
       if (!query || !query.trim()) {
         await interaction.reply({
-          content: 'Isi opsi `query` dulu ya, contoh: `/music action:Play query:RADWIMPS Yuzutsu`',
+          content: 'Provide a song title or URL in `query`.',
           flags: EPHEMERAL,
         });
         return;
@@ -70,7 +70,7 @@ module.exports = {
 
       const voiceChannel = interaction.member?.voice?.channel;
       if (!voiceChannel) {
-        await interaction.reply({ content: 'Join a voice channel first before using `/music`.', flags: EPHEMERAL });
+        await interaction.reply({ content: 'Join a voice channel first.', flags: EPHEMERAL });
         return;
       }
 
@@ -87,18 +87,18 @@ module.exports = {
         const queue = getQueue(interaction.guildId);
         const container = buildContainer({
           color: result.startedImmediately ? COLORS.MUSIC : COLORS.BRAND,
-          header: `## ${result.startedImmediately ? '🎧 Now Playing' : `➕ Added to Queue (#${result.position})`}\n**[${result.track.title}](${result.track.webpageUrl})**`,
+          header: `## ${result.startedImmediately ? 'Now Playing' : `Queued #${result.position}`}\n[${result.track.title}](${result.track.webpageUrl})`,
           thumbnailUrl: result.track.thumbnail,
           sections: [
-            `**Duration:** \`${formatDuration(result.track.durationSec)}\` • **Source:** \`${formatSourceLabel(result.track.source)}\`\n**Volume:** \`${queue?.volume ?? 100}%\` • **Loop:** \`${(queue?.loopMode || 'off').toUpperCase()}\`\n**Requested by:** ${interaction.user}`,
+            `\`${formatDuration(result.track.durationSec)}\` · ${formatSourceLabel(result.track.source)} · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\``,
           ],
-          footer: `Voice: ${voiceChannel.name}`,
+          footer: `${voiceChannel.name} · Requested by ${interaction.user.username}`,
         });
 
         const rows = result.startedImmediately ? [buildMusicControlRow(), buildMusicQuickSelect()] : [];
         await interaction.editReply(v2Payload({ container, actionRows: rows }));
       } catch (error) {
-        await interaction.editReply({ content: `Unable to play track: ${error.message}` });
+        await interaction.editReply({ content: `Playback failed: ${error.message}` });
       }
       return;
     }
@@ -106,7 +106,7 @@ module.exports = {
     if (sub === 'pause') {
       const state = togglePause(interaction.guildId);
       await interaction.reply({
-        content: state === 'paused' ? '⏸️ Playback paused.' : state === 'resumed' ? '▶️ Playback resumed.' : 'Nothing is currently playing.',
+        content: state === 'paused' ? 'Paused.' : state === 'resumed' ? 'Resumed.' : 'Nothing playing.',
         flags: state ? undefined : EPHEMERAL,
       });
       return;
@@ -115,7 +115,7 @@ module.exports = {
     if (sub === 'skip') {
       const skipped = skip(interaction.guildId);
       await interaction.reply({
-        content: skipped ? `⏭️ Skipped **${skipped.title}**.` : 'Nothing is currently playing.',
+        content: skipped ? `Skipped **${skipped.title}**.` : 'Nothing playing.',
         flags: skipped ? undefined : EPHEMERAL,
       });
       return;
@@ -124,7 +124,7 @@ module.exports = {
     if (sub === 'stop') {
       const stopped = stop(interaction.guildId);
       await interaction.reply({
-        content: stopped ? '⏹️ Stopped playback and disconnected.' : 'Bot is not in a voice channel.',
+        content: stopped ? 'Stopped and disconnected.' : 'Not in a voice channel.',
         flags: stopped ? undefined : EPHEMERAL,
       });
       return;
@@ -133,16 +133,16 @@ module.exports = {
     if (sub === 'volume') {
       const queue = getQueue(interaction.guildId);
       if (!queue) {
-        await interaction.reply({ content: 'No active music session.', flags: EPHEMERAL });
+        await interaction.reply({ content: 'No active session.', flags: EPHEMERAL });
         return;
       }
       const percent = interaction.options.getInteger('number');
       if (percent === null) {
-        await interaction.reply({ content: `🔊 Current volume: **${queue.volume ?? 100}%**`, flags: EPHEMERAL });
+        await interaction.reply({ content: `Volume: \`${queue.volume ?? 100}%\``, flags: EPHEMERAL });
         return;
       }
       const updated = setVolume(interaction.guildId, percent);
-      await interaction.reply({ content: `🔊 Volume set to **${updated}%**.` });
+      await interaction.reply({ content: `Volume set to \`${updated}%\`.` });
       return;
     }
 
@@ -150,7 +150,7 @@ module.exports = {
       const mode = sub.slice(5);
       const updated = setLoop(interaction.guildId, mode);
       await interaction.reply({
-        content: updated ? `🔁 Loop mode set to **${updated.toUpperCase()}**.` : 'No active music session.',
+        content: updated ? `Loop: \`${updated.toUpperCase()}\`` : 'No active session.',
         flags: updated ? undefined : EPHEMERAL,
       });
       return;
@@ -159,11 +159,11 @@ module.exports = {
     if (sub === 'shuffle') {
       const count = shuffle(interaction.guildId);
       if (count === null) {
-        await interaction.reply({ content: 'No active music queue.', flags: EPHEMERAL });
+        await interaction.reply({ content: 'No active queue.', flags: EPHEMERAL });
         return;
       }
       await interaction.reply({
-        content: count === 0 ? 'Add at least 2 upcoming tracks before shuffling.' : `🔀 Shuffled **${count}** upcoming track(s).`,
+        content: count === 0 ? 'Need at least 2 upcoming tracks.' : `Shuffled \`${count}\` track(s).`,
         flags: count === 0 ? EPHEMERAL : undefined,
       });
       return;
@@ -172,14 +172,14 @@ module.exports = {
     if (sub === 'remove') {
       const position = interaction.options.getInteger('number');
       if (position === null) {
-        await interaction.reply({ content: 'Isi opsi `number` dengan nomor urut lagu di queue.', flags: EPHEMERAL });
+        await interaction.reply({ content: 'Provide a track position in `number`.', flags: EPHEMERAL });
         return;
       }
       const removed = removeTrack(interaction.guildId, position);
       await interaction.reply({
         content: removed
-          ? `🗑️ Removed **${removed.title}** (position \`#${position}\`).`
-          : `Invalid position \`#${position}\`. Check \`/music action:Queue\`.`,
+          ? `Removed **${removed.title}** (\`#${position}\`).`
+          : `Invalid position \`#${position}\`.`,
         flags: removed ? undefined : EPHEMERAL,
       });
       return;
@@ -187,7 +187,7 @@ module.exports = {
 
     const queue = getQueue(interaction.guildId);
     if (!queue || (!queue.current && queue.tracks.length === 0)) {
-      await interaction.reply({ content: 'The music queue is empty.', flags: EPHEMERAL });
+      await interaction.reply({ content: 'Queue is empty.', flags: EPHEMERAL });
       return;
     }
 
@@ -195,33 +195,33 @@ module.exports = {
       const track = queue.current;
       const container = buildContainer({
         color: COLORS.MUSIC,
-        header: `## 🎧 Now Playing\n**[${track.title}](${track.webpageUrl})**`,
+        header: `## Now Playing\n[${track.title}](${track.webpageUrl})`,
         thumbnailUrl: track.thumbnail,
         sections: [
-          `**Duration:** \`${formatDuration(track.durationSec)}\` • **Source:** \`${formatSourceLabel(track.source)}\`\n**Volume:** \`${queue.volume ?? 100}%\` • **Loop:** \`${queue.loopMode.toUpperCase()}\` • **Upcoming:** \`${queue.tracks.length}\`\n**Requested by:** ${track.requestedBy}`,
+          `\`${formatDuration(track.durationSec)}\` · ${formatSourceLabel(track.source)} · Vol \`${queue.volume ?? 100}%\` · Loop \`${queue.loopMode.toUpperCase()}\``,
         ],
-        footer: 'Use buttons or dropdown below to control playback',
+        footer: `${queue.tracks.length} queued · ${track.requestedBy}`,
       });
       await interaction.reply(v2Payload({ container, actionRows: [buildMusicControlRow(), buildMusicQuickSelect()] }));
       return;
     }
 
     const nowLine = queue.current
-      ? `**[${queue.current.title}](${queue.current.webpageUrl})** (\`${formatDuration(queue.current.durationSec)}\`)`
+      ? `[${queue.current.title}](${queue.current.webpageUrl}) · \`${formatDuration(queue.current.durationSec)}\``
       : 'None';
     const upcoming = queue.tracks
       .slice(0, 10)
-      .map((t, i) => `\`${String(i + 1).padStart(2, '0')}.\` [${t.title}](${t.webpageUrl}) — \`${formatDuration(t.durationSec)}\``);
-    const extra = queue.tracks.length > 10 ? `\n*...and ${queue.tracks.length - 10} more track(s).*` : '';
+      .map((t, i) => `\`${String(i + 1).padStart(2, '0')}\` [${t.title}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``);
+    const extra = queue.tracks.length > 10 ? `\n+${queue.tracks.length - 10} more` : '';
 
     const container = buildContainer({
       color: COLORS.BRAND,
-      header: `## 🎶 Music Queue • Loop: ${queue.loopMode.toUpperCase()}`,
+      header: `## Queue · Loop ${queue.loopMode.toUpperCase()}`,
       sections: [
-        `**Now Playing:**\n${nowLine}`,
-        upcoming.length > 0 ? `**Up Next:**\n${upcoming.join('\n')}${extra}` : '*No upcoming tracks in queue.*',
+        `**Playing**\n${nowLine}`,
+        upcoming.length > 0 ? `**Up Next**\n${upcoming.join('\n')}${extra}` : 'No upcoming tracks.',
       ],
-      footer: `${queue.tracks.length} upcoming • Volume: ${queue.volume ?? 100}%`,
+      footer: `${queue.tracks.length} queued · Vol ${queue.volume ?? 100}%`,
     });
 
     await interaction.reply(v2Payload({ container, actionRows: [buildMusicControlRow(), buildMusicQuickSelect()] }));

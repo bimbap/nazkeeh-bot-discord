@@ -122,7 +122,7 @@ async function handlePrefixCommand(message, settings) {
 
   if (command === 'ping') {
     await message.reply({
-      content: `🏓 Pong! WebSocket ping: \`${client.ws.ping}ms\` • Prefix: \`${prefix}\``,
+      content: `Pong \`${client.ws.ping}ms\` · Prefix \`${prefix}\``,
       allowedMentions: { repliedUser: false },
     }).catch(() => {});
     return true;
@@ -238,9 +238,9 @@ async function handlePrefixCommand(message, settings) {
     }
     const container = buildContainer({
       color: COLORS.GOLD,
-      header: '## 🎁 Daily XP Claimed',
-      sections: [`Mantap ${author}, kamu dapat **+${result.rewardXp} XP**!\n**Streak:** 🔥 Day ${result.streak} • **Level:** \`${result.level}\` • **Total XP:** \`${result.xp.toLocaleString()}\``],
-      footer: 'Claim daily to keep your streak up to +275 XP',
+      header: '## Daily Claimed',
+      sections: [`**+${result.rewardXp} XP** · Streak \`${result.streak}d\` · Lv \`${result.level}\` · \`${result.xp.toLocaleString()} XP\``],
+      footer: 'Streak bonus caps at +275 XP',
     });
     await message.reply({
       ...v2Payload({ container }),
@@ -275,12 +275,12 @@ async function handlePrefixCommand(message, settings) {
       const queue = getQueue(guild.id);
       const container = buildContainer({
         color: result.startedImmediately ? COLORS.MUSIC : COLORS.BRAND,
-        header: `## ${result.startedImmediately ? '🎧 Now Playing' : `➕ Added to Queue (#${result.position})`}\n**[${result.track.title}](${result.track.webpageUrl})**`,
+        header: `## ${result.startedImmediately ? 'Now Playing' : `Queued #${result.position}`}\n[${result.track.title}](${result.track.webpageUrl})`,
         thumbnailUrl: result.track.thumbnail,
         sections: [
-          `**Duration:** \`${formatDuration(result.track.durationSec)}\` • **Volume:** \`${queue?.volume ?? 100}%\` • **Loop:** \`${(queue?.loopMode || 'off').toUpperCase()}\`\n**Requested by:** ${author}`,
+          `\`${formatDuration(result.track.durationSec)}\` · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\``,
         ],
-        footer: `Voice: ${voiceChannel.name}`,
+        footer: `${voiceChannel.name} · ${author.username}`,
       });
       await message.reply({
         ...v2Payload({
@@ -445,9 +445,8 @@ async function handlePrefixCommand(message, settings) {
     const record = await addWarning(guild.id, target.id, author.id, reason);
     const container = buildContainer({
       color: COLORS.DANGER,
-      header: `## ⚠️ Warning Issued • Case #${record.id}`,
-      sections: [`**Member:** ${target} (\`${target.id}\`)\n**Moderator:** ${author}`, `**Reason:**\n${record.reason}`],
-      footer: 'Moderation • Warn',
+      header: `## Warning #${record.id}`,
+      sections: [`**Member** ${target} (\`${target.id}\`)\n**Mod** ${author}`, `**Reason** ${record.reason}`],
     });
     await channel.send(v2Payload({ container })).catch(() => {});
     return true;
@@ -581,8 +580,8 @@ async function handlePrefixCommand(message, settings) {
     await channel.permissionOverwrites.edit(guild.roles.everyone, { SendMessages: isLock ? false : null }, { reason });
     const container = buildContainer({
       color: isLock ? COLORS.DANGER : COLORS.SUCCESS,
-      header: isLock ? '## 🔒 Channel Locked' : '## 🔓 Channel Unlocked',
-      sections: [`**Channel:** ${channel}\n**Moderator:** ${author}\n**Reason:** ${reason}`],
+      header: isLock ? '## Channel Locked' : '## Channel Unlocked',
+      sections: [`**Channel** ${channel} · **Mod** ${author}\n**Reason** ${reason}`],
     });
     await channel.send(v2Payload({ container })).catch(() => {});
     return true;
@@ -623,9 +622,9 @@ async function handlePrefixCommand(message, settings) {
     }
     const container = buildContainer({
       color: COLORS.BRAND,
-      header: `## 📢 ${title.slice(0, 200)}`,
+      header: `## ${title.slice(0, 200)}`,
       sections: [body.slice(0, 3800)],
-      footer: `Announcement by ${author.tag}`,
+      footer: `By ${author.tag}`,
     });
     await channel.send({ ...v2Payload({ container }), allowedMentions: { parse: [] } }).catch(() => {});
     return true;

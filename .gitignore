@@ -12,6 +12,9 @@ logs/
 *.log
 npm-debug.log*
 
+# Private engineering docs (local only)
+docs/
+
 # OS metadata
 .DS_Store
 Thumbs.db
