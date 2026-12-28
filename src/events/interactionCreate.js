@@ -717,7 +717,7 @@ async function handleMusicButton(interaction) {
     }
     setNowPlayingMessage(interaction.guildId, interaction.message);
     await interaction.update(
-      buildLiveNowPlayingPayload({ queue, guild: interaction.guild, paused: false })
+      buildLiveNowPlayingPayload({ queue, guild: interaction.guild, paused: queue.player?.state?.status === 'paused' })
     );
     await interaction.followUp({
       content: count === 0 ? 'Need at least 2 upcoming tracks.' : `Shuffled \`${count}\` track(s).`,

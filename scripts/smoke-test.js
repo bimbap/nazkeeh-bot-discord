@@ -804,8 +804,10 @@ function runSmokeTest() {
   assert.ok(icSrc.includes('pendingTicketOpens'), 'interactionCreate.js must guard ticket opens with pendingTicketOpens');
   const musicCmdSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'music.js'), 'utf8');
   assert.ok(musicCmdSrc.includes('if (!track)'), 'music.js nowplaying must guard against null track');
+  assert.ok(musicCmdSrc.includes('canControlMusicSlash'), 'music.js must enforce same-VC guard on slash controls');
   const routerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'prefix', 'router.js'), 'utf8');
   assert.ok(routerSrc.includes('if (!track)'), 'router.js np must guard against null track');
+  assert.ok(/unbindTtsTempChannel\s*,/.test(routerSrc), 'router.js must import unbindTtsTempChannel');
   assert.ok(!/##\s*(?:🖼️|🏠|🎧|🎶)/.test(routerSrc), 'router.js must not contain legacy header emojis');
 
   // v3.20.0 Dual-engine audio, 0:00 elapsed formatting, unique pagination IDs

@@ -15,7 +15,6 @@ const {
   setVolume,
   shuffle,
   skip,
-  stop,
   syncNowPlayingMessage,
   toggleAutoplay,
   togglePause,
@@ -32,6 +31,15 @@ const {
   fetchLyrics,
 } = require('../features/lyrics');
 const { EPHEMERAL, v2Payload } = require('../ui/v2');
+
+function canControlMusicSlash(interaction) {
+  const botVoiceId = interaction.guild?.members?.me?.voice?.channelId;
+  if (!botVoiceId) return { ok: true, botVoiceId: null };
+  const userVoiceId = interaction.member?.voice?.channelId;
+  const canMove = Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.MoveMembers));
+  if (userVoiceId === botVoiceId || canMove) return { ok: true, botVoiceId };
+  return { ok: false, botVoiceId };
+}
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -299,6 +307,11 @@ module.exports = {
     }
 
     if (sub === 'pause') {
+      const access = canControlMusicSlash(interaction);
+      if (!access.ok) {
+        await interaction.reply({ content: `Join <#${access.botVoiceId}> to control playback.`, flags: EPHEMERAL });
+        return;
+      }
       const state = togglePause(interaction.guildId);
       await interaction.reply({
         content: state === 'paused' ? 'Paused.' : state === 'resumed' ? 'Resumed.' : 'Nothing playing.',
@@ -308,6 +321,11 @@ module.exports = {
     }
 
     if (sub === 'skip') {
+      const access = canControlMusicSlash(interaction);
+      if (!access.ok) {
+        await interaction.reply({ content: `Join <#${access.botVoiceId}> to control playback.`, flags: EPHEMERAL });
+        return;
+      }
       const skipped = skip(interaction.guildId);
       await interaction.reply({
         content: skipped ? `Skipped **${skipped.title}**.` : 'Nothing playing.',
@@ -317,7 +335,12 @@ module.exports = {
     }
 
     if (sub === 'stop') {
-      const stopped = stop(interaction.guildId);
+      const access = canControlMusicSlash(interaction);
+      if (!access.ok) {
+        await interaction.reply({ content: `Join <#${access.botVoiceId}> to control playback.`, flags: EPHEMERAL });
+        return;
+      }
+      const stopped = leaveVoice(interaction.guildId);
       await interaction.reply({
         content: stopped ? 'Stopped and disconnected.' : 'Not in a voice channel.',
         flags: stopped ? undefined : EPHEMERAL,
@@ -333,7 +356,12 @@ module.exports = {
       }
       const percent = interaction.options.getInteger('percent');
       if (percent === null) {
-        await interaction.reply({ content: `Volume: \`${queue.volume ?? 100}%\``, flags: EPHEMERAL });
+        await interaction.reply({ content: `Volume: \`${queue.volume ?? 50}%\``, flags: EPHEMERAL });
+        return;
+      }
+      const access = canControlMusicSlash(interaction);
+      if (!access.ok) {
+        await interaction.reply({ content: `Join <#${access.botVoiceId}> to control playback.`, flags: EPHEMERAL });
         return;
       }
       const updated = setVolume(interaction.guildId, percent);
@@ -342,6 +370,11 @@ module.exports = {
     }
 
     if (sub === 'loop') {
+      const access = canControlMusicSlash(interaction);
+      if (!access.ok) {
+        await interaction.reply({ content: `Join <#${access.botVoiceId}> to control playback.`, flags: EPHEMERAL });
+        return;
+      }
       const mode = interaction.options.getString('mode', true);
       const updated = setLoop(interaction.guildId, mode);
       await interaction.reply({
@@ -352,6 +385,11 @@ module.exports = {
     }
 
     if (sub === 'shuffle') {
+      const access = canControlMusicSlash(interaction);
+      if (!access.ok) {
+        await interaction.reply({ content: `Join <#${access.botVoiceId}> to control playback.`, flags: EPHEMERAL });
+        return;
+      }
       const count = shuffle(interaction.guildId);
       if (count === null) {
         await interaction.reply({ content: 'No active queue.', flags: EPHEMERAL });
@@ -365,6 +403,11 @@ module.exports = {
     }
 
     if (sub === 'remove') {
+      const access = canControlMusicSlash(interaction);
+      if (!access.ok) {
+        await interaction.reply({ content: `Join <#${access.botVoiceId}> to control playback.`, flags: EPHEMERAL });
+        return;
+      }
       const position = interaction.options.getInteger('position', true);
       const removed = removeTrack(interaction.guildId, position);
       await interaction.reply({
@@ -377,6 +420,11 @@ module.exports = {
     }
 
     if (sub === 'autoplay') {
+      const access = canControlMusicSlash(interaction);
+      if (!access.ok) {
+        await interaction.reply({ content: `Join <#${access.botVoiceId}> to control playback.`, flags: EPHEMERAL });
+        return;
+      }
       const explicit = interaction.options.getBoolean('enabled');
       const next = toggleAutoplay(interaction.guildId, explicit);
       await interaction.reply({
@@ -387,6 +435,11 @@ module.exports = {
     }
 
     if (sub === 'move') {
+      const access = canControlMusicSlash(interaction);
+      if (!access.ok) {
+        await interaction.reply({ content: `Join <#${access.botVoiceId}> to control playback.`, flags: EPHEMERAL });
+        return;
+      }
       const position = interaction.options.getInteger('position', true);
       const moved = moveTrackToTop(interaction.guildId, position);
       await interaction.reply({

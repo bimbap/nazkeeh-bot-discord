@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.25.5** **QA Patch:** Fixed P0 `ReferenceError` on `n!tts unbind` (missing import), stopped back-to-back idle TTS messages from cutting off mid-sentence, enforced same-VC guard on all `/music` slash controls + `/music stop` now uses `leaveVoice()`, preserved `Paused` state on Shuffle button, and aligned remaining volume fallbacks to `50%`.',
         '**v3.25.4** **Audio Pipeline Hardening & Trace Logs:** Disabled `yt-dlp` mid-pipe retries (`--retries 0 --no-continue`), switched to **process-group kills** (cleans child `node` runtimes), enforced `NoSubscriberBehavior.Stop` + listener/subscription teardown on music & TTS players, and added full `[music]` lifecycle trace logs (`start`, `ytdlp close`, `player stateChange`, `enqueue`, `destroyQueue`).',
         '**v3.25.3** **Voice Join & Leave Commands:** Added `/music join [channel]`, `/music leave`, `/speak join [channel]`, and prefix aliases `n!join`/`n!connect`, `n!leave`/`n!dc`/`n!disconnect`, and `n!tts join` so the bot can join a VC proactively for auto-VC TTS or music.',
         '**v3.25.2** **Seamless TTS Move & Accurate Track Matching:** Move TTS from auto-VC directly to any channel via `/speak channel` or `n!tts channel #ch` without unbinding (`n!tts channel auto` returns to VC). Added `scoreTrackCandidate()` + multi-candidate alternate URL retry so Spotify/Apple/Deezer/unavailable YouTube tracks match exact duration & artist while penalizing karaoke/sped-up/1h variants.',
-        '**v3.25.1** **Playlist Limit Raised (`25 → 200`):** Playlist/album imports now load up to **200 tracks** (search picker stays at 25), added native **YouTube / YT Music / SoundCloud** explicit playlist support, raised `/music move` & `remove` max position to `500`, and fixed `n!play` playlist summary display.',
       ],
       footer: `v${BOT_VERSION}`,
     });

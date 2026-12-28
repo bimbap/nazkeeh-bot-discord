@@ -78,6 +78,7 @@ const {
   setTtsTempChannel,
   speakInVoice,
   stopTtsSession,
+  unbindTtsTempChannel,
 } = require('../features/tts');
 const { getDeletedSnipe, getEditedSnipe } = require('../features/snipe');
 const {
@@ -94,7 +95,6 @@ const {
   setVolume,
   shuffle,
   skip,
-  stop,
   syncNowPlayingMessage,
   toggleAutoplay,
   togglePause,
@@ -863,7 +863,7 @@ async function handlePrefixCommand(message, settings) {
       }
       const vol = Number.parseInt(args[0], 10);
       if (!Number.isFinite(vol)) {
-        await message.reply(`Volume: \`${queue.volume ?? 100}%\``).catch(() => {});
+        await message.reply(`Volume: \`${queue.volume ?? 50}%\``).catch(() => {});
         return true;
       }
       const updated = setVolume(guild.id, Math.max(1, Math.min(150, vol)));
@@ -912,7 +912,7 @@ async function handlePrefixCommand(message, settings) {
   if (command === 'tts' || command === 'speak') {
     const first = (args[0] || '').toLowerCase();
     if (!rawArgs) {
-      await message.reply(`Usage: \`${prefix}tts <text>\`, \`${prefix}tts channel\`, or \`${prefix}tts stop\``).catch(() => {});
+      await message.reply(`Usage: \`${prefix}tts <text>\`, \`${prefix}tts join\`, \`${prefix}tts channel [#ch|auto]\`, \`${prefix}tts unbind\`, or \`${prefix}tts stop\``).catch(() => {});
       return true;
     }
     if (first === 'join') {

@@ -1349,7 +1349,7 @@ async function recoverLavalinkTrack(queue, errorMsg) {
           updateLavalinkPlayerShim(queue);
           await queue.lavalinkPlayer.playTrack({
             track: { encoded: resolved.encoded },
-            volume: Math.min(150, Math.max(1, Math.round(queue.volume || 100))),
+            volume: Math.min(150, Math.max(1, Math.round(queue.volume || 50))),
           });
           console.log(`[music:${queue.guildId}] [lavalink] Recovered via yt-dlp HTTP stream: ${track.title}`);
           startProgressTicker(queue);
@@ -1371,7 +1371,7 @@ async function recoverLavalinkTrack(queue, errorMsg) {
           updateLavalinkPlayerShim(queue);
           await queue.lavalinkPlayer.playTrack({
             track: { encoded: scResolved.encoded },
-            volume: Math.min(150, Math.max(1, Math.round(queue.volume || 100))),
+            volume: Math.min(150, Math.max(1, Math.round(queue.volume || 50))),
           });
           console.log(`[music:${queue.guildId}] [lavalink] Recovered via SoundCloud: ${track.title}`);
           startProgressTicker(queue);
@@ -1886,7 +1886,7 @@ function setLoop(guildId, mode) {
 function setVolume(guildId, percent) {
   const queue = queues.get(guildId);
   if (!queue) return null;
-  const clamped = Math.min(150, Math.max(1, Math.round(Number(percent) || 100)));
+  const clamped = Math.min(150, Math.max(1, Math.round(Number(percent) || 50)));
   queue.volume = clamped;
   if (queue.engine === 'lavalink' && queue.lavalinkPlayer) {
     queue.lavalinkPlayer.setGlobalVolume(clamped).catch(() => {});

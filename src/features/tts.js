@@ -192,6 +192,11 @@ function flushPendingTts(guildId, { connection, voiceChannelId, onDone } = {}) {
     return false;
   }
 
+  // If already speaking on this shared connection, let the active drain loop pick up the new item
+  if (state.sharedWithMusic && state.speaking && state.player && state.connection === connection) {
+    return true;
+  }
+
   clearIdleTimer(state);
   state.sharedWithMusic = true;
   state.onDrainComplete = typeof onDone === 'function' ? onDone : null;
