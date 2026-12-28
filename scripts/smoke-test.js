@@ -446,7 +446,20 @@ function runSmokeTest() {
   assert.ok(livePayload.components.length === 4, 'Live card must include container + controls + quick select + queue manage select');
 
   const managerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'music', 'manager.js'), 'utf8');
+  const streamSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'music', 'stream.js'), 'utf8');
   assert.ok(!managerSrc.includes("ffmpeg.stdout.on('data'"), 'Do not attach flowing data listener on ffmpeg.stdout');
+  assert.ok(!streamSrc.includes("ffmpeg.stdout.on('data'"), 'Do not attach flowing data listener on ffmpeg.stdout in stream.js');
+  // Modular architecture boundaries sanity check
+  for (const modRel of [
+    '../src/music/search',
+    '../src/music/stream',
+    '../src/interactions/games',
+    '../src/interactions/music',
+    '../src/prefix/games',
+    '../src/prefix/music',
+  ]) {
+    assert.ok(require(modRel), `Expected module ${modRel} to load cleanly`);
+  }
   assert.equal(
     musicManager.cleanTrackTitleForSearch('RADWIMPS - Yuzutsu [Official Music Video]'),
     'RADWIMPS - Yuzutsu'
@@ -807,9 +820,13 @@ function runSmokeTest() {
   assert.ok(musicCmdSrc.includes('if (!track)'), 'music.js nowplaying must guard against null track');
   assert.ok(musicCmdSrc.includes('canControlMusicSlash'), 'music.js must enforce same-VC guard on slash controls');
   const routerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'prefix', 'router.js'), 'utf8');
-  assert.ok(routerSrc.includes('if (!track)'), 'router.js np must guard against null track');
-  assert.ok(/unbindTtsTempChannel\s*,/.test(routerSrc), 'router.js must import unbindTtsTempChannel');
-  assert.ok(!/##\s*(?:🖼️|🏠|🎧|🎶)/.test(routerSrc), 'router.js must not contain legacy header emojis');
+  const prefixMusicSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'prefix', 'music.js'), 'utf8');
+  const prefixGamesSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'prefix', 'games.js'), 'utf8');
+  assert.ok(prefixMusicSrc.includes('if (!track)'), 'prefix/music.js np must guard against null track');
+  assert.ok(/unbindTtsTempChannel\s*,/.test(prefixMusicSrc), 'prefix/music.js must import unbindTtsTempChannel');
+  for (const [name, content] of [['router.js', routerSrc], ['music.js', prefixMusicSrc], ['games.js', prefixGamesSrc]]) {
+    assert.ok(!/##\s*(?:🖼️|🏠|🎧|🎶)/.test(content), `prefix/${name} must not contain legacy header emojis`);
+  }
 
   // v3.20.0 Dual-engine audio, 0:00 elapsed formatting, unique pagination IDs
   assert.equal(formatElapsed(0), '0:00');

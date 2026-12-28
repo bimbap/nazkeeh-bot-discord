@@ -93,10 +93,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.26.0** **Modular Architecture Refactor:** Split monolith files into clean domain modules (`src/music/{search,stream}.js`, `src/interactions/{games,music}.js`, `src/prefix/{games,music}.js`) with 100% API compatibility and updated `.env.example` (`LAVALINK_ENABLED=false`).',
         '**v3.25.6** **Profile Presence & Docs Sync:** Switched live presence rotation to `Playing` / `Listening` / `Watching` cards (visible inside Discord profile activity box), updated `/bot features` & `/bot stats` voice status, and synced all active aliases across `/help` and `COMMANDS.md`.',
         '**v3.25.5** **QA Patch:** Fixed P0 `ReferenceError` on `n!tts unbind` (missing import), stopped back-to-back idle TTS messages from cutting off mid-sentence, enforced same-VC guard on all `/music` slash controls + `/music stop` now uses `leaveVoice()`, preserved `Paused` state on Shuffle button, and aligned remaining volume fallbacks to `50%`.',
         '**v3.25.4** **Audio Pipeline Hardening & Trace Logs:** Disabled `yt-dlp` mid-pipe retries (`--retries 0 --no-continue`), switched to **process-group kills** (cleans child `node` runtimes), enforced `NoSubscriberBehavior.Stop` + listener/subscription teardown on music & TTS players, and added full `[music]` lifecycle trace logs (`start`, `ytdlp close`, `player stateChange`, `enqueue`, `destroyQueue`).',
-        '**v3.25.3** **Voice Join & Leave Commands:** Added `/music join [channel]`, `/music leave`, `/speak join [channel]`, and prefix aliases `n!join`/`n!connect`, `n!leave`/`n!dc`/`n!disconnect`, and `n!tts join` so the bot can join a VC proactively for auto-VC TTS or music.',
       ],
       footer: `v${BOT_VERSION}`,
     });
