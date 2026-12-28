@@ -15,6 +15,7 @@ const ffmpegPath = require('ffmpeg-static');
 const { config } = require('../config');
 const { getCachedGuildSettings } = require('../social/cache');
 const {
+  buildIdleConfirmPayload,
   buildLiveNowPlayingPayload,
   buildPlaybackEndedPayload,
 } = require('../features/musicUi');
@@ -232,10 +233,24 @@ function killActiveProcesses(queue) {
   queue.activeProcs = [];
 }
 
-function clearIdleTimer(queue) {
+function purgeMessage(msg) {
+  if (msg && typeof msg.delete === 'function') {
+    msg.delete().catch(() => {});
+  }
+}
+
+function clearIdleTimer(queue, { resetExtension = false, keepPrompt = false } = {}) {
   if (queue.idleTimer) {
     clearTimeout(queue.idleTimer);
     queue.idleTimer = null;
+  }
+  queue.idleStage = 'none';
+  if (!keepPrompt && queue.idlePromptMessage) {
+    purgeMessage(queue.idlePromptMessage);
+    queue.idlePromptMessage = null;
+  }
+  if (resetExtension) {
+    queue.idleExtended = false;
   }
 }
 
@@ -257,27 +272,79 @@ async function syncNowPlayingMessage(guildId, overridePayload = null) {
   await queue.nowPlayingMessage.edit(payload).catch(() => {});
 }
 
-function scheduleIdleDisconnect(queue, reason = 'Inactive for 5 minutes.') {
-  clearIdleTimer(queue);
+function scheduleIdleDisconnect(queue, reason = 'Inactive.') {
+  clearIdleTimer(queue, { keepPrompt: false });
   queue.idleReason = reason;
-  queue.idleTimer = setTimeout(() => {
-    destroyQueue(queue.guildId, queue.idleReason || 'Inactive for 5 minutes.');
-  }, config.musicIdleTimeoutMs);
+
+  if (queue.idleExtended) {
+    queue.idleStage = 'extended';
+    queue.idleTimer = setTimeout(() => {
+      destroyQueue(queue.guildId, 'Disconnected after 10-minute extension.', { purgeCard: true });
+    }, config.musicIdleExtendMs);
+    return;
+  }
+
+  queue.idleStage = 'waiting_prompt';
+  queue.idleTimer = setTimeout(async () => {
+    if (queue.destroying || !queues.has(queue.guildId)) return;
+
+    queue.idleStage = 'waiting_confirm';
+    const leaveTs = Math.floor((Date.now() + config.musicIdleGraceMs) / 1000);
+    if (queue.textChannel && typeof queue.textChannel.send === 'function') {
+      const promptMsg = await queue.textChannel
+        .send(buildIdleConfirmPayload(queue.guildId, leaveTs))
+        .catch(() => null);
+      if (promptMsg && !queue.destroying && queue.idleStage === 'waiting_confirm') {
+        queue.idlePromptMessage = promptMsg;
+      } else if (promptMsg) {
+        purgeMessage(promptMsg);
+      }
+    }
+
+    queue.idleTimer = setTimeout(() => {
+      if (queue.destroying || !queues.has(queue.guildId)) return;
+      destroyQueue(queue.guildId, 'Disconnected after 5 minutes idle.', { purgeCard: true });
+    }, config.musicIdleGraceMs);
+  }, config.musicIdlePromptMs);
 }
 
-function destroyQueue(guildId, reason = 'Disconnected.') {
+function extendIdleSession(guildId) {
+  const queue = queues.get(guildId);
+  if (!queue || queue.destroying) {
+    return { ok: false, error: 'No active voice session.' };
+  }
+  if (queue.idleExtended) {
+    return { ok: false, error: 'Already extended once. No further extensions available.' };
+  }
+
+  clearIdleTimer(queue, { keepPrompt: true });
+  queue.idleExtended = true;
+  queue.idleStage = 'extended';
+  const leaveTs = Math.floor((Date.now() + config.musicIdleExtendMs) / 1000);
+  queue.idleTimer = setTimeout(() => {
+    destroyQueue(queue.guildId, 'Disconnected after 10-minute extension.', { purgeCard: true });
+  }, config.musicIdleExtendMs);
+  return { ok: true, leaveTs };
+}
+
+function destroyQueue(guildId, reason = 'Disconnected.', { purgeCard = false } = {}) {
   const queue = queues.get(guildId);
   if (!queue) return false;
 
-  clearIdleTimer(queue);
   queue.destroying = true;
+  const promptMsg = queue.idlePromptMessage;
+  queue.idlePromptMessage = null;
   const cardMsg = queue.nowPlayingMessage;
   queue.nowPlayingMessage = null;
+  clearIdleTimer(queue, { resetExtension: true, keepPrompt: true });
   queue.tracks = [];
   queue.current = null;
   killActiveProcesses(queue);
 
-  if (cardMsg && typeof cardMsg.edit === 'function') {
+  purgeMessage(promptMsg);
+  if (purgeCard) {
+    purgeMessage(cardMsg);
+  } else if (cardMsg && typeof cardMsg.edit === 'function') {
     cardMsg.edit(buildPlaybackEndedPayload(reason)).catch(() => {});
   }
 
@@ -464,7 +531,7 @@ async function playNext(queue) {
     return;
   }
 
-  clearIdleTimer(queue);
+  clearIdleTimer(queue, { resetExtension: true });
   queue.current = nextTrack;
 
   try {
@@ -500,6 +567,9 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
     voiceChannelId: voiceChannel.id,
     textChannel,
     nowPlayingMessage: null,
+    idlePromptMessage: null,
+    idleStage: 'none',
+    idleExtended: false,
     idleReason: null,
     connection,
     player,
@@ -599,8 +669,8 @@ function skip(guildId) {
   return skipped;
 }
 
-function stop(guildId) {
-  return destroyQueue(guildId);
+function stop(guildId, options = {}) {
+  return destroyQueue(guildId, 'Stopped and disconnected.', options);
 }
 
 function togglePause(guildId) {
@@ -609,13 +679,13 @@ function togglePause(guildId) {
 
   if (queue.player.state.status === AudioPlayerStatus.Paused) {
     queue.player.unpause();
-    clearIdleTimer(queue);
+    clearIdleTimer(queue, { resetExtension: true });
     void syncNowPlayingMessage(guildId);
     return 'resumed';
   }
 
   queue.player.pause();
-  scheduleIdleDisconnect(queue, 'Paused for 5 minutes.');
+  scheduleIdleDisconnect(queue, 'Paused for too long.');
   void syncNowPlayingMessage(guildId);
   return 'paused';
 }
@@ -722,9 +792,9 @@ function handleVoiceStateUpdate(oldState, newState) {
 
   const humanCount = channel.members.filter((member) => !member.user.bot).size;
   if (humanCount === 0) {
-    scheduleIdleDisconnect(queue, 'Voice channel empty for 5 minutes.');
+    scheduleIdleDisconnect(queue, 'Voice channel empty.');
   } else if (queue.current) {
-    clearIdleTimer(queue);
+    clearIdleTimer(queue, { resetExtension: true });
   }
 }
 
@@ -749,6 +819,7 @@ module.exports = {
   shuffle,
   removeTrack,
   getQueue,
+  extendIdleSession,
   setNowPlayingMessage,
   syncNowPlayingMessage,
   handleVoiceStateUpdate,

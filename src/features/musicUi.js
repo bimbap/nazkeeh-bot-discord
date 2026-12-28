@@ -128,6 +128,38 @@ function buildPlaybackEndedPayload(reason = 'Playback ended.') {
   return v2Payload({ container, actionRows: [] });
 }
 
+function buildIdleConfirmPayload(guildId, leaveTs) {
+  const container = buildContainer({
+    color: COLORS.WARNING,
+    header: '## Still Listening?',
+    sections: [
+      `Idle for 3 minutes. Stay for 10 more minutes, or I will disconnect <t:${leaveTs}:R>.`,
+    ],
+  });
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`music_idle_stay:${guildId}`)
+      .setLabel('Stay (+10m)')
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId(`music_idle_leave:${guildId}`)
+      .setLabel('Leave Now')
+      .setStyle(ButtonStyle.Danger)
+  );
+  return v2Payload({ container, actionRows: [row] });
+}
+
+function buildIdleExtendedPayload(leaveTs) {
+  const container = buildContainer({
+    color: COLORS.SUCCESS,
+    header: '## Staying (+10m)',
+    sections: [
+      `Staying in voice for 10 more minutes (disconnecting <t:${leaveTs}:R> if still idle). No further extensions.`,
+    ],
+  });
+  return v2Payload({ container, actionRows: [] });
+}
+
 function paginateTracks(tracks, requestedPage = 0) {
   const list = Array.isArray(tracks) ? tracks : [];
   const totalPages = Math.max(1, Math.ceil(list.length / SEARCH_PAGE_SIZE));
@@ -256,6 +288,8 @@ function buildMusicQuickSelect() {
 
 module.exports = {
   SEARCH_PAGE_SIZE,
+  buildIdleConfirmPayload,
+  buildIdleExtendedPayload,
   buildLiveNowPlayingPayload,
   buildMusicControlRow,
   buildMusicQuickSelect,

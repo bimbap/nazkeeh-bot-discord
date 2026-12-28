@@ -4,6 +4,7 @@
 
 | Version | Highlights |
 |---|---|
+| **`v3.12.0`** | Added 3-minute idle stay confirmation card (`Stay (+10m)` / `Leave Now`): unanswered prompt disconnects at `5m` total; clicking `Stay` grants a **one-time fresh 10-minute** countdown with no further extensions; both the prompt and Now Playing card are auto-purged when the bot leaves on idle. |
 | **`v3.11.0`** | Music UX overhaul: per-server default volume (`/setup music-volume-set`, `default_music_volume`), 25-result paginated search (`10`/page) with **Search Again** modal, 5-minute idle/paused/empty-VC auto-leave, and live auto-updating Now Playing card (syncs volume, loop, pause/resume, queue & playback ended states in-place). |
 | **`v3.10.0`** | Upgraded bilingual (ID/EN) context-index with 2020–2026 slang & profanity coverage, strict exact-token/word-boundary matching (collapsed repeated chars), removed random fallback replies so unmatched mentions stay silent; added live version badge & links to `README.md` + release sync rule in `docs/Rules.md`. |
 | **`v3.9.2`** | Upgraded `/help` choice commands (`/bot`, `/server`, `/user`, `/myinfo`, `/roles`, `/music`, `/level`, `/fun`) to render clickable `</cmd:id>` pills per option row. Fixed all 4 QA audit items: `n!warn` escalation parity, role hierarchy & channel permission checks in `/modules` / `/automessage` / `/suggest`, empty-string guards, and `ALLOWED_GUILD_COLUMNS` SQL whitelist in `repository.js`. |

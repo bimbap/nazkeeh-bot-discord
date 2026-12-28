@@ -51,6 +51,7 @@ const {
 } = require('../commands/user');
 const { buildLeaderboardContainer, buildLeaderboardMenu } = require('../commands/level');
 const {
+  buildIdleExtendedPayload,
   buildLiveNowPlayingPayload,
   buildMusicControlRow,
   buildMusicQuickSelect,
@@ -65,6 +66,7 @@ const {
 const {
   enqueue,
   enqueueResolvedTrack,
+  extendIdleSession,
   getQueue,
   isDirectUrl,
   searchTracks,
@@ -479,6 +481,36 @@ async function handleMusicSearchModal(interaction) {
   }
 }
 
+async function handleMusicIdleStay(interaction) {
+  if (!canControlMusic(interaction)) {
+    await interaction.reply({
+      content: 'Join the same voice channel as the bot to extend the session.',
+      flags: EPHEMERAL,
+    });
+    return;
+  }
+  const res = extendIdleSession(interaction.guildId);
+  if (!res.ok) {
+    await interaction.reply({ content: res.error, flags: EPHEMERAL });
+    return;
+  }
+  const queue = getQueue(interaction.guildId);
+  if (queue) queue.idlePromptMessage = interaction.message;
+  await interaction.update(buildIdleExtendedPayload(res.leaveTs));
+}
+
+async function handleMusicIdleLeave(interaction) {
+  if (!canControlMusic(interaction)) {
+    await interaction.reply({
+      content: 'Join the same voice channel as the bot to disconnect it.',
+      flags: EPHEMERAL,
+    });
+    return;
+  }
+  await interaction.deferUpdate().catch(() => {});
+  stop(interaction.guildId, { purgeCard: true });
+}
+
 async function handleMusicButton(interaction) {
   if (!canControlMusic(interaction)) {
     await interaction.reply({
@@ -811,6 +843,8 @@ module.exports = {
         if (id.startsWith('music_pick_cancel:')) await handleMusicPickCancel(interaction);
         else if (id.startsWith('music_search_page:')) await handleMusicSearchPage(interaction);
         else if (id.startsWith('music_search_again:')) await handleMusicSearchAgain(interaction);
+        else if (id.startsWith('music_idle_stay:')) await handleMusicIdleStay(interaction);
+        else if (id.startsWith('music_idle_leave:')) await handleMusicIdleLeave(interaction);
         else if (id.startsWith('music_')) await handleMusicButton(interaction);
         else if (id.startsWith('role_toggle:')) await handleRoleToggle(interaction);
         else if (id.startsWith('verify_role:')) await handleVerifyRole(interaction);

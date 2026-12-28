@@ -42,6 +42,8 @@ const {
 const { buildPollButtons, buildPollContainer } = require('../src/features/poll');
 const { pickUniqueWinners } = require('../src/features/giveaway');
 const {
+  buildIdleConfirmPayload,
+  buildIdleExtendedPayload,
   buildMusicControlRow,
   buildMusicQuickSelect,
   buildMusicSearchComponents,
@@ -50,6 +52,7 @@ const {
   deleteSearchSession,
   getSearchSession,
 } = require('../src/features/musicUi');
+const { config } = require('../src/config');
 const { COLORS, buildContainer } = require('../src/ui/v2');
 
 function runSmokeTest() {
@@ -287,6 +290,18 @@ function runSmokeTest() {
   assert.equal(pg2Select.toJSON().components[0].options.length, 5);
   assert.equal(buildMusicControlRow(false).toJSON().components[0].label, 'Pause');
   assert.equal(buildMusicControlRow(true).toJSON().components[0].label, 'Resume');
+
+  // 3m -> confirm -> +10m one-time extension checks
+  assert.equal(typeof musicManager.extendIdleSession, 'function');
+  assert.equal(config.musicIdlePromptMs, 180_000);
+  assert.equal(config.musicIdleGraceMs, 120_000);
+  assert.equal(config.musicIdleExtendMs, 600_000);
+  const confirmPayload = buildIdleConfirmPayload('g1', 123456);
+  const confirmBtns = confirmPayload.components[1].toJSON().components;
+  assert.equal(confirmBtns[0].custom_id, 'music_idle_stay:g1');
+  assert.equal(confirmBtns[1].custom_id, 'music_idle_leave:g1');
+  const extPayload = buildIdleExtendedPayload(123456);
+  assert.equal(extPayload.components.length, 1, 'Extended confirmation must remove buttons');
 
   const managerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'music', 'manager.js'), 'utf8');
   assert.ok(!managerSrc.includes("ffmpeg.stdout.on('data'"), 'Do not attach flowing data listener on ffmpeg.stdout');
