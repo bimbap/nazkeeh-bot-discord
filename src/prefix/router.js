@@ -17,7 +17,7 @@ const {
 const { buildColorContainer, EIGHT_BALL_ANSWERS } = require('../commands/fun');
 const { buildSelfRoleSelect } = require('../commands/roles');
 const { buildBotContainer, buildBotMenu } = require('../commands/bot');
-const { buildHelpContainer, buildHelpMenu } = require('../commands/help');
+const { buildHelpPayload } = require('../commands/help');
 const {
   buildChannelsContainer,
   buildEmojisContainer,
@@ -137,9 +137,14 @@ async function handlePrefixCommand(message, settings) {
   // --- Public Commands ---
   if (command === 'help' || command === 'h') {
     await message.reply({
-      ...v2Payload({
-        container: buildHelpContainer(client, 'overview', { memberPermissions: memberPerms, prefix }),
-        actionRows: [buildHelpMenu('overview', memberPerms)],
+      ...buildHelpPayload(client, {
+        mode: 'text',
+        category: 'home',
+        command: null,
+        page: 0,
+        memberPermissions: memberPerms,
+        prefix,
+        ephemeral: false,
       }),
       allowedMentions: { repliedUser: false },
     }).catch(() => {});

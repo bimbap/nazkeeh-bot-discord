@@ -31,7 +31,7 @@ const { buildSuggestionButtons, buildSuggestionContainer } = require('../feature
 const { buildGiveawayContainer, buildGiveawayRow } = require('../features/giveaway');
 const { buildPollButtons, buildPollContainer } = require('../features/poll');
 const { buildBotContainer, buildBotMenu } = require('../commands/bot');
-const { buildHelpContainer, buildHelpMenu } = require('../commands/help');
+const { buildHelpPayload } = require('../commands/help');
 const { getCachedGuildSettings } = require('../social/cache');
 const {
   buildChannelsContainer,
@@ -399,16 +399,34 @@ async function handleSelectMenu(interaction) {
     return;
   }
 
-  if (id === 'help_category') {
+  if (id.startsWith('help_cat:') || id.startsWith('help_cmd:')) {
     const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);
     const prefix = settings?.command_prefix || 'n!';
-    await interaction.update(
-      v2Payload({
-        container: buildHelpContainer(interaction.client, value || 'overview', {
+    if (id.startsWith('help_cat:')) {
+      const mode = id.slice('help_cat:'.length) === 'text' ? 'text' : 'slash';
+      await interaction.update(
+        buildHelpPayload(interaction.client, {
+          mode,
+          category: value || 'home',
+          command: null,
+          page: 0,
           memberPermissions: interaction.memberPermissions,
           prefix,
-        }),
-        actionRows: [buildHelpMenu(value || 'overview', interaction.memberPermissions)],
+          ephemeral: false,
+        })
+      );
+      return;
+    }
+    const category = id.slice('help_cmd:'.length) || 'home';
+    await interaction.update(
+      buildHelpPayload(interaction.client, {
+        mode: 'slash',
+        category,
+        command: value || null,
+        page: 0,
+        memberPermissions: interaction.memberPermissions,
+        prefix,
+        ephemeral: false,
       })
     );
     return;
@@ -658,6 +676,25 @@ module.exports = {
           const res = revealMinesweeper(gameId, interaction.user.id, Number.parseInt(idxStr, 10));
           if (res.error) await interaction.reply({ content: res.error, flags: EPHEMERAL });
           else await interaction.update(buildMinesweeperPayload(res.game));
+        } else if (id.startsWith('help_mode:') || id.startsWith('help_page:')) {
+          const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);
+          const prefix = settings?.command_prefix || 'n!';
+          const parts = id.split(':');
+          const mode = parts[1] === 'text' ? 'text' : 'slash';
+          const category = parts[2] || 'home';
+          const command = parts[3] && parts[3] !== 'none' ? parts[3] : null;
+          const page = id.startsWith('help_page:') ? Number.parseInt(parts[4], 10) || 0 : 0;
+          await interaction.update(
+            buildHelpPayload(interaction.client, {
+              mode,
+              category,
+              command,
+              page,
+              memberPermissions: interaction.memberPermissions,
+              prefix,
+              ephemeral: false,
+            })
+          );
         }
       } catch (error) {
         console.error(`[button:${id}]`, error.message);

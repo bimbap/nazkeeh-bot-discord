@@ -7,7 +7,13 @@ const { PassThrough } = require('node:stream');
 const { PermissionsBitField } = require('discord.js');
 const { StreamType, createAudioResource, generateDependencyReport } = require('@discordjs/voice');
 const { loadCommands, loadEvents } = require('../src/utils/loader');
-const { buildHelpMenu, autocomplete: helpAutocomplete } = require('../src/commands/help');
+const {
+  CATEGORIES,
+  buildHelpMenu,
+  buildHelpPayload,
+  formatSlashMention,
+  autocomplete: helpAutocomplete,
+} = require('../src/commands/help');
 const { autocomplete: tagAutocomplete } = require('../src/commands/tag');
 const { evaluateAutomod, evaluateFlood, resetFloodTracker } = require('../src/features/automod');
 const { matchesHighlightKeyword } = require('../src/features/highlights');
@@ -127,13 +133,47 @@ function runSmokeTest() {
   const botSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'bot.js'), 'utf8');
   assert.ok(!/github\.com/i.test(botSrc), 'Do not expose GitHub repo URL inside /bot command');
 
-  // Help menu hides staff categories from regular members
-  const memberMenu = buildHelpMenu('overview', new PermissionsBitField(0n)).toJSON();
+  // Help menu hides staff categories from regular members & covers every command cleanly
+  const mappedCmds = new Set(CATEGORIES.flatMap((c) => c.commands.map((e) => e.name)));
+  for (const name of seenNames) {
+    if (name !== 'help') {
+      assert.ok(mappedCmds.has(name), `Command /${name} is missing from /help CATEGORIES`);
+    }
+  }
+  const memberMenu = buildHelpMenu('home', new PermissionsBitField(0n)).toJSON();
   const memberKeys = memberMenu.components[0].options.map((o) => o.value);
-  assert.ok(!memberKeys.includes('mod') && !memberKeys.includes('setup') && !memberKeys.includes('chatter') && !memberKeys.includes('giveaway'));
-  const adminMenu = buildHelpMenu('overview', new PermissionsBitField(PermissionsBitField.Flags.Administrator)).toJSON();
+  assert.ok(!memberKeys.includes('moderation') && !memberKeys.includes('config'));
+  const adminMenu = buildHelpMenu('home', new PermissionsBitField(PermissionsBitField.Flags.Administrator)).toJSON();
   const adminKeys = adminMenu.components[0].options.map((o) => o.value);
-  assert.ok(adminKeys.includes('mod') && adminKeys.includes('setup') && adminKeys.includes('chatter') && adminKeys.includes('giveaway'));
+  assert.ok(adminKeys.includes('moderation') && adminKeys.includes('config'));
+
+  // Koya-style pagination, dual dropdowns, Text toggle & clickable slash mention checks
+  const mockClient = {
+    user: { displayAvatarURL: () => 'https://example.com/a.png' },
+    commands: new Map(commands.map((c) => [c.data.name, c])),
+    application: { commands: { cache: [{ name: 'music', id: '999' }] } },
+  };
+  assert.equal(formatSlashMention(mockClient, 'music'), '</music:999>');
+  assert.equal(formatSlashMention(mockClient, 'unknown'), '`/unknown`');
+  const modHelp = buildHelpPayload(mockClient, {
+    mode: 'slash',
+    category: 'moderation',
+    command: 'mod',
+    page: 0,
+    memberPermissions: new PermissionsBitField(PermissionsBitField.Flags.Administrator),
+  });
+  const modRows = modHelp.components.slice(1).map((r) => r.toJSON());
+  assert.equal(modRows.length, 3, 'Command detail view must have Category select, Command select, and Control buttons');
+  assert.equal(modRows[2].components.length, 5, '/mod (24 subs) must show Slash, Text, Prev, 1/3, Next');
+  assert.equal(modRows[2].components[3].label, '1/3');
+  const textHelp = buildHelpPayload(mockClient, {
+    mode: 'text',
+    category: 'music',
+    memberPermissions: new PermissionsBitField(0n),
+    prefix: 'n!',
+  });
+  const textBtnRow = textHelp.components[textHelp.components.length - 1].toJSON().components;
+  assert.equal(textBtnRow[1].style, 1, 'Text mode button must be Primary (style 1)');
 
   // User inspect menu hides warnings tab unless viewer is self or moderator
   const publicUserMenu = buildUserInspectMenu('123', { canViewWarnings: false }).toJSON();

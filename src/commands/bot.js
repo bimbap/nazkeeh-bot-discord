@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.9.0** Redesigned `/help` with Koya-style dual dropdowns, clickable slash mentions, Slash/Text toggle, 6 clean categories, and pagination.',
         '**v3.8.0** Added all 10 opt-in MEE6 modules (`/modules`, `/snipe`, `/suggest`, `/game`, `/birthday`, escalation, honeypot, booster, weekly recap, voice XP) + music `15%`/`25%` presets.',
         '**v3.7.0** Added Dyno suite: `/autorole` (multi + delay + role persist), `/highlight` (keyword DM alerts), `/mod tempban`, `/mod voice`, and `/automessage`.',
         '**v3.6.3** Added opt-in rapid-message anti-spam (`/automod spam`, off by default).',
-        '**v3.6.2** QA hardening: global mention guard, ticket double-click lock, cross-VC & null-track checks, reminder cap, minimalist prefix UI.',
       ],
       footer: `v${BOT_VERSION}`,
     });

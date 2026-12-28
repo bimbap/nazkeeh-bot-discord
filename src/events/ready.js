@@ -31,6 +31,7 @@ module.exports = {
     };
 
     applyStatus();
+    client.application?.commands?.fetch().catch(() => {});
     startGiveawayScheduler(client);
     startReminderScheduler(client);
     startCoreScheduler(client);
