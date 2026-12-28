@@ -28,7 +28,7 @@ const {
   generateVoiceUnmuteMessage,
 } = require('../social/persona');
 
-const PROGRESS_TICK_MS = 18_000;
+const PROGRESS_TICK_MS = 6_000;
 const queues = new Map();
 
 function buildYtdlpBaseArgs() {
@@ -45,7 +45,7 @@ function buildYtdlpSearchArgs() {
     '--force-ipv4',
     '--js-runtimes', 'node',
     '--add-header', 'Accept-Language: id-ID,id;q=0.9,en-US;q=0.3',
-    '--extractor-args', 'youtube:player_client=android,web_embedded,tv,web;lang=id',
+    '--extractor-args', 'youtube:player_client=android,web_embedded,tv,web;lang=ms',
     ...buildCookieArgs(),
   ];
 }
@@ -269,14 +269,22 @@ function startProgressTicker(queue) {
   stopProgressTicker(queue);
   if (!queue || queue.destroying) return;
   queue.progressTimer = setInterval(() => {
+    const status = queue.player.state.status;
     if (
       queue.destroying ||
       !queue.current ||
-      queue.player.state.status !== AudioPlayerStatus.Playing
+      status === AudioPlayerStatus.Idle ||
+      status === AudioPlayerStatus.Paused
     ) {
       stopProgressTicker(queue);
       return;
     }
+    if (status !== AudioPlayerStatus.Playing) {
+      return;
+    }
+    const elapsedSec = Math.floor((queue.activeResource?.playbackDuration || 0) / 1000);
+    if (elapsedSec === queue.lastTickElapsedSec) return;
+    queue.lastTickElapsedSec = elapsedSec;
     void syncNowPlayingMessage(queue.guildId);
   }, PROGRESS_TICK_MS);
   queue.progressTimer.unref?.();
@@ -347,7 +355,13 @@ async function syncNowPlayingMessage(guildId, overridePayload = null) {
   const payload =
     overridePayload ||
     buildLiveNowPlayingPayload({ queue, guild: queue.guild, paused });
-  await queue.nowPlayingMessage.edit(payload).catch(() => {});
+  await queue.nowPlayingMessage.edit(payload).catch((err) => {
+    if (err?.code === 10008 && !queue.persistentCardMessage) {
+      queue.nowPlayingMessage = null;
+      return;
+    }
+    console.warn(`[music:${guildId}] Card edit failed:`, err.message);
+  });
 }
 
 function scheduleIdleDisconnect(queue, reason = 'Inactive.') {
@@ -606,8 +620,10 @@ async function playNext(queue) {
         );
         scTrack.ytFailedStream = true;
         queue.current = scTrack;
+        queue.lastTickElapsedSec = -1;
         const resource = createAudioStream(queue, scTrack);
         queue.player.play(resource);
+        startProgressTicker(queue);
         void syncNowPlayingMessage(queue.guildId);
         if (queue.textChannel && typeof queue.textChannel.send === 'function') {
           queue.textChannel
@@ -658,6 +674,7 @@ async function playNext(queue) {
 
   clearIdleTimer(queue, { resetExtension: true });
   queue.current = nextTrack;
+  queue.lastTickElapsedSec = -1;
   recordPlayedUrl(queue, nextTrack.webpageUrl);
 
   try {
@@ -711,6 +728,7 @@ function getOrCreateQueue(guild, voiceChannel, textChannel) {
     activeProcs: [],
     idleTimer: null,
     progressTimer: null,
+    lastTickElapsedSec: -1,
     skipping: false,
     destroying: false,
   };

@@ -173,7 +173,13 @@ function buildLiveNowPlayingPayload({
     guild?.channels?.cache?.get(queue.voiceChannelId)?.name ||
     'Voice Channel';
   const elapsedSec = Math.floor((queue?.activeResource?.playbackDuration || 0) / 1000);
-  const progressLine = buildPlaybackBar(elapsedSec, active.durationSec);
+  const remainingSec = !paused && active.durationSec > 0
+    ? Math.max(0, Math.floor(active.durationSec) - elapsedSec)
+    : 0;
+  const endsNote = remainingSec > 0
+    ? ` · Ends <t:${Math.floor(Date.now() / 1000) + remainingSec}:R>`
+    : '';
+  const progressLine = `${buildPlaybackBar(elapsedSec, active.durationSec)}${endsNote}`;
   const statusLine = `${progressLine}\n${formatSourceLabel(active.source)} · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\` · Autoplay \`${queue?.autoplay ? 'ON' : 'OFF'}\``;
   const addedNote = addedTrack
     ? `\nQueued \`#${addedPosition}\` — **${truncateText(addedTrack.title, 60)}**`

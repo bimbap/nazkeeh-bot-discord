@@ -288,8 +288,9 @@ function runSmokeTest() {
   assert.equal(typeof musicManager.searchTracks, 'function');
   assert.equal(typeof musicManager.enqueueResolvedTrack, 'function');
   const ytdlpArgs = musicManager.buildYtdlpSearchArgs().join(' ');
-  assert.ok(ytdlpArgs.includes('lang=id'), 'yt-dlp must request Indonesian locale (lang=id)');
+  assert.ok(ytdlpArgs.includes('lang=ms'), 'yt-dlp must use lang=ms to preserve regional titles without dotted duration bug');
   assert.ok(ytdlpArgs.includes('Accept-Language: id-ID'), 'yt-dlp must send Accept-Language: id-ID');
+  assert.equal(musicManager.PROGRESS_TICK_MS, 6_000, 'Progress ticker must run every 6s');
   assert.equal(musicManager.isDirectUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), true);
   assert.equal(musicManager.isDirectUrl('radwimps yuzutsu'), false);
   const ytNorm = musicManager.normalizeSearchEntry(
@@ -604,6 +605,21 @@ function runSmokeTest() {
   });
   const liveRows = liveTestPayload.components.slice(1).map((r) => r.toJSON());
   assert.equal(liveRows.length, 3, 'Live player with queued tracks must expose controls, audio menu, and queue manage menu');
+  assert.ok(JSON.stringify(liveTestPayload.components[0].toJSON()).includes('Ends <t:'), 'Playing card must include native countdown timestamp');
+  const pausedTestPayload = buildLiveNowPlayingPayload({
+    queue: {
+      voiceChannelId: 'vc1',
+      volume: 50,
+      loopMode: 'off',
+      autoplay: false,
+      activeResource: { playbackDuration: 84_000 },
+      current: { title: 'Current Song', webpageUrl: 'https://youtube.com/watch?v=1', durationSec: 232, source: 'youtube', requestedBy: 'tester' },
+      tracks: [],
+    },
+    guild: { channels: { cache: new Map([['vc1', { name: 'Music' }]]) } },
+    paused: true,
+  });
+  assert.ok(!JSON.stringify(pausedTestPayload.components[0].toJSON()).includes('Ends <t:'), 'Paused card must omit countdown timestamp');
   assert.ok(JSON.stringify(liveRows[0]).includes('music_add_song'), 'Control row must include + Add Song button');
   assert.ok(JSON.stringify(liveRows[1]).includes('autoplay_toggle'), 'Audio select must include Autoplay toggle');
   assert.ok(JSON.stringify(liveRows[2]).includes('top:2') && JSON.stringify(liveRows[2]).includes('rm:1'), 'Queue manage menu must include move-to-top and remove options');

@@ -16,7 +16,7 @@
 | Module | Scope | Access |
 |---|---|---|
 | Info & Profile (`/bot`, `/server`, `/user`, `/myinfo`, `/roles`, `/birthday`) | Bot telemetry, server overview, member profiles, self-assignable roles, and birthdays | Public (`warnings` self/mod only) |
-| Music (`/music`) | Live Player + Queue card (18s progress bar, `+ Add Song` modal, `Move to Top`/`Remove` dropdown), 25-result paginated search picker, opt-in Autoplay, optional `#music-request` channel, volume (`1–150%`, presets `15%/25%/50%/100%`), loop | Public (same-VC check) |
+| Music (`/music`) | Live Player + Queue card (6s progress bar & native countdown, `+ Add Song` modal, `Move to Top`/`Remove` dropdown), 25-result paginated search picker, opt-in Autoplay, optional `#music-request` channel, volume (`1–150%`, presets `15%/25%/50%/100%`), loop | Public (same-VC check) |
 | Community (`/level`, `/poll`, `/suggest`, `/remind`, `/highlight`, `/tag`, `/snipe`) | XP ranks, daily streak, polls, suggestion box, reminders (`1m–30d`, cap `15`), keyword DM alerts, tags, deleted/edited snipe | Public (`suggest review` requires `Manage Server`) |
 | Games & Fun (`/game`, `/fun`) | Connect 4 (`6×7`), Minesweeper (`4×4`), RPS, 8-Ball, Coin Flip, Color, AFK, Gun meme | Public |
 | Help (`/help`) | Koya-style dual dropdowns, clickable `</cmd:id>` pills, `Slash`/`Text` toggle, pagination, live autocomplete | Public (permission-filtered) |

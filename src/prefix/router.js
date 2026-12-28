@@ -55,6 +55,7 @@ const {
   shuffle,
   skip,
   stop,
+  syncNowPlayingMessage,
   toggleAutoplay,
   togglePause,
 } = require('../music/manager');
@@ -514,14 +515,25 @@ async function handlePrefixCommand(message, settings) {
         const result = await enqueue(guild, voiceChannel, channel, rawArgs, author.tag);
         const queue = getQueue(guild.id);
         const paused = queue?.player?.state?.status === 'paused';
+        const payload = buildLiveNowPlayingPayload({
+          queue,
+          guild,
+          paused,
+          addedTrack: result.startedImmediately ? null : result.track,
+          addedPosition: result.position,
+        });
+        if (queue?.persistentCardMessage) {
+          await syncNowPlayingMessage(guild.id, payload);
+          await message.reply({
+            content: result.startedImmediately
+              ? `Now playing **${result.track.title}** in <#${queue.persistentCardMessage.channelId}>.`
+              : `Queued \`#${result.position}\` — **${result.track.title}** in <#${queue.persistentCardMessage.channelId}>.`,
+            allowedMentions: { repliedUser: false },
+          }).catch(() => {});
+          return true;
+        }
         const sent = await message.reply({
-          ...buildLiveNowPlayingPayload({
-            queue,
-            guild,
-            paused,
-            addedTrack: result.startedImmediately ? null : result.track,
-            addedPosition: result.position,
-          }),
+          ...payload,
           allowedMentions: { repliedUser: false },
         }).catch(() => null);
         if (sent) setNowPlayingMessage(guild.id, sent);
@@ -630,16 +642,34 @@ async function handlePrefixCommand(message, settings) {
         await message.reply('Nothing is playing right now.').catch(() => {});
         return true;
       }
+      const payload = buildLiveNowPlayingPayload({ queue, guild, track });
+      if (queue.persistentCardMessage) {
+        await syncNowPlayingMessage(guild.id, payload);
+        await message.reply({
+          content: `Updated player in <#${queue.persistentCardMessage.channelId}>.`,
+          allowedMentions: { repliedUser: false },
+        }).catch(() => {});
+        return true;
+      }
       const sent = await message.reply({
-        ...buildLiveNowPlayingPayload({ queue, guild, track }),
+        ...payload,
         allowedMentions: { repliedUser: false },
       }).catch(() => null);
       if (sent) setNowPlayingMessage(guild.id, sent);
       return true;
     }
     const paused = queue.player?.state?.status === 'paused';
+    const payload = buildLiveNowPlayingPayload({ queue, guild, paused });
+    if (queue.persistentCardMessage) {
+      await syncNowPlayingMessage(guild.id, payload);
+      await message.reply({
+        content: `Updated player in <#${queue.persistentCardMessage.channelId}>.`,
+        allowedMentions: { repliedUser: false },
+      }).catch(() => {});
+      return true;
+    }
     const sent = await message.reply({
-      ...buildLiveNowPlayingPayload({ queue, guild, paused }),
+      ...payload,
       allowedMentions: { repliedUser: false },
     }).catch(() => null);
     if (sent) setNowPlayingMessage(guild.id, sent);

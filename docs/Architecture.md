@@ -45,7 +45,7 @@ A single `30s` polling mutex drives delayed auto-roles (`pending_autoroles`), te
 - **Stack:** `@discordjs/voice` `0.19.2`, `@snazzah/davey` (DAVE E2EE), `libsodium-wrappers`, `opusscript@0.0.8`, system `ffmpeg` (with `ffmpeg-static` fallback).
 - **Resolution:** `yt-dlp` (`--js-runtimes node`, multi-client extractor) with automatic **SoundCloud fallback** when YouTube blocks/throttles a stream.
 - **Streaming:** `StreamType.OggOpus` with `inlineVolume: true` for live `/music volume` (`1–150%`). Never attach `ffmpeg.stdout.on('data', ...)` as it switches the stream to flowing mode before `@discordjs/voice` attaches.
-- **Dynamic Player:** `18s` `.unref()` progress bar ticker while `Playing`, opt-in related-track **Autoplay** (`findRelatedTrack` avoiding the last 50 played URLs), and optional dedicated `#music-request` channel (`music_channel_id` / `music_channel_message_id` in `guild_settings`) with auto-deleting requests and persistent player card reset on idle/disconnect.
+- **Dynamic Player:** `6s` `.unref()` progress bar ticker while `Playing` (tolerates `Buffering`, deduplicates unchanged seconds, cleans up deleted `10008` cards) plus native Discord `Ends <t:...:R>` countdown, opt-in related-track **Autoplay** (`findRelatedTrack` avoiding the last 50 played URLs), and optional dedicated `#music-request` channel (`music_channel_id` / `music_channel_message_id` in `guild_settings`). Uses `youtube:lang=ms` to avoid `yt-dlp`'s `lang=id` dotted-duration parsing bug while keeping original ID/EN/JP titles.
 - **Reactions:** Voice state events emit playful Indonesian messages on kick, server mute, unmute, and channel move while playing music.
 
 ## Caching & Persona
