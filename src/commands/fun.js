@@ -64,27 +64,46 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('fun')
     .setDescription('AFK status, memes, 8-ball, coin flip, RPS, and colors.')
-    .addStringOption((opt) =>
-      opt
-        .setName('menu')
-        .setDescription('Action')
-        .setRequired(true)
-        .addChoices(
-          { name: 'AFK', value: 'afk' },
-          { name: 'Gun', value: 'gun' },
-          { name: '8-Ball', value: '8ball' },
-          { name: 'Coin Flip', value: 'flip' },
-          { name: 'Rock Paper Scissors', value: 'rps' },
-          { name: 'Color', value: 'color' }
+    .addSubcommand((sub) =>
+      sub
+        .setName('afk')
+        .setDescription('Set your AFK status.')
+        .addStringOption((opt) => opt.setName('reason').setDescription('AFK reason.'))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('gun')
+        .setDescription('Apply the gun meme overlay to an avatar.')
+        .addUserOption((opt) => opt.setName('user').setDescription('Target member.'))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('8ball')
+        .setDescription('Ask the magic 8-Ball a question.')
+        .addStringOption((opt) =>
+          opt
+            .setName('question')
+            .setDescription('Question to ask the 8-Ball.')
+            .setRequired(true)
         )
     )
-    .addStringOption((opt) => opt.setName('reason').setDescription('AFK reason.'))
-    .addUserOption((opt) => opt.setName('user').setDescription('Target member for Gun.'))
-    .addStringOption((opt) => opt.setName('question').setDescription('Question for 8-Ball.'))
-    .addStringOption((opt) => opt.setName('hex').setDescription('Hex color for Color (blank = random).')),
+    .addSubcommand((sub) =>
+      sub.setName('flip').setDescription('Flip a coin.')
+    )
+    .addSubcommand((sub) =>
+      sub.setName('rps').setDescription('Play Rock Paper Scissors against the bot.')
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('color')
+        .setDescription('Preview a hex color or generate a random one.')
+        .addStringOption((opt) =>
+          opt.setName('hex').setDescription('Hex color code (leave blank for random).')
+        )
+    ),
 
   async execute(interaction) {
-    const sub = interaction.options.getString('menu', true);
+    const sub = interaction.options.getSubcommand();
 
     if (sub === 'afk') {
       const reason = interaction.options.getString('reason') || 'AFK';

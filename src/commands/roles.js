@@ -34,23 +34,28 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('roles')
     .setDescription('Browse, join, or leave self-assignable server roles.')
-    .addStringOption((opt) =>
-      opt
-        .setName('action')
-        .setDescription('Action')
-        .setRequired(true)
-        .addChoices(
-          { name: 'List', value: 'list' },
-          { name: 'Join', value: 'join' },
-          { name: 'Leave', value: 'leave' }
+    .addSubcommand((sub) =>
+      sub.setName('list').setDescription('List all self-assignable roles.')
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('join')
+        .setDescription('Add a self-assignable role to yourself.')
+        .addRoleOption((opt) =>
+          opt.setName('role').setDescription('Role to add to yourself.').setRequired(true)
         )
     )
-    .addRoleOption((opt) =>
-      opt.setName('role').setDescription('Role to join or leave.')
+    .addSubcommand((sub) =>
+      sub
+        .setName('leave')
+        .setDescription('Remove a self-assignable role from yourself.')
+        .addRoleOption((opt) =>
+          opt.setName('role').setDescription('Role to remove from yourself.').setRequired(true)
+        )
     ),
 
   async execute(interaction) {
-    const action = interaction.options.getString('action', true);
+    const action = interaction.options.getSubcommand();
     const { guild, member } = interaction;
 
     if (action === 'list') {
@@ -83,11 +88,7 @@ module.exports = {
       return;
     }
 
-    const role = interaction.options.getRole('role');
-    if (!role) {
-      await interaction.reply({ content: 'Select a `role` to join or leave.', flags: EPHEMERAL });
-      return;
-    }
+    const role = interaction.options.getRole('role', true);
 
     const allowed = await isSelfRole(guild.id, role.id);
     if (!allowed) {

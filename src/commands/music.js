@@ -17,56 +17,92 @@ const {
 } = require('../music/manager');
 const {
   buildLiveNowPlayingPayload,
-  buildMusicControlRow,
-  buildMusicQuickSelect,
   buildMusicSearchComponents,
   buildMusicSearchContainer,
-  buildMusicTrackContainer,
   createSearchSession,
 } = require('../features/musicUi');
-const { formatDuration } = require('../utils/format');
-const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
+const { EPHEMERAL, v2Payload } = require('../ui/v2');
 
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('music')
     .setDescription('Play and control music in voice channels.')
-    .addStringOption((opt) =>
-      opt
-        .setName('action')
-        .setDescription('Music action')
-        .setRequired(true)
-        .addChoices(
-          { name: 'Play', value: 'play' },
-          { name: 'Pause / Resume', value: 'pause' },
-          { name: 'Skip', value: 'skip' },
-          { name: 'Stop', value: 'stop' },
-          { name: 'Queue', value: 'queue' },
-          { name: 'Now Playing', value: 'nowplaying' },
-          { name: 'Shuffle', value: 'shuffle' },
-          { name: 'Volume', value: 'volume' },
-          { name: 'Loop: Off', value: 'loop_off' },
-          { name: 'Loop: Track', value: 'loop_track' },
-          { name: 'Loop: Queue', value: 'loop_queue' },
-          { name: 'Remove', value: 'remove' }
+    .addSubcommand((sub) =>
+      sub
+        .setName('play')
+        .setDescription('Play a song or add it to the queue.')
+        .addStringOption((opt) =>
+          opt
+            .setName('query')
+            .setDescription('Song title or YouTube/SoundCloud URL.')
+            .setRequired(true)
         )
     )
-    .addStringOption((opt) =>
-      opt.setName('query').setDescription('Song title or URL (for Play).')
+    .addSubcommand((sub) =>
+      sub.setName('pause').setDescription('Pause or resume the current track.')
     )
-    .addIntegerOption((opt) =>
-      opt
-        .setName('number')
-        .setDescription('Volume 1–150 (Volume) or queue position (Remove).')
-        .setMinValue(1)
-        .setMaxValue(150)
+    .addSubcommand((sub) =>
+      sub.setName('skip').setDescription('Skip the current track.')
+    )
+    .addSubcommand((sub) =>
+      sub.setName('stop').setDescription('Stop playback, clear queue, and leave voice.')
+    )
+    .addSubcommand((sub) =>
+      sub.setName('queue').setDescription('Show the live player and full track queue.')
+    )
+    .addSubcommand((sub) =>
+      sub.setName('nowplaying').setDescription('Show the currently playing track.')
+    )
+    .addSubcommand((sub) =>
+      sub.setName('shuffle').setDescription('Shuffle upcoming tracks in the queue.')
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('volume')
+        .setDescription('View or adjust playback volume (1–150%).')
+        .addIntegerOption((opt) =>
+          opt
+            .setName('percent')
+            .setDescription('Volume level 1–150 (leave blank to view current).')
+            .setMinValue(1)
+            .setMaxValue(150)
+        )
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('loop')
+        .setDescription('Set loop mode for playback.')
+        .addStringOption((opt) =>
+          opt
+            .setName('mode')
+            .setDescription('Loop mode')
+            .setRequired(true)
+            .addChoices(
+              { name: 'Off', value: 'off' },
+              { name: 'Track', value: 'track' },
+              { name: 'Queue', value: 'queue' }
+            )
+        )
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('remove')
+        .setDescription('Remove an upcoming track from the queue.')
+        .addIntegerOption((opt) =>
+          opt
+            .setName('position')
+            .setDescription('Queue position to remove (1–100).')
+            .setRequired(true)
+            .setMinValue(1)
+            .setMaxValue(100)
+        )
     ),
 
   async execute(interaction) {
-    const sub = interaction.options.getString('action', true);
+    const sub = interaction.options.getSubcommand();
 
     if (sub === 'play') {
-      const query = interaction.options.getString('query');
+      const query = interaction.options.getString('query', true);
       const trimmed = String(query || '').trim();
       if (!trimmed) {
         await interaction.reply({
@@ -170,7 +206,7 @@ module.exports = {
         await interaction.reply({ content: 'No active session.', flags: EPHEMERAL });
         return;
       }
-      const percent = interaction.options.getInteger('number');
+      const percent = interaction.options.getInteger('percent');
       if (percent === null) {
         await interaction.reply({ content: `Volume: \`${queue.volume ?? 100}%\``, flags: EPHEMERAL });
         return;
@@ -180,8 +216,8 @@ module.exports = {
       return;
     }
 
-    if (sub.startsWith('loop_')) {
-      const mode = sub.slice(5);
+    if (sub === 'loop') {
+      const mode = interaction.options.getString('mode', true);
       const updated = setLoop(interaction.guildId, mode);
       await interaction.reply({
         content: updated ? `Loop: \`${updated.toUpperCase()}\`` : 'No active session.',
@@ -204,11 +240,7 @@ module.exports = {
     }
 
     if (sub === 'remove') {
-      const position = interaction.options.getInteger('number');
-      if (position === null) {
-        await interaction.reply({ content: 'Provide a track position in `number`.', flags: EPHEMERAL });
-        return;
-      }
+      const position = interaction.options.getInteger('position', true);
       const removed = removeTrack(interaction.guildId, position);
       await interaction.reply({
         content: removed

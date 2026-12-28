@@ -11,8 +11,8 @@ Staff and admin commands are hidden automatically from members who lack the requ
 | `/server` | `menu`: `Info`, `Status`, `Icon`, `Roles`, `Emojis`, `Role Info`, `Member Count` · `role` | Server details, system health, role inspection, and member counts. |
 | `/user` | `menu`: `Info`, `Rank`, `Avatar`, `Banner` · `target` | Inspect a member profile, XP progress, avatar, or banner. |
 | `/myinfo` | `menu`: `Overview`, `Level`, `Roles`, `Permissions`, `Warnings`, `Media` | Personal dashboard. `Warnings` is shown privately. |
-| `/roles` | `action`: `List`, `Join`, `Leave` · `role` | Browse and toggle self-assignable roles. |
-| `/music` | `action`: `Play`, `Pause`, `Skip`, `Stop`, `Queue`, `Now Playing`, `Shuffle`, `Volume`, `Loop`, `Remove` · `query` · `number` | Voice music playback, queue controls, and interactive track picker for keyword searches. |
+| `/roles` | `list`, `join`, `leave` | Browse and toggle self-assignable roles. |
+| `/music` | `play`, `pause`, `skip`, `stop`, `queue`, `nowplaying`, `shuffle`, `volume`, `loop`, `remove` | Voice music playback, queue controls, and interactive track picker for keyword searches. |
 | `/level` | `menu`: `Rank`, `Leaderboard`, `Daily`, `Rewards` · `user` | Check XP rank, leaderboard, daily streak, and reward roles. |
 | `/remind` | `set`, `list`, `cancel` | Schedule restart-safe personal reminders (`1m`–`30d`). |
 | `/highlight` | `add`, `list`, `remove`, `clear` | Get DM alerts when subscribed keywords are mentioned (private channels excluded). |
@@ -22,7 +22,7 @@ Staff and admin commands are hidden automatically from members who lack the requ
 | `/birthday` | `set`, `view`, `remove`, `upcoming` | Save your birthday and see upcoming server birthdays. |
 | `/tag` | `name` *(live autocomplete)* | View a server snippet/FAQ or list all tags. |
 | `/poll` | `question` · `option1`–`option4` | Post an interactive button poll (2–4 options). |
-| `/fun` | `menu`: `AFK`, `Gun`, `8-Ball`, `Coin Flip`, `Rock Paper Scissors`, `Color` | AFK status, avatar meme, 8-ball, coin flip, interactive RPS, and color preview. |
+| `/fun` | `afk`, `gun`, `8ball`, `flip`, `rps`, `color` | AFK status, avatar meme, 8-ball, coin flip, interactive RPS, and color preview. |
 | `/help` | `command` *(live autocomplete)* | Interactive command center filtered to your permissions. |
 
 ## Staff & Admin Commands

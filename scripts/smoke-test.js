@@ -76,7 +76,7 @@ function runSmokeTest() {
 
   // Single-row required choice picker check for user-facing categorized commands
   const cmdMap = new Map(commands.map((c) => [c.data.name, c.data.toJSON()]));
-  for (const name of ['bot', 'server', 'user', 'music', 'level', 'fun']) {
+  for (const name of ['bot', 'server', 'user', 'level']) {
     const json = cmdMap.get(name);
     assert.ok(json, `Missing command /${name}`);
     const picker = (json.options || []).find(
@@ -84,6 +84,42 @@ function runSmokeTest() {
     );
     assert.ok(picker, `/${name} must expose a required choice picker option`);
   }
+
+  // Native subcommand schema assertions (prevents stray sibling options leaking into zero-arg actions)
+  const musicSubs = new Map((cmdMap.get('music').options || []).map((o) => [o.name, o]));
+  assert.equal(musicSubs.size, 10, '/music must expose 10 subcommands');
+  for (const sub of musicSubs.values()) {
+    assert.equal(sub.type, 1, `/music ${sub.name} must be a subcommand`);
+  }
+  for (const zeroOpt of ['pause', 'skip', 'stop', 'queue', 'nowplaying', 'shuffle']) {
+    assert.equal((musicSubs.get(zeroOpt).options || []).length, 0, `/music ${zeroOpt} must have 0 options`);
+  }
+  assert.equal(musicSubs.get('play').options.length, 1);
+  assert.equal(musicSubs.get('play').options[0].name, 'query');
+  assert.equal(musicSubs.get('play').options[0].required, true);
+  assert.equal(musicSubs.get('volume').options[0].name, 'percent');
+  assert.ok(!musicSubs.get('volume').options[0].required);
+  assert.equal(musicSubs.get('loop').options[0].name, 'mode');
+  assert.equal(musicSubs.get('loop').options[0].required, true);
+  assert.equal(musicSubs.get('loop').options[0].choices.length, 3);
+  assert.equal(musicSubs.get('remove').options[0].name, 'position');
+  assert.equal(musicSubs.get('remove').options[0].required, true);
+
+  const funSubs = new Map((cmdMap.get('fun').options || []).map((o) => [o.name, o]));
+  assert.equal(funSubs.size, 6, '/fun must expose 6 subcommands');
+  for (const zeroOpt of ['flip', 'rps']) {
+    assert.equal((funSubs.get(zeroOpt).options || []).length, 0, `/fun ${zeroOpt} must have 0 options`);
+  }
+  assert.equal(funSubs.get('8ball').options[0].name, 'question');
+  assert.equal(funSubs.get('8ball').options[0].required, true);
+
+  const rolesSubs = new Map((cmdMap.get('roles').options || []).map((o) => [o.name, o]));
+  assert.equal(rolesSubs.size, 3, '/roles must expose 3 subcommands');
+  assert.equal((rolesSubs.get('list').options || []).length, 0, '/roles list must have 0 options');
+  assert.equal(rolesSubs.get('join').options[0].name, 'role');
+  assert.equal(rolesSubs.get('join').options[0].required, true);
+  assert.equal(rolesSubs.get('leave').options[0].name, 'role');
+  assert.equal(rolesSubs.get('leave').options[0].required, true);
 
   // Optional tab picker check for /myinfo
   const myinfoJson = cmdMap.get('myinfo');
@@ -158,14 +194,17 @@ function runSmokeTest() {
     application: {
       commands: {
         cache: [
-          { name: 'music', id: '999', options: [] },
+          { name: 'music', id: '999', options: [{ name: 'play' }, { name: 'pause' }] },
+          { name: 'server', id: '998', options: [] },
           { name: 'game', id: '888', options: [{ name: 'connect4' }] },
           { name: 'automod', id: '777', options: [{ name: 'status' }] },
         ],
       },
     },
   };
-  assert.equal(formatSlashMention(mockClient, 'music'), '</music:999>');
+  assert.equal(formatSlashMention(mockClient, 'music'), '`/music`');
+  assert.equal(formatSlashMention(mockClient, 'music', 'play'), '</music play:999>');
+  assert.equal(formatSlashMention(mockClient, 'server'), '</server:998>');
   assert.equal(formatSlashMention(mockClient, 'game'), '`/game`');
   assert.equal(formatSlashMention(mockClient, 'game', 'connect4'), '</game connect4:888>');
   assert.equal(formatSlashMention(mockClient, 'automod', 'spam'), '`/automod spam`');
@@ -197,7 +236,16 @@ function runSmokeTest() {
     page: 0,
     memberPermissions: new PermissionsBitField(0n),
   });
-  assert.ok(JSON.stringify(musicHelp.components[0].toJSON()).includes('</music:999> `action:play`'), 'Choice commands must render clickable slash pill');
+  assert.ok(JSON.stringify(musicHelp.components[0].toJSON()).includes('</music play:999>'), 'Subcommand /music play must render clickable slash pill');
+
+  const serverHelp = buildHelpPayload(mockClient, {
+    mode: 'slash',
+    category: 'info',
+    command: 'server',
+    page: 0,
+    memberPermissions: new PermissionsBitField(0n),
+  });
+  assert.ok(JSON.stringify(serverHelp.components[0].toJSON()).includes('</server:998> `menu:info`'), 'Choice commands must render clickable slash pill');
 
   // QA v3.9.2 regression checks
   const repoSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'db', 'repository.js'), 'utf8');

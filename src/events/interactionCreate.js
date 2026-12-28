@@ -220,7 +220,7 @@ async function handleTicketClose(interaction) {
 async function handleRpsButton(interaction) {
   const [, userMove, ownerId] = interaction.customId.split(':');
   if (interaction.user.id !== ownerId) {
-    await interaction.reply({ content: 'Start your own game with `/fun menu:RPS`.', flags: EPHEMERAL });
+    await interaction.reply({ content: 'Start your own game with `/fun rps`.', flags: EPHEMERAL });
     return;
   }
   const moves = ['rock', 'paper', 'scissors'];
@@ -399,7 +399,7 @@ async function handleMusicSearchModal(interaction) {
   const sessionId = interaction.customId.slice('music_search_modal:'.length);
   const session = getSearchSession(sessionId);
   if (!session) {
-    await interaction.reply({ content: 'This search has expired. Run `/music action:Play` again.', flags: EPHEMERAL });
+    await interaction.reply({ content: 'This search has expired. Run `/music play` again.', flags: EPHEMERAL });
     return;
   }
   if (interaction.user.id !== session.ownerId) {
@@ -659,7 +659,7 @@ async function handleSelectMenu(interaction) {
     const session = getSearchSession(sessionId);
     if (!session) {
       await interaction.reply({
-        content: 'This search has expired. Run `/music action:Play` again.',
+        content: 'This search has expired. Run `/music play` again.',
         flags: EPHEMERAL,
       });
       return;

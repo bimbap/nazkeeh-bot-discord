@@ -118,7 +118,7 @@ function buildLiveNowPlayingPayload({
     : '';
 
   const upcomingTracks = Array.isArray(queue?.tracks) ? queue.tracks : [];
-  let queueSection = '**Up Next**\nNo upcoming tracks. Add more with `/music` or `n!play`.';
+  let queueSection = '**Up Next**\nNo upcoming tracks. Add more with `/music play` or `n!play`.';
   if (upcomingTracks.length > 0) {
     const totalSec = upcomingTracks.reduce((sum, t) => sum + (Number(t.durationSec) || 0), 0);
     const lines = upcomingTracks

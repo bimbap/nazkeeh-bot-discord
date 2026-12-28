@@ -321,7 +321,7 @@ function buildHelpPayload(
       ];
     } else {
       const popular = [
-        `${formatSlashMention(client, 'music')} — Play music & search picker`,
+        `${formatSlashMention(client, 'music', 'play')} — Play music & search picker`,
         `${formatSlashMention(client, 'myinfo')} — Personal dashboard`,
         `${formatSlashMention(client, 'level')} — Rank, leaderboard & daily XP`,
         `${formatSlashMention(client, 'game', 'connect4')} — Connect 4 pvp game`,
