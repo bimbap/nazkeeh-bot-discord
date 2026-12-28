@@ -87,10 +87,10 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Changelog`,
       thumbnailUrl: avatarUrl,
       sections: [
+        '**v3.13.0** Unified single live Player + Queue card: adding a track deletes the previous card and shows the full live queue, volume & loop state, auto-updating on every track change.',
         '**v3.12.1** Fixed YouTube auto-translated English titles in music search by forcing Indonesian locale (`lang=id`, `Accept-Language: id-ID`) + synced `/help` text description.',
         '**v3.12.0** 3-minute idle stay confirmation (`Stay +10m` one-time fresh timer / `Leave Now`) with auto-purge of bot music messages on disconnect.',
         '**v3.11.0** Music UX overhaul: default server volume (`/setup music-volume-set`), 25-result paginated search (`10`/page) + Search Again modal, 5m idle auto-leave, live auto-updating Now Playing card.',
-        '**v3.10.0** Expanded 2020–2026 ID/EN slang & profanity context-index (stays silent on unmatched mentions), synced README version badge & docs.',
       ],
       footer: `v${BOT_VERSION}`,
     });

@@ -104,15 +104,17 @@ module.exports = {
             interaction.user.tag
           );
           const queue = getQueue(interaction.guildId);
-          const container = buildMusicTrackContainer({
-            result,
-            queue,
-            voiceChannelName: voiceChannel.name,
-            requesterName: interaction.user.username,
-          });
-          const rows = result.startedImmediately ? [buildMusicControlRow(false), buildMusicQuickSelect()] : [];
-          const edited = await interaction.editReply(v2Payload({ container, actionRows: rows }));
-          if (result.startedImmediately) setNowPlayingMessage(interaction.guildId, edited);
+          const paused = queue?.player?.state?.status === 'paused';
+          const edited = await interaction.editReply(
+            buildLiveNowPlayingPayload({
+              queue,
+              guild: interaction.guild,
+              paused,
+              addedTrack: result.startedImmediately ? null : result.track,
+              addedPosition: result.position,
+            })
+          );
+          setNowPlayingMessage(interaction.guildId, edited);
           return;
         }
 
@@ -235,24 +237,9 @@ module.exports = {
       return;
     }
 
-    const nowLine = queue.current
-      ? `[${queue.current.title}](${queue.current.webpageUrl}) · \`${formatDuration(queue.current.durationSec)}\``
-      : 'None';
-    const upcoming = queue.tracks
-      .slice(0, 10)
-      .map((t, i) => `\`${String(i + 1).padStart(2, '0')}\` [${t.title}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``);
-    const extra = queue.tracks.length > 10 ? `\n+${queue.tracks.length - 10} more` : '';
-
-    const container = buildContainer({
-      color: COLORS.BRAND,
-      header: `## Queue · Loop ${queue.loopMode.toUpperCase()}`,
-      sections: [
-        `**Playing**\n${nowLine}`,
-        upcoming.length > 0 ? `**Up Next**\n${upcoming.join('\n')}${extra}` : 'No upcoming tracks.',
-      ],
-      footer: `${queue.tracks.length} queued · Vol ${queue.volume ?? 100}%`,
-    });
-
-    await interaction.reply(v2Payload({ container, actionRows: [buildMusicControlRow(), buildMusicQuickSelect()] }));
+    const paused = queue.player?.state?.status === 'paused';
+    await interaction.reply(buildLiveNowPlayingPayload({ queue, guild: interaction.guild, paused }));
+    const msg = await interaction.fetchReply().catch(() => null);
+    if (msg) setNowPlayingMessage(interaction.guildId, msg);
   },
 };

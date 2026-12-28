@@ -98,19 +98,42 @@ function buildMusicTrackContainer({ result, queue, voiceChannelName, requesterNa
   });
 }
 
-function buildLiveNowPlayingPayload({ queue, guild, track = null, paused = false }) {
+function buildLiveNowPlayingPayload({
+  queue,
+  guild,
+  track = null,
+  paused = false,
+  addedTrack = null,
+  addedPosition = 0,
+}) {
   const active = track || queue?.current;
   if (!active) return buildPlaybackEndedPayload('Nothing playing.');
 
   const vcName =
     guild?.channels?.cache?.get(queue.voiceChannelId)?.name ||
     'Voice Channel';
-  const container = buildMusicTrackContainer({
-    result: { track: active, startedImmediately: true, position: 0 },
-    queue,
-    voiceChannelName: vcName,
-    requesterName: active.requestedBy || 'Member',
-    paused,
+  const statusLine = `\`${formatDuration(active.durationSec)}\` · ${formatSourceLabel(active.source)} · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\``;
+  const addedNote = addedTrack
+    ? `\nQueued \`#${addedPosition}\` — **${truncateText(addedTrack.title, 60)}**`
+    : '';
+
+  const upcomingTracks = Array.isArray(queue?.tracks) ? queue.tracks : [];
+  let queueSection = '**Up Next**\nNo upcoming tracks. Add more with `/music` or `n!play`.';
+  if (upcomingTracks.length > 0) {
+    const totalSec = upcomingTracks.reduce((sum, t) => sum + (Number(t.durationSec) || 0), 0);
+    const lines = upcomingTracks
+      .slice(0, 10)
+      .map((t, i) => `\`${String(i + 1).padStart(2, '0')}\` [${truncateText(t.title, 54)}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``);
+    const extra = upcomingTracks.length > 10 ? `\n+${upcomingTracks.length - 10} more` : '';
+    queueSection = `**Up Next (${upcomingTracks.length} · ${formatDuration(totalSec)})**\n${lines.join('\n')}${extra}`;
+  }
+
+  const container = buildContainer({
+    color: paused ? COLORS.WARNING : COLORS.MUSIC,
+    header: `## ${paused ? 'Paused' : 'Now Playing'}\n[${active.title}](${active.webpageUrl})`,
+    thumbnailUrl: active.thumbnail,
+    sections: [`${statusLine}${addedNote}`, queueSection],
+    footer: `${vcName} · Requested by ${active.requestedBy || 'Member'}`,
   });
 
   return v2Payload({

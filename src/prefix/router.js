@@ -511,20 +511,18 @@ async function handlePrefixCommand(message, settings) {
       if (command !== 'search' && isDirectUrl(rawArgs)) {
         const result = await enqueue(guild, voiceChannel, channel, rawArgs, author.tag);
         const queue = getQueue(guild.id);
-        const container = buildMusicTrackContainer({
-          result,
-          queue,
-          voiceChannelName: voiceChannel.name,
-          requesterName: author.username,
-        });
+        const paused = queue?.player?.state?.status === 'paused';
         const sent = await message.reply({
-          ...v2Payload({
-            container,
-            actionRows: result.startedImmediately ? [buildMusicControlRow(false), buildMusicQuickSelect()] : [],
+          ...buildLiveNowPlayingPayload({
+            queue,
+            guild,
+            paused,
+            addedTrack: result.startedImmediately ? null : result.track,
+            addedPosition: result.position,
           }),
           allowedMentions: { repliedUser: false },
         }).catch(() => null);
-        if (sent && result.startedImmediately) setNowPlayingMessage(guild.id, sent);
+        if (sent) setNowPlayingMessage(guild.id, sent);
         return true;
       }
 
@@ -620,18 +618,12 @@ async function handlePrefixCommand(message, settings) {
       if (sent) setNowPlayingMessage(guild.id, sent);
       return true;
     }
-    const nowLine = queue.current ? `[${queue.current.title}](${queue.current.webpageUrl}) · \`${formatDuration(queue.current.durationSec)}\`` : 'None';
-    const upcoming = queue.tracks.slice(0, 10).map((t, i) => `\`${String(i + 1).padStart(2, '0')}\` [${t.title}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``);
-    const container = buildContainer({
-      color: COLORS.BRAND,
-      header: `## Queue · Loop ${queue.loopMode.toUpperCase()}`,
-      sections: [`**Playing**\n${nowLine}`, upcoming.length > 0 ? `**Up Next**\n${upcoming.join('\n')}` : 'No upcoming tracks.'],
-      footer: `${queue.tracks.length} queued · Vol ${queue.volume ?? 100}%`,
-    });
-    await message.reply({
-      ...v2Payload({ container, actionRows: [buildMusicControlRow(), buildMusicQuickSelect()] }),
+    const paused = queue.player?.state?.status === 'paused';
+    const sent = await message.reply({
+      ...buildLiveNowPlayingPayload({ queue, guild, paused }),
       allowedMentions: { repliedUser: false },
-    }).catch(() => {});
+    }).catch(() => null);
+    if (sent) setNowPlayingMessage(guild.id, sent);
     return true;
   }
 

@@ -258,6 +258,9 @@ function clearIdleTimer(queue, { resetExtension = false, keepPrompt = false } = 
 function setNowPlayingMessage(guildId, message) {
   const queue = queues.get(guildId);
   if (!queue || !message) return;
+  if (queue.nowPlayingMessage && queue.nowPlayingMessage.id !== message.id) {
+    purgeMessage(queue.nowPlayingMessage);
+  }
   queue.nowPlayingMessage = message;
 }
 
@@ -496,6 +499,7 @@ async function playNext(queue) {
         queue.current = scTrack;
         const resource = createAudioStream(queue, scTrack);
         queue.player.play(resource);
+        void syncNowPlayingMessage(queue.guildId);
         if (queue.textChannel && typeof queue.textChannel.send === 'function') {
           queue.textChannel
             .send(`🔄 YouTube diblokir (403) — otomatis dialihkan ke **SoundCloud**: **${scTrack.title}**`)

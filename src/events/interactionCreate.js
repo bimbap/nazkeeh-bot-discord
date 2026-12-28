@@ -433,19 +433,17 @@ async function handleMusicSearchModal(interaction) {
     try {
       const result = await enqueue(interaction.guild, voiceChannel, interaction.channel, newQuery, interaction.user.tag);
       const queue = getQueue(interaction.guildId);
-      const container = buildMusicTrackContainer({
-        result,
-        queue,
-        voiceChannelName: voiceChannel.name,
-        requesterName: interaction.user.username,
-      });
+      const paused = queue?.player?.state?.status === 'paused';
       const edited = await interaction.editReply(
-        v2Payload({
-          container,
-          actionRows: result.startedImmediately ? [buildMusicControlRow(false), buildMusicQuickSelect()] : [],
+        buildLiveNowPlayingPayload({
+          queue,
+          guild: interaction.guild,
+          paused,
+          addedTrack: result.startedImmediately ? null : result.track,
+          addedPosition: result.position,
         })
       );
-      if (result.startedImmediately) setNowPlayingMessage(interaction.guildId, edited);
+      setNowPlayingMessage(interaction.guildId, edited);
     } catch (error) {
       await interaction.editReply(
         v2Payload({
@@ -535,10 +533,11 @@ async function handleMusicButton(interaction) {
     return;
   }
   if (id === 'music_skip') {
+    setNowPlayingMessage(interaction.guildId, interaction.message);
     const skipped = skip(interaction.guildId);
     await interaction.reply({
       content: skipped ? `Skipped **${skipped.title}**.` : 'Nothing playing.',
-      flags: skipped ? undefined : EPHEMERAL,
+      flags: EPHEMERAL,
     });
     return;
   }
@@ -705,19 +704,17 @@ async function handleSelectMenu(interaction) {
         track
       );
       const queue = getQueue(interaction.guildId);
-      const container = buildMusicTrackContainer({
-        result,
-        queue,
-        voiceChannelName: voiceChannel.name,
-        requesterName: interaction.user.username,
-      });
+      const paused = queue?.player?.state?.status === 'paused';
       const edited = await interaction.editReply(
-        v2Payload({
-          container,
-          actionRows: result.startedImmediately ? [buildMusicControlRow(false), buildMusicQuickSelect()] : [],
+        buildLiveNowPlayingPayload({
+          queue,
+          guild: interaction.guild,
+          paused,
+          addedTrack: result.startedImmediately ? null : result.track,
+          addedPosition: result.position,
         })
       );
-      if (result.startedImmediately) setNowPlayingMessage(interaction.guildId, edited);
+      setNowPlayingMessage(interaction.guildId, edited);
     } catch (error) {
       await interaction.editReply(
         v2Payload({

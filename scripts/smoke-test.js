@@ -44,6 +44,7 @@ const { pickUniqueWinners } = require('../src/features/giveaway');
 const {
   buildIdleConfirmPayload,
   buildIdleExtendedPayload,
+  buildLiveNowPlayingPayload,
   buildMusicControlRow,
   buildMusicQuickSelect,
   buildMusicSearchComponents,
@@ -305,6 +306,28 @@ function runSmokeTest() {
   assert.equal(confirmBtns[1].custom_id, 'music_idle_leave:g1');
   const extPayload = buildIdleExtendedPayload(123456);
   assert.equal(extPayload.components.length, 1, 'Extended confirmation must remove buttons');
+
+  // Unified live Player + Queue card checks
+  const livePayload = buildLiveNowPlayingPayload({
+    queue: {
+      voiceChannelId: 'vc1',
+      volume: 25,
+      loopMode: 'queue',
+      current: ytNorm,
+      tracks: [
+        { ...ytNorm, title: 'Cheerleader', durationSec: 254 },
+        { ...ytNorm, title: 'Something Comforting', durationSec: 269 },
+      ],
+    },
+    guild: { channels: { cache: new Map([['vc1', { name: 'Chilling' }]]) } },
+    addedTrack: { title: 'Something Comforting' },
+    addedPosition: 2,
+  });
+  const liveStr = JSON.stringify(livePayload.components[0].toJSON());
+  assert.ok(liveStr.includes('Up Next (2 · 8:43)'), 'Live card must show upcoming queue count and total duration');
+  assert.ok(liveStr.includes('Vol `25%`') && liveStr.includes('Loop `QUEUE`'), 'Live card must show live settings');
+  assert.ok(liveStr.includes('Queued `#2`'), 'Live card must confirm newly queued track');
+  assert.ok(livePayload.components.length === 3, 'Live card must include container + controls + quick select');
 
   const managerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'music', 'manager.js'), 'utf8');
   assert.ok(!managerSrc.includes("ffmpeg.stdout.on('data'"), 'Do not attach flowing data listener on ffmpeg.stdout');
