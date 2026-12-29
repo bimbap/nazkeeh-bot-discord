@@ -3,9 +3,12 @@
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const {
   addWarning,
+  adjustUserXp,
   clearWarnings,
   createTempBan,
+  getEarnedLevelRoles,
   getWarnings,
+  setUserXp,
 } = require('../../../db/repository');
 const { logModAction } = require('../../auditLog');
 const { checkModHierarchy } = require('../../../utils/permissions');
@@ -29,6 +32,55 @@ async function executeModerationAction({
   requireBotPerm,
   respond,
 }) {
+  if (action === 'xp_adjust') {
+    const canXp =
+      actor?.permissions?.has(PermissionFlagsBits.ModerateMembers) ||
+      actor?.permissions?.has(PermissionFlagsBits.ManageGuild);
+    if (!canXp) return { handled: true, result: respond('Permission Denied', 'Kamu butuh permission **Moderate Members** atau **Manage Server** buat atur XP.', COLORS.DANGER) };
+    const targetMember = await resolveGuildMember(guild, parsed.targetUserId || parsed.targetUserRef, message);
+    if (!targetMember) return { handled: true, result: respond('Member Not Found', 'Tag member yang mau diatur XP-nya ya.', COLORS.WARNING) };
+    if (targetMember.user?.bot) return { handled: true, result: respond('Blocked', 'XP bot nggak bisa diubah.', COLORS.WARNING) };
+    const mode = ['add', 'remove', 'set', 'reset'].includes(parsed.mode) ? parsed.mode : 'add';
+    const amt = mode === 'reset' ? 0 : Math.floor(Number(parsed.amount) || 0);
+    if (mode !== 'reset' && (mode === 'set' ? amt < 0 : amt < 1)) {
+      return { handled: true, result: respond('Invalid Amount', 'Sebut jumlah XP yang valid ya.', COLORS.WARNING) };
+    }
+    const reason = String(parsed.reason || 'Moderator XP adjustment').slice(0, 300);
+    const res =
+      mode === 'add' ? await adjustUserXp(guild.id, targetMember.id, amt)
+        : mode === 'remove' ? await adjustUserXp(guild.id, targetMember.id, -amt)
+          : await setUserXp(guild.id, targetMember.id, mode === 'reset' ? 0 : amt);
+    const unlockedRoles = [];
+    if (res.level > res.prevLevel) {
+      const botMember = guild.members?.me;
+      const rewards = await getEarnedLevelRoles(guild.id, res.level).catch(() => []);
+      for (const reward of rewards) {
+        const role = guild.roles.cache.get(reward.roleId);
+        if (role && !role.managed && role.id !== guild.id && (!botMember || role.position < botMember.roles.highest.position) && !targetMember.roles.cache.has(role.id)) {
+          await targetMember.roles.add(role, `XP adjusted by ${message.author.tag}`).catch(() => {});
+          unlockedRoles.push(`<@&${role.id}>`);
+        }
+      }
+    }
+    const actionLabel = mode === 'add' ? 'XP Add' : mode === 'remove' ? 'XP Remove' : mode === 'set' ? 'XP Set' : 'XP Reset';
+    const color = mode === 'add' ? COLORS.SUCCESS : mode === 'remove' ? COLORS.WARNING : mode === 'reset' ? COLORS.DANGER : COLORS.BRAND;
+    const sign = res.delta >= 0 ? `+${res.delta.toLocaleString()}` : res.delta.toLocaleString();
+    const roleLine = unlockedRoles.length > 0 ? `\n**Roles Unlocked:** ${unlockedRoles.join(', ')}` : '';
+    void logModAction(guild, {
+      action: actionLabel,
+      moderator: `${message.author}`,
+      target: `${targetMember.user.tag} (<@${targetMember.id}>)`,
+      targetUser: targetMember.user,
+      detail: `${res.prevXp.toLocaleString()} → ${res.xp.toLocaleString()} XP (Lv ${res.prevLevel} → ${res.level})`,
+      reason,
+      color,
+    });
+    return {
+      handled: true,
+      result: respond(actionLabel, `**Member:** <@${targetMember.id}>\n**XP:** \`${res.prevXp.toLocaleString()}\` → \`${res.xp.toLocaleString()}\` (\`${sign}\`)\n**Level:** \`${res.prevLevel}\` → \`${res.level}\`${roleLine}\n**Reason:** ${reason}`, color),
+    };
+  }
+
   if (action === 'voice_move') {
     const deny = requirePerm(PermissionFlagsBits.MoveMembers, 'Move Members')
       || requireBotPerm(PermissionFlagsBits.MoveMembers, 'Move Members');

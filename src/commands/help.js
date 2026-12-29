@@ -149,6 +149,8 @@ const TEXT_COMMANDS = {
   ],
   moderation: [
     ['purge / clear <1-100>', 'Bulk delete recent messages'],
+    ['nuke [#ch] [reason]', 'Wipe and recreate channel with identical permissions'],
+    ['xp <add|remove|set|reset> <@user> [amount]', 'Adjust or reset a member XP'],
     ['warn <@user> <reason>', 'Issue a warning'],
     ['warns <@user>', 'List active warnings for a member'],
     ['timeout / mute <@user> <min> [reason]', 'Temporarily mute a member'],
@@ -186,7 +188,7 @@ function getVisibleCommandsInCategory(category, memberPermissions) {
 
 function formatSlashMention(client, cmdName, subName = null) {
   const localJson = client?.commands?.get(cmdName)?.data?.toJSON?.();
-  const hasSubs = (localJson?.options || []).some((o) => o.type === 1);
+  const hasSubs = (localJson?.options || []).some((o) => o.type === 1 || o.type === 2);
   const cached = client?.application?.commands?.cache?.find((c) => c.name === cmdName);
 
   if (!subName) {
@@ -196,8 +198,15 @@ function formatSlashMention(client, cmdName, subName = null) {
 
   if (cached?.id) {
     const cachedOpts = Array.isArray(cached.options) ? cached.options : [];
-    const subExists = cachedOpts.length === 0 || cachedOpts.some((o) => o.name === subName);
-    if (subExists) return `</${cmdName} ${subName}:${cached.id}>`;
+    if (subName.includes(' ')) {
+      const [grpName, nestedName] = subName.split(' ');
+      const grp = cachedOpts.find((o) => o.type === 2 && o.name === grpName);
+      const nestedExists = grp && Array.isArray(grp.options) && grp.options.some((s) => s.name === nestedName);
+      if (nestedExists || cachedOpts.length === 0) return `</${cmdName} ${subName}:${cached.id}>`;
+    } else {
+      const subExists = cachedOpts.length === 0 || cachedOpts.some((o) => o.name === subName);
+      if (subExists) return `</${cmdName} ${subName}:${cached.id}>`;
+    }
   }
   return `\`/${cmdName} ${subName}\``;
 }
@@ -375,7 +384,18 @@ function buildHelpPayload(
     const cmdObj = client.commands.get(resolvedCmdName);
     const json = cmdObj?.data?.toJSON?.() || { name: resolvedCmdName, description: '', options: [] };
     const opts = json.options || [];
-    const subs = opts.filter((o) => o.type === 1);
+    const subs = [];
+    for (const o of opts) {
+      if (o.type === 1) {
+        subs.push({ name: o.name, description: o.description });
+      } else if (o.type === 2 && Array.isArray(o.options)) {
+        for (const nested of o.options) {
+          if (nested.type === 1) {
+            subs.push({ name: `${o.name} ${nested.name}`, description: nested.description });
+          }
+        }
+      }
+    }
     const choiceOpt = opts.find((o) => o.type === 3 && Array.isArray(o.choices) && o.choices.length > 0);
 
     let items = [];

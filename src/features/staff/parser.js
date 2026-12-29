@@ -20,7 +20,7 @@ const SUPPORTED_STAFF_ACTIONS = [
   'warn', 'warn_list', 'warn_clear',
   'timeout', 'untimeout',
   'kick', 'ban', 'unban', 'softban', 'tempban',
-  'purge', 'slowmode', 'lock', 'unlock', 'nick',
+  'purge', 'slowmode', 'lock', 'unlock', 'nick', 'xp_adjust',
   // Core Bot & Community
   'poll_create', 'announce', 'say',
   'logs_set', 'logs_toggle', 'logs_ignore', 'logs_status', 'logs_test', 'logs_case', 'logs_cases', 'logs_reason',
@@ -208,7 +208,7 @@ function findFuzzyMatch(pool, query, getName) {
 function hasStaffActionHint(text) {
   const str = String(text || '');
   if (/<#\d{17,20}>|<@!?\d{17,20}>|<@&\d{17,20}>/.test(str)) return true;
-  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|nuke|duplikat|salin|level[\s-]*up|levelup|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|nyalain|hidupin|aktifin|matiin|matikan|nonaktifin|voice\s*media|stream|kamera|camera|chatter|prefix|tag|remind|ingetin|musik|music|lagu|cari|cariin|search|setel|putar|play|replay|restart|sebelumnya|tadi|prev|previous|back|lanjutin|autoplay|lirik|lyrics|skip|next|pause|resume|jeda|stop|berhenti|keluar|cabut|minggat|leave|dc|disconnect|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
+  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|nuke|duplikat|salin|level[\s-]*up|levelup|xp|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|nyalain|hidupin|aktifin|matiin|matikan|nonaktifin|voice\s*media|stream|kamera|camera|chatter|prefix|tag|remind|ingetin|musik|music|lagu|cari|cariin|search|setel|putar|play|replay|restart|sebelumnya|tadi|prev|previous|back|lanjutin|autoplay|lirik|lyrics|skip|next|pause|resume|jeda|stop|berhenti|keluar|cabut|minggat|leave|dc|disconnect|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
 }
 
 function isAiActionPlausible(action, rawText) {
@@ -607,6 +607,23 @@ function parseStaffOrderLocal(rawText, message = null) {
     const channelRef = channelIds[0] || message?.channel?.id;
     const reasonMatch = cmd.match(/\b(?:alasan|reason)\s+(.+)$/i);
     return { action: 'channel_nuke', channelRef, reason: reasonMatch?.[1]?.trim() || 'Channel nuke' };
+  }
+  if (/\b(?:tambah(?:in|kan)?|add|kasih|kurang(?:in|i)?|potong|remove|set|ubah|reset|hapus)\s+xp\b|\bxp\s+(?:add|remove|set|reset)\b/i.test(cmd)) {
+    let mode = 'add';
+    if (/\b(?:kurang(?:in|i)?|potong|remove)\b/i.test(cmd)) mode = 'remove';
+    else if (/\b(?:reset|hapus)\b/i.test(cmd)) mode = 'reset';
+    else if (/\b(?:set|ubah)\b/i.test(cmd)) mode = 'set';
+    const strippedNums = cmd.replace(/<@!?\d{17,20}>/g, ' ').replace(/<#\d{17,20}>/g, ' ');
+    const amtMatch = strippedNums.match(/\b(\d{1,8})\b/);
+    const amount = mode === 'reset' ? 0 : (amtMatch ? Number.parseInt(amtMatch[1], 10) : 0);
+    const reasonMatch = cmd.match(/\b(?:alasan|reason)\s+(.+)$/i);
+    return {
+      action: 'xp_adjust',
+      mode,
+      targetUserId: targetUserId || null,
+      amount,
+      reason: reasonMatch?.[1]?.trim() || 'Moderator XP adjustment',
+    };
   }
   if (/\b(?:level[\s-]*up|lvl[\s-]*up)\b/i.test(cmd)) {
     const disable = /\b(?:matikan|matiin|nonaktif(?:in|kan)?|disable|reset|off)\b/i.test(cmd);
@@ -1037,7 +1054,7 @@ async function parseStaffOrderWithAi(rawText, message) {
     '- unban: { userId, reason }',
     '- timeout / tempban: { targetUserId, durationMinutes, reason }',
     '- purge: { amount, channelId, targetUserId }',
-    '- slowmode: { seconds, channelId } | lock / unlock: { channelId, reason } | nick: { targetUserId, nickname }',
+    '- slowmode: { seconds, channelId } | lock / unlock: { channelId, reason } | nick: { targetUserId, nickname } | xp_adjust: { mode ("add"|"remove"|"set"|"reset"), targetUserId, amount, reason }',
     '- poll_create: { question, options[], channelId } | announce: { title, content, channelId } | say: { content, channelId }',
     '- logs_set: { category, channelId } | logs_toggle: { category ("message"|"mod"|"member"|"voice"|"server"|"voice_media"), enabled } | logs_ignore: { channelId } | logs_status: {} | logs_test: { category } | logs_case: { caseNumber } | logs_cases: { targetUserId } | logs_reason: { caseNumber, reason }',
     '- chatter_mode: { mode ("tongkrongan"|"santai"|"campur") } | chatter_toggle / chatter_ai_toggle: { enabled }',

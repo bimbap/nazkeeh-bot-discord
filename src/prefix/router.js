@@ -4,6 +4,7 @@ const { PermissionFlagsBits } = require('discord.js');
 const { config } = require('../config');
 const {
   addWarning,
+  adjustUserXp,
   claimDailyXp,
   createReminder,
   createTempBan,
@@ -20,6 +21,7 @@ const {
   setLogCategoryChannel,
   setLogCategoryEnabled,
   setLogVoiceMediaEnabled,
+  setUserXp,
   updateModCaseReason,
 } = require('../db/repository');
 const { buildSelfRoleSelect } = require('../commands/roles');
@@ -846,6 +848,82 @@ async function handlePrefixCommand(message, settings) {
       target: `${channel}`,
       detail: `${seconds}s`,
       color: COLORS.WARNING,
+    });
+    return true;
+  }
+
+  if (command === 'xp') {
+    const canXp =
+      hasPerm(message, PermissionFlagsBits.ModerateMembers) ||
+      hasPerm(message, PermissionFlagsBits.ManageGuild);
+    if (!canXp) {
+      await replyDenied(message, 'Moderate Members');
+      return true;
+    }
+    const rawMode = (args[0] || '').toLowerCase();
+    const modeMap = { add: 'add', '+': 'add', remove: 'remove', sub: 'remove', '-': 'remove', set: 'set', reset: 'reset' };
+    const mode = modeMap[rawMode];
+    const target = await resolveTargetUser(message, args[1]);
+    if (!mode || !target) {
+      await message.reply(`Usage: \`${prefix}xp <add|remove|set|reset> <@user|id> [amount] [reason]\``).catch(() => {});
+      return true;
+    }
+    if (target.bot) {
+      await message.reply('Cannot adjust XP for bot accounts.').catch(() => {});
+      return true;
+    }
+    const amount = mode === 'reset' ? 0 : Number.parseInt(args[2], 10);
+    if (mode !== 'reset' && (!Number.isFinite(amount) || (mode === 'set' ? amount < 0 : amount < 1))) {
+      await message.reply(`Provide a valid XP amount. Usage: \`${prefix}xp ${mode} <@user> <amount> [reason]\``).catch(() => {});
+      return true;
+    }
+    const reason = args.slice(mode === 'reset' ? 2 : 3).join(' ').trim() || 'Moderator XP adjustment';
+    const res =
+      mode === 'add' ? await adjustUserXp(guild.id, target.id, amount)
+        : mode === 'remove' ? await adjustUserXp(guild.id, target.id, -amount)
+          : await setUserXp(guild.id, target.id, mode === 'reset' ? 0 : amount);
+
+    const unlockedRoles = [];
+    if (res.level > res.prevLevel) {
+      const member = await guild.members.fetch(target.id).catch(() => null);
+      const botMember = guild.members.me;
+      const rewards = await getEarnedLevelRoles(guild.id, res.level).catch(() => []);
+      for (const reward of rewards) {
+        const role = guild.roles.cache.get(reward.roleId);
+        if (
+          member &&
+          role &&
+          !role.managed &&
+          role.id !== guild.id &&
+          (!botMember || role.position < botMember.roles.highest.position) &&
+          !member.roles.cache.has(role.id)
+        ) {
+          await member.roles.add(role, `XP adjusted by ${author.tag}`).catch(() => {});
+          unlockedRoles.push(`<@&${role.id}>`);
+        }
+      }
+    }
+
+    const actionLabel = mode === 'add' ? 'XP Add' : mode === 'remove' ? 'XP Remove' : mode === 'set' ? 'XP Set' : 'XP Reset';
+    const color = mode === 'add' ? COLORS.SUCCESS : mode === 'remove' ? COLORS.WARNING : mode === 'reset' ? COLORS.DANGER : COLORS.BRAND;
+    const sign = res.delta >= 0 ? `+${res.delta.toLocaleString()}` : res.delta.toLocaleString();
+    const roleLine = unlockedRoles.length > 0 ? `\n**Roles Unlocked:** ${unlockedRoles.join(', ')}` : '';
+    const container = buildContainer({
+      color,
+      header: `## ${actionLabel}`,
+      sections: [
+        `**Member:** ${target} (\`${target.id}\`)\n**XP:** \`${res.prevXp.toLocaleString()}\` → \`${res.xp.toLocaleString()}\` (\`${sign}\`)\n**Level:** \`${res.prevLevel}\` → \`${res.level}\`${roleLine}\n**Reason:** ${reason}`,
+      ],
+      footer: `By ${author.tag}`,
+    });
+    await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
+    void logModAction(guild, {
+      action: actionLabel,
+      moderator: `${author} (\`${author.id}\`)`,
+      target: `${target.tag} (\`${target.id}\`)`,
+      detail: `${res.prevXp.toLocaleString()} → ${res.xp.toLocaleString()} XP (Lv ${res.prevLevel} → ${res.level})`,
+      reason,
+      color,
     });
     return true;
   }

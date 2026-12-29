@@ -528,6 +528,62 @@ async function addXp(guildId, userId, deltaXp) {
   };
 }
 
+async function adjustUserXp(guildId, userId, delta) {
+  const existing = await query(
+    `SELECT xp, level FROM discord_bot.user_levels WHERE guild_id = $1 AND user_id = $2`,
+    [guildId, userId]
+  );
+  const prevXp = Number(existing.rows[0]?.xp || 0);
+  const prevLevel = Number(existing.rows[0]?.level || 0);
+  const nextXp = Math.max(0, Math.min(10_000_000, prevXp + Math.trunc(Number(delta) || 0)));
+  const derived = calculateLevelFromXp(nextXp);
+  await query(
+    `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, updated_at)
+     VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT (guild_id, user_id) DO UPDATE SET
+       xp = EXCLUDED.xp,
+       level = EXCLUDED.level,
+       updated_at = NOW()`,
+    [guildId, userId, nextXp, derived.level]
+  );
+  return {
+    prevXp,
+    prevLevel,
+    xp: nextXp,
+    level: derived.level,
+    delta: nextXp - prevXp,
+    leveledUp: derived.level > prevLevel,
+  };
+}
+
+async function setUserXp(guildId, userId, exactXp) {
+  const existing = await query(
+    `SELECT xp, level FROM discord_bot.user_levels WHERE guild_id = $1 AND user_id = $2`,
+    [guildId, userId]
+  );
+  const prevXp = Number(existing.rows[0]?.xp || 0);
+  const prevLevel = Number(existing.rows[0]?.level || 0);
+  const nextXp = Math.max(0, Math.min(10_000_000, Math.trunc(Number(exactXp) || 0)));
+  const derived = calculateLevelFromXp(nextXp);
+  await query(
+    `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, updated_at)
+     VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT (guild_id, user_id) DO UPDATE SET
+       xp = EXCLUDED.xp,
+       level = EXCLUDED.level,
+       updated_at = NOW()`,
+    [guildId, userId, nextXp, derived.level]
+  );
+  return {
+    prevXp,
+    prevLevel,
+    xp: nextXp,
+    level: derived.level,
+    delta: nextXp - prevXp,
+    leveledUp: derived.level > prevLevel,
+  };
+}
+
 async function getUserLevel(guildId, userId) {
   const res = await query(
     `WITH ranked AS (
@@ -2481,6 +2537,8 @@ module.exports = {
   removeCustomReply,
   getCustomReplies,
   addXp,
+  adjustUserXp,
+  setUserXp,
   claimDailyXp,
   setAfk,
   clearAfk,

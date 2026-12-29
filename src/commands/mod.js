@@ -6,7 +6,16 @@ const {
   SlashCommandBuilder,
   parseEmoji,
 } = require('discord.js');
-const { addWarning, clearWarnings, createTempBan, getWarningCount, getWarnings } = require('../db/repository');
+const {
+  addWarning,
+  adjustUserXp,
+  clearWarnings,
+  createTempBan,
+  getEarnedLevelRoles,
+  getWarningCount,
+  getWarnings,
+  setUserXp,
+} = require('../db/repository');
 const { logModAction } = require('../features/auditLog');
 const { getCachedGuildSettings } = require('../social/cache');
 const { checkModHierarchy } = require('../utils/permissions');
@@ -37,302 +46,464 @@ function isGuildOwner(interaction) {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('mod')
-    .setDescription('Moderation, announcement & channel control tools.')
+    .setDescription('Moderation, XP, voice, channel & server tools.')
     .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
-    .addSubcommand((sub) =>
-      sub
-        .setName('warn-add')
-        .setDescription('Issue a warning to a member.')
-        .addUserOption((opt) => opt.setName('target').setDescription('Member to warn.').setRequired(true))
-        .addStringOption((opt) => opt.setName('reason').setDescription('Reason.').setRequired(true))
+    .addSubcommandGroup((group) =>
+      group
+        .setName('member')
+        .setDescription('Member moderation actions & staff info.')
+        .addSubcommand((sub) =>
+          sub
+            .setName('timeout')
+            .setDescription('Temporarily mute a member.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
+            .addIntegerOption((opt) => opt.setName('minutes').setDescription('Duration (1-40320 min).').setMinValue(1).setMaxValue(40320).setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('untimeout')
+            .setDescription('Remove an active timeout from a member.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('kick')
+            .setDescription('Kick a member from the server.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('ban')
+            .setDescription('Ban a member from the server.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
+            .addIntegerOption((opt) => opt.setName('delete_days').setDescription('Delete message history (0-7 days).').setMinValue(0).setMaxValue(7))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('unban')
+            .setDescription('Unban a user by their Discord ID.')
+            .addStringOption((opt) => opt.setName('user_id').setDescription('User ID to unban.').setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('softban')
+            .setDescription('Ban and immediately unban to purge recent spam messages.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
+            .addIntegerOption((opt) => opt.setName('delete_days').setDescription('Days to purge (1-7, default 1).').setMinValue(1).setMaxValue(7))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('tempban')
+            .setDescription('Temporarily ban a member with automatic unban.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
+            .addStringOption((opt) => opt.setName('duration').setDescription('Duration (e.g. 1h, 1d, 7d; min 5m).').setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
+            .addIntegerOption((opt) => opt.setName('delete_days').setDescription('Delete message history (0-7 days).').setMinValue(0).setMaxValue(7))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('nick')
+            .setDescription('Change or reset a member nickname.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
+            .addStringOption((opt) => opt.setName('nickname').setDescription('New nickname (leave blank to reset).').setMaxLength(32))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('role')
+            .setDescription('Add or remove a role from a member.')
+            .addStringOption((opt) =>
+              opt
+                .setName('action')
+                .setDescription('Add or remove role.')
+                .setRequired(true)
+                .addChoices(
+                  { name: 'Add role', value: 'add' },
+                  { name: 'Remove role', value: 'remove' }
+                )
+            )
+            .addUserOption((opt) => opt.setName('target').setDescription('Target member.').setRequired(true))
+            .addRoleOption((opt) => opt.setName('role').setDescription('Role to toggle.').setRequired(true))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('moderations')
+            .setDescription('List active timed-out members and remaining duration.')
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('listmods')
+            .setDescription('List server staff with Administrator or Moderate Members.')
+        )
     )
-    .addSubcommand((sub) =>
-      sub
-        .setName('warn-list')
-        .setDescription('View warnings for a member.')
-        .addUserOption((opt) => opt.setName('target').setDescription('Member to inspect.').setRequired(true))
+    .addSubcommandGroup((group) =>
+      group
+        .setName('warn')
+        .setDescription('Manage member warnings.')
+        .addSubcommand((sub) =>
+          sub
+            .setName('add')
+            .setDescription('Issue a warning to a member.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member to warn.').setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.').setRequired(true))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('list')
+            .setDescription('View warnings for a member.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member to inspect.').setRequired(true))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('clear')
+            .setDescription('Clear all warnings for a member.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member to clear.').setRequired(true))
+        )
     )
-    .addSubcommand((sub) =>
-      sub
-        .setName('warn-clear')
-        .setDescription('Clear all warnings for a member.')
-        .addUserOption((opt) => opt.setName('target').setDescription('Member to clear.').setRequired(true))
+    .addSubcommandGroup((group) =>
+      group
+        .setName('channel')
+        .setDescription('Channel purge, nuke, slowmode & lock tools.')
+        .addSubcommand((sub) =>
+          sub
+            .setName('purge')
+            .setDescription('Bulk delete recent messages (<14 days old).')
+            .addIntegerOption((opt) => opt.setName('amount').setDescription('Count (1-100).').setMinValue(1).setMaxValue(100).setRequired(true))
+            .addUserOption((opt) => opt.setName('user').setDescription('Filter by user.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('nuke')
+            .setDescription('Wipe all chat history by recreating a channel with identical permissions.')
+            .addChannelOption((opt) =>
+              opt
+                .setName('channel')
+                .setDescription('Channel to nuke (default: current channel).')
+                .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum)
+            )
+            .addStringOption((opt) => opt.setName('reason').setDescription('Optional reason.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('slowmode')
+            .setDescription('Set channel slowmode delay (0 disables slowmode).')
+            .addIntegerOption((opt) => opt.setName('seconds').setDescription('Delay in seconds (0-21600).').setMinValue(0).setMaxValue(21600).setRequired(true))
+            .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('lock')
+            .setDescription('Lock a channel so @everyone cannot send messages.')
+            .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason shown in lock notice.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('unlock')
+            .setDescription('Unlock a previously locked channel.')
+            .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Optional reason.'))
+        )
     )
-    .addSubcommand((sub) =>
-      sub
-        .setName('purge')
-        .setDescription('Bulk delete recent messages (<14 days old).')
-        .addIntegerOption((opt) => opt.setName('amount').setDescription('Count (1-100).').setMinValue(1).setMaxValue(100).setRequired(true))
-        .addUserOption((opt) => opt.setName('user').setDescription('Filter by user.'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('timeout')
-        .setDescription('Temporarily mute a member.')
-        .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
-        .addIntegerOption((opt) => opt.setName('minutes').setDescription('Duration (1-40320 min).').setMinValue(1).setMaxValue(40320).setRequired(true))
-        .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('untimeout')
-        .setDescription('Remove an active timeout from a member.')
-        .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
-        .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('kick')
-        .setDescription('Kick a member from the server.')
-        .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
-        .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('ban')
-        .setDescription('Ban a member from the server.')
-        .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
-        .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
-        .addIntegerOption((opt) => opt.setName('delete_days').setDescription('Delete message history (0-7 days).').setMinValue(0).setMaxValue(7))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('unban')
-        .setDescription('Unban a user by their Discord ID.')
-        .addStringOption((opt) => opt.setName('user_id').setDescription('User ID to unban.').setRequired(true))
-        .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('softban')
-        .setDescription('Ban and immediately unban to purge recent spam messages.')
-        .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
-        .addIntegerOption((opt) => opt.setName('delete_days').setDescription('Days to purge (1-7, default 1).').setMinValue(1).setMaxValue(7))
-        .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('tempban')
-        .setDescription('Temporarily ban a member with automatic unban.')
-        .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
-        .addStringOption((opt) => opt.setName('duration').setDescription('Duration (e.g. 1h, 1d, 7d; min 5m).').setRequired(true))
-        .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
-        .addIntegerOption((opt) => opt.setName('delete_days').setDescription('Delete message history (0-7 days).').setMinValue(0).setMaxValue(7))
-    )
-    .addSubcommand((sub) =>
-      sub
+    .addSubcommandGroup((group) =>
+      group
         .setName('voice')
-        .setDescription('Voice channel moderation (mute, deafen, kick, move).')
-        .addStringOption((opt) =>
-          opt
-            .setName('action')
-            .setDescription('Voice action.')
-            .setRequired(true)
-            .addChoices(
-              { name: 'Mute', value: 'mute' },
-              { name: 'Unmute', value: 'unmute' },
-              { name: 'Deafen', value: 'deafen' },
-              { name: 'Undeafen', value: 'undeafen' },
-              { name: 'Kick from VC', value: 'kick' },
-              { name: 'Move', value: 'move' }
-            )
+        .setDescription('Voice channel moderation.')
+        .addSubcommand((sub) =>
+          sub
+            .setName('move')
+            .setDescription('Move a member to another voice channel.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member in voice.').setRequired(true))
+            .addChannelOption((opt) => opt.setName('channel').setDescription('Destination VC.').addChannelTypes(ChannelType.GuildVoice, ChannelType.GuildStageVoice).setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
         )
-        .addUserOption((opt) => opt.setName('target').setDescription('Member in voice.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Destination VC (for Move).').addChannelTypes(ChannelType.GuildVoice, ChannelType.GuildStageVoice))
-        .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('moderations')
-        .setDescription('List active timed-out members and remaining duration.')
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('listmods')
-        .setDescription('List server staff with Administrator or Moderate Members.')
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('announce')
-        .setDescription('Send a structured announcement card with optional role/everyone ping.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
-        .addStringOption((opt) => opt.setName('title').setDescription('Announcement title.').setRequired(true))
-        .addStringOption((opt) => opt.setName('message').setDescription('Announcement body.').setRequired(true))
-        .addRoleOption((opt) => opt.setName('ping_role').setDescription('Optional role to mention.'))
-        .addBooleanOption((opt) => opt.setName('ping_everyone').setDescription('Mention @everyone (requires Mention Everyone).'))
-        .addStringOption((opt) => opt.setName('color').setDescription('Hex color (e.g. #5865F2).'))
-        .addStringOption((opt) => opt.setName('image_url').setDescription('Optional banner/image URL.'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('broadcast')
-        .setDescription('Broadcast one announcement card to up to 3 channels at once.')
-        .addStringOption((opt) => opt.setName('title').setDescription('Broadcast title.').setRequired(true))
-        .addStringOption((opt) => opt.setName('message').setDescription('Broadcast body.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel1').setDescription('Primary channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel2').setDescription('Second channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
-        .addChannelOption((opt) => opt.setName('channel3').setDescription('Third channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
-        .addStringOption((opt) => opt.setName('color').setDescription('Hex color (e.g. #5865F2).'))
-        .addStringOption((opt) => opt.setName('image_url').setDescription('Optional image URL.'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('say')
-        .setDescription('Send a plain message as the bot.')
-        .addStringOption((opt) => opt.setName('message').setDescription('Text to send.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('slowmode')
-        .setDescription('Set channel slowmode delay (0 disables slowmode).')
-        .addIntegerOption((opt) => opt.setName('seconds').setDescription('Delay in seconds (0-21600).').setMinValue(0).setMaxValue(21600).setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('lock')
-        .setDescription('Lock a channel so @everyone cannot send messages.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText))
-        .addStringOption((opt) => opt.setName('reason').setDescription('Reason shown in lock notice.'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('unlock')
-        .setDescription('Unlock a previously locked channel.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText))
-        .addStringOption((opt) => opt.setName('reason').setDescription('Optional reason.'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('nick')
-        .setDescription('Change or reset a member nickname.')
-        .addUserOption((opt) => opt.setName('target').setDescription('Member.').setRequired(true))
-        .addStringOption((opt) => opt.setName('nickname').setDescription('New nickname (leave blank to reset).').setMaxLength(32))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('role')
-        .setDescription('Add or remove a role from a member.')
-        .addStringOption((opt) =>
-          opt
-            .setName('action')
-            .setDescription('Add or remove role')
-            .setRequired(true)
-            .addChoices(
-              { name: 'Add role', value: 'add' },
-              { name: 'Remove role', value: 'remove' }
-            )
+        .addSubcommand((sub) =>
+          sub
+            .setName('mute')
+            .setDescription('Server-mute a member in voice.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member in voice.').setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
         )
-        .addUserOption((opt) => opt.setName('target').setDescription('Target member.').setRequired(true))
-        .addRoleOption((opt) => opt.setName('role').setDescription('Role to toggle.').setRequired(true))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('addemoji')
-        .setDescription('Copy a custom emoji from another server.')
-        .addStringOption((opt) => opt.setName('emoji').setDescription('Custom emoji.').setRequired(true))
-        .addStringOption((opt) => opt.setName('name').setDescription('Optional name.'))
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName('nuke')
-        .setDescription('Wipe all chat history by recreating a channel with identical permissions.')
-        .addChannelOption((opt) =>
-          opt
-            .setName('channel')
-            .setDescription('Channel to nuke (default: current channel).')
-            .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum)
+        .addSubcommand((sub) =>
+          sub
+            .setName('unmute')
+            .setDescription('Remove server-mute from a member in voice.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member in voice.').setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
         )
-        .addStringOption((opt) => opt.setName('reason').setDescription('Optional reason.'))
+        .addSubcommand((sub) =>
+          sub
+            .setName('deafen')
+            .setDescription('Server-deafen a member in voice.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member in voice.').setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('undeafen')
+            .setDescription('Remove server-deafen from a member in voice.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member in voice.').setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('kick')
+            .setDescription('Disconnect a member from voice.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Member in voice.').setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Reason.'))
+        )
     )
-    .addSubcommand((sub) =>
-      sub
-        .setName('embed')
-        .setDescription('Send a clean Components V2 announcement card to a channel.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
-        .addStringOption((opt) => opt.setName('title').setDescription('Card title.').setRequired(true))
-        .addStringOption((opt) => opt.setName('description').setDescription('Card body text.').setRequired(true))
-        .addStringOption((opt) => opt.setName('color').setDescription('Hex color (e.g. #5865F2).'))
-        .addStringOption((opt) => opt.setName('footer').setDescription('Optional footer text.'))
-        .addStringOption((opt) => opt.setName('image_url').setDescription('Optional image URL.'))
+    .addSubcommandGroup((group) =>
+      group
+        .setName('xp')
+        .setDescription('Adjust, set, or reset member XP.')
+        .addSubcommand((sub) =>
+          sub
+            .setName('add')
+            .setDescription('Add XP to a member.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Target member.').setRequired(true))
+            .addIntegerOption((opt) => opt.setName('amount').setDescription('XP to add (1-1,000,000).').setMinValue(1).setMaxValue(1_000_000).setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Optional reason.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('remove')
+            .setDescription('Subtract XP from a member.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Target member.').setRequired(true))
+            .addIntegerOption((opt) => opt.setName('amount').setDescription('XP to remove (1-1,000,000).').setMinValue(1).setMaxValue(1_000_000).setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Optional reason.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('set')
+            .setDescription('Set a member XP to an exact value.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Target member.').setRequired(true))
+            .addIntegerOption((opt) => opt.setName('amount').setDescription('Exact XP (0-10,000,000).').setMinValue(0).setMaxValue(10_000_000).setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Optional reason.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('reset')
+            .setDescription('Reset a member XP and level to 0.')
+            .addUserOption((opt) => opt.setName('target').setDescription('Target member.').setRequired(true))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Optional reason.'))
+        )
+    )
+    .addSubcommandGroup((group) =>
+      group
+        .setName('server')
+        .setDescription('Announcements, cards, bot messages & emojis.')
+        .addSubcommand((sub) =>
+          sub
+            .setName('announce')
+            .setDescription('Send a structured announcement card with optional role/everyone ping.')
+            .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
+            .addStringOption((opt) => opt.setName('title').setDescription('Announcement title.').setRequired(true))
+            .addStringOption((opt) => opt.setName('message').setDescription('Announcement body.').setRequired(true))
+            .addRoleOption((opt) => opt.setName('ping_role').setDescription('Optional role to mention.'))
+            .addBooleanOption((opt) => opt.setName('ping_everyone').setDescription('Mention @everyone (requires Mention Everyone).'))
+            .addStringOption((opt) => opt.setName('color').setDescription('Hex color (e.g. #5865F2).'))
+            .addStringOption((opt) => opt.setName('image_url').setDescription('Optional banner/image URL.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('broadcast')
+            .setDescription('Broadcast one announcement card to up to 3 channels at once.')
+            .addStringOption((opt) => opt.setName('title').setDescription('Broadcast title.').setRequired(true))
+            .addStringOption((opt) => opt.setName('message').setDescription('Broadcast body.').setRequired(true))
+            .addChannelOption((opt) => opt.setName('channel1').setDescription('Primary channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
+            .addChannelOption((opt) => opt.setName('channel2').setDescription('Second channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+            .addChannelOption((opt) => opt.setName('channel3').setDescription('Third channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+            .addStringOption((opt) => opt.setName('color').setDescription('Hex color (e.g. #5865F2).'))
+            .addStringOption((opt) => opt.setName('image_url').setDescription('Optional image URL.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('say')
+            .setDescription('Send a plain message as the bot.')
+            .addStringOption((opt) => opt.setName('message').setDescription('Text to send.').setRequired(true))
+            .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('embed')
+            .setDescription('Send a clean Components V2 announcement card to a channel.')
+            .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
+            .addStringOption((opt) => opt.setName('title').setDescription('Card title.').setRequired(true))
+            .addStringOption((opt) => opt.setName('description').setDescription('Card body text.').setRequired(true))
+            .addStringOption((opt) => opt.setName('color').setDescription('Hex color (e.g. #5865F2).'))
+            .addStringOption((opt) => opt.setName('footer').setDescription('Optional footer text.'))
+            .addStringOption((opt) => opt.setName('image_url').setDescription('Optional image URL.'))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('addemoji')
+            .setDescription('Copy a custom emoji from another server.')
+            .addStringOption((opt) => opt.setName('emoji').setDescription('Custom emoji.').setRequired(true))
+            .addStringOption((opt) => opt.setName('name').setDescription('Optional name.'))
+        )
     ),
 
   async execute(interaction) {
+    const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand();
 
-    if (sub.startsWith('warn-') || sub === 'timeout' || sub === 'untimeout') {
+    // --- GROUP: XP ---
+    if (group === 'xp') {
+      const canXp =
+        interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers) ||
+        interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+      if (!canXp) {
+        await interaction.reply({ content: 'You need **Moderate Members** or **Manage Server** permission to adjust XP.', flags: EPHEMERAL });
+        return;
+      }
+      const target = interaction.options.getUser('target', true);
+      if (target.bot) {
+        await interaction.reply({ content: 'Cannot adjust XP for bot accounts.', flags: EPHEMERAL });
+        return;
+      }
+      const reason = interaction.options.getString('reason') || 'Moderator XP adjustment';
+      const amount = sub === 'reset' ? 0 : interaction.options.getInteger('amount', true);
+
+      let res;
+      let actionLabel = 'XP Updated';
+      let color = COLORS.BRAND;
+      if (sub === 'add') {
+        res = await adjustUserXp(interaction.guildId, target.id, amount);
+        actionLabel = 'XP Add';
+        color = COLORS.SUCCESS;
+      } else if (sub === 'remove') {
+        res = await adjustUserXp(interaction.guildId, target.id, -amount);
+        actionLabel = 'XP Remove';
+        color = COLORS.WARNING;
+      } else if (sub === 'set') {
+        res = await setUserXp(interaction.guildId, target.id, amount);
+        actionLabel = 'XP Set';
+      } else {
+        res = await setUserXp(interaction.guildId, target.id, 0);
+        actionLabel = 'XP Reset';
+        color = COLORS.DANGER;
+      }
+
+      const unlockedRoles = [];
+      if (res.level > res.prevLevel) {
+        const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+        const botMember = interaction.guild.members.me;
+        const rewards = await getEarnedLevelRoles(interaction.guildId, res.level).catch(() => []);
+        for (const reward of rewards) {
+          const role = interaction.guild.roles.cache.get(reward.roleId);
+          if (
+            member &&
+            role &&
+            !role.managed &&
+            role.id !== interaction.guildId &&
+            (!botMember || role.position < botMember.roles.highest.position) &&
+            !member.roles.cache.has(role.id)
+          ) {
+            await member.roles.add(role, `XP adjusted by ${interaction.user.tag}`).catch(() => {});
+            unlockedRoles.push(`<@&${role.id}>`);
+          }
+        }
+      }
+
+      const sign = res.delta >= 0 ? `+${res.delta.toLocaleString()}` : res.delta.toLocaleString();
+      const roleLine = unlockedRoles.length > 0 ? `\n**Roles Unlocked:** ${unlockedRoles.join(', ')}` : '';
+      const container = buildContainer({
+        color,
+        header: `## ${actionLabel}`,
+        sections: [
+          `**Member:** ${target} (\`${target.id}\`)\n**XP:** \`${res.prevXp.toLocaleString()}\` → \`${res.xp.toLocaleString()}\` (\`${sign}\`)\n**Level:** \`${res.prevLevel}\` → \`${res.level}\`${roleLine}\n**Reason:** ${reason}`,
+        ],
+        footer: `By ${interaction.user.tag}`,
+      });
+      await interaction.reply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
+      void logModAction(interaction.guild, {
+        action: actionLabel,
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${target.tag} (\`${target.id}\`)`,
+        detail: `${res.prevXp.toLocaleString()} → ${res.xp.toLocaleString()} XP (Lv ${res.prevLevel} → ${res.level})`,
+        reason,
+        color,
+      });
+      return;
+    }
+
+    // --- GROUP: WARN ---
+    if (group === 'warn') {
       const denied = requirePerm(interaction, PermissionFlagsBits.ModerateMembers, 'Moderate Members');
       if (denied) {
         await interaction.reply({ content: denied, flags: EPHEMERAL });
         return;
       }
-    }
 
-    if (sub === 'warn-add') {
-      const target = interaction.options.getUser('target', true);
-      const reason = interaction.options.getString('reason', true);
-      const targetMember = await interaction.guild.members.fetch(target.id).catch(() => null);
-      const check = checkModHierarchy(interaction.member, target.id, targetMember, interaction.guild);
-      if (!check.ok) {
-        await interaction.reply({ content: check.reason, flags: EPHEMERAL });
-        return;
-      }
-      const record = await addWarning(interaction.guildId, target.id, interaction.user.id, reason);
-      const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);
-      const warnTotal = await getWarningCount(interaction.guildId, target.id).catch(() => 0);
-      let escalationNote = '';
-      if (targetMember && settings) {
-        if (settings.warn_kick_threshold > 0 && warnTotal >= settings.warn_kick_threshold && targetMember.kickable) {
-          await targetMember.kick(`Warning threshold reached (${warnTotal})`).catch(() => {});
-          escalationNote = `\n**Auto-Escalation** Kicked (${warnTotal} warnings)`;
-        } else if (settings.warn_timeout_threshold > 0 && warnTotal >= settings.warn_timeout_threshold && targetMember.moderatable) {
-          const mins = Math.max(5, Number(settings.warn_timeout_minutes) || 60);
-          await targetMember.timeout(mins * 60_000, `Warning threshold reached (${warnTotal})`).catch(() => {});
-          escalationNote = `\n**Auto-Escalation** Timed out \`${mins}m\` (${warnTotal} warnings)`;
+      if (sub === 'add') {
+        const target = interaction.options.getUser('target', true);
+        const reason = interaction.options.getString('reason', true);
+        const targetMember = await interaction.guild.members.fetch(target.id).catch(() => null);
+        const check = checkModHierarchy(interaction.member, target.id, targetMember, interaction.guild);
+        if (!check.ok) {
+          await interaction.reply({ content: check.reason, flags: EPHEMERAL });
+          return;
         }
-      }
-      const container = buildContainer({
-        color: COLORS.DANGER,
-        header: `## Warning #${record.id}`,
-        sections: [
-          `**Member** ${target} (\`${target.id}\`)\n**Mod** ${interaction.user} · **Total** \`${warnTotal}\`${escalationNote}`,
-          `**Reason** ${record.reason}`,
-        ],
-      });
-      await interaction.reply(v2Payload({ container }));
-      void logModAction(interaction.guild, {
-        action: `Warn #${record.id}`,
-        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
-        target: `${target.tag} (\`${target.id}\`)`,
-        reason: record.reason,
-        color: COLORS.DANGER,
-      });
-      return;
-    }
-
-    if (sub === 'warn-list') {
-      const target = interaction.options.getUser('target', true);
-      const warnings = await getWarnings(interaction.guildId, target.id);
-      if (warnings.length === 0) {
-        await interaction.reply({ content: `**${target.tag}** has no warnings on record.`, flags: EPHEMERAL });
+        const record = await addWarning(interaction.guildId, target.id, interaction.user.id, reason);
+        const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);
+        const warnTotal = await getWarningCount(interaction.guildId, target.id).catch(() => 0);
+        let escalationNote = '';
+        if (targetMember && settings) {
+          if (settings.warn_kick_threshold > 0 && warnTotal >= settings.warn_kick_threshold && targetMember.kickable) {
+            await targetMember.kick(`Warning threshold reached (${warnTotal})`).catch(() => {});
+            escalationNote = `\n**Auto-Escalation** Kicked (${warnTotal} warnings)`;
+          } else if (settings.warn_timeout_threshold > 0 && warnTotal >= settings.warn_timeout_threshold && targetMember.moderatable) {
+            const mins = Math.max(5, Number(settings.warn_timeout_minutes) || 60);
+            await targetMember.timeout(mins * 60_000, `Warning threshold reached (${warnTotal})`).catch(() => {});
+            escalationNote = `\n**Auto-Escalation** Timed out \`${mins}m\` (${warnTotal} warnings)`;
+          }
+        }
+        const container = buildContainer({
+          color: COLORS.DANGER,
+          header: `## Warning #${record.id}`,
+          sections: [
+            `**Member** ${target} (\`${target.id}\`)\n**Mod** ${interaction.user} · **Total** \`${warnTotal}\`${escalationNote}`,
+            `**Reason** ${record.reason}`,
+          ],
+        });
+        await interaction.reply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
+        void logModAction(interaction.guild, {
+          action: `Warn #${record.id}`,
+          moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+          target: `${target.tag} (\`${target.id}\`)`,
+          reason: record.reason,
+          color: COLORS.DANGER,
+        });
         return;
       }
-      const lines = warnings.map((w) => {
-        const ts = Math.floor(new Date(w.created_at).getTime() / 1000);
-        return `**#${w.id}** (<t:${ts}:R>) by <@${w.moderator_id}>\n> ${w.reason}`;
-      });
-      const container = buildContainer({
-        color: COLORS.WARNING,
-        header: `## Warnings — ${target.tag} (${warnings.length})`,
-        sections: [lines.join('\n\n').slice(0, 3800)],
-        footer: `ID ${target.id}`,
-      });
-      await interaction.reply(v2Payload({ container, ephemeral: true }));
-      return;
-    }
 
-    if (sub === 'warn-clear') {
+      if (sub === 'list') {
+        const target = interaction.options.getUser('target', true);
+        const warnings = await getWarnings(interaction.guildId, target.id);
+        if (warnings.length === 0) {
+          await interaction.reply({ content: `**${target.tag}** has no warnings on record.`, flags: EPHEMERAL });
+          return;
+        }
+        const lines = warnings.map((w) => {
+          const ts = Math.floor(new Date(w.created_at).getTime() / 1000);
+          return `**#${w.id}** (<t:${ts}:R>) by <@${w.moderator_id}>\n> ${w.reason}`;
+        });
+        const container = buildContainer({
+          color: COLORS.WARNING,
+          header: `## Warnings — ${target.tag} (${warnings.length})`,
+          sections: [lines.join('\n\n').slice(0, 3800)],
+          footer: `ID ${target.id}`,
+        });
+        await interaction.reply(v2Payload({ container, ephemeral: true }));
+        return;
+      }
+
       const target = interaction.options.getUser('target', true);
       const removed = await clearWarnings(interaction.guildId, target.id);
       await interaction.reply({ content: `Cleared **${removed}** warning(s) for **${target.tag}**.`, flags: EPHEMERAL });
@@ -346,41 +517,338 @@ module.exports = {
       return;
     }
 
-    if (sub === 'purge') {
+    // --- GROUP: CHANNEL ---
+    if (group === 'channel') {
+      if (sub === 'purge') {
+        const denied = requirePerm(interaction, PermissionFlagsBits.ManageMessages, 'Manage Messages');
+        if (denied) {
+          await interaction.reply({ content: denied, flags: EPHEMERAL });
+          return;
+        }
+        const amount = interaction.options.getInteger('amount', true);
+        const filterUser = interaction.options.getUser('user');
+        await interaction.deferReply({ flags: EPHEMERAL });
+
+        const fetched = await interaction.channel.messages.fetch({ limit: 100 });
+        const cutoff = Date.now() - FOURTEEN_DAYS_MS;
+        let candidates = fetched.filter((msg) => msg.createdTimestamp > cutoff);
+        if (filterUser) candidates = candidates.filter((msg) => msg.author.id === filterUser.id);
+        const toDelete = [...candidates.values()].slice(0, amount);
+        if (toDelete.length === 0) {
+          await interaction.editReply('No matching messages under 14 days old were found.');
+          return;
+        }
+        const deleted = await interaction.channel.bulkDelete(toDelete, true);
+        await interaction.editReply(`Deleted **${deleted.size}** message(s)${filterUser ? ` from **${filterUser.tag}**` : ''}.`);
+        void logModAction(interaction.guild, {
+          action: 'Purge',
+          moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+          target: filterUser ? `${filterUser.tag} in ${interaction.channel}` : `${interaction.channel}`,
+          detail: `${deleted.size} message(s)`,
+          color: COLORS.WARNING,
+        });
+        return;
+      }
+
+      if (sub === 'nuke') {
+        const targetChannel = interaction.options.getChannel('channel') || interaction.channel;
+        const reason = interaction.options.getString('reason') || 'Channel nuke';
+        const check = validateNukeTarget(interaction.guild, targetChannel, interaction.member);
+        if (!check.ok) {
+          await interaction.reply({ content: check.error, flags: EPHEMERAL });
+          return;
+        }
+        await interaction.reply(
+          buildNukeConfirmPayload({
+            guild: interaction.guild,
+            channel: targetChannel,
+            ownerId: interaction.user.id,
+            reason,
+            ephemeral: true,
+          })
+        );
+        return;
+      }
+
+      if (sub === 'slowmode') {
+        const denied = requirePerm(interaction, PermissionFlagsBits.ManageChannels, 'Manage Channels');
+        if (denied) {
+          await interaction.reply({ content: denied, flags: EPHEMERAL });
+          return;
+        }
+        const seconds = interaction.options.getInteger('seconds', true);
+        const channel = interaction.options.getChannel('channel') || interaction.channel;
+        await channel.setRateLimitPerUser(seconds, `Updated by ${interaction.user.tag}`);
+        await interaction.reply({
+          content: seconds === 0
+            ? `Slowmode disabled in ${channel}.`
+            : `Slowmode set to \`${seconds}s\` in ${channel}.`,
+        });
+        void logModAction(interaction.guild, {
+          action: 'Slowmode',
+          moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+          target: `${channel}`,
+          detail: `${seconds}s`,
+          color: COLORS.WARNING,
+        });
+        return;
+      }
+
+      const denied = requirePerm(interaction, PermissionFlagsBits.ManageChannels, 'Manage Channels');
+      if (denied) {
+        await interaction.reply({ content: denied, flags: EPHEMERAL });
+        return;
+      }
+      const channel = interaction.options.getChannel('channel') || interaction.channel;
+      const reason = interaction.options.getString('reason') || (sub === 'lock' ? 'Locked by moderator.' : 'Unlocked by moderator.');
+      const isLock = sub === 'lock';
+
+      await channel.permissionOverwrites.edit(
+        interaction.guild.roles.everyone,
+        { SendMessages: isLock ? false : null },
+        { reason }
+      );
+      const container = buildContainer({
+        color: isLock ? COLORS.DANGER : COLORS.SUCCESS,
+        header: isLock ? '## Channel Locked' : '## Channel Unlocked',
+        sections: [`**Channel** ${channel} · **Mod** ${interaction.user}\n**Reason** ${reason}`],
+      });
+      await interaction.reply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
+      void logModAction(interaction.guild, {
+        action: isLock ? 'Channel Lock' : 'Channel Unlock',
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${channel}`,
+        reason,
+        color: isLock ? COLORS.DANGER : COLORS.SUCCESS,
+      });
+      return;
+    }
+
+    // --- GROUP: VOICE ---
+    if (group === 'voice') {
+      const permMap = {
+        mute: [PermissionFlagsBits.MuteMembers, 'Mute Members'],
+        unmute: [PermissionFlagsBits.MuteMembers, 'Mute Members'],
+        deafen: [PermissionFlagsBits.DeafenMembers, 'Deafen Members'],
+        undeafen: [PermissionFlagsBits.DeafenMembers, 'Deafen Members'],
+        kick: [PermissionFlagsBits.MoveMembers, 'Move Members'],
+        move: [PermissionFlagsBits.MoveMembers, 'Move Members'],
+      };
+      const [permFlag, permLabel] = permMap[sub];
+      const denied = requirePerm(interaction, permFlag, permLabel);
+      if (denied) {
+        await interaction.reply({ content: denied, flags: EPHEMERAL });
+        return;
+      }
+      const targetUser = interaction.options.getUser('target', true);
+      const destChannel = interaction.options.getChannel('channel');
+      const reason = interaction.options.getString('reason') || 'Voice moderation';
+      const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+      if (!member) {
+        await interaction.reply({ content: 'Member not found in this server.', flags: EPHEMERAL });
+        return;
+      }
+      const check = checkModHierarchy(interaction.member, targetUser.id, member, interaction.guild);
+      if (!check.ok) {
+        await interaction.reply({ content: check.reason, flags: EPHEMERAL });
+        return;
+      }
+      if (!member.voice?.channelId) {
+        await interaction.reply({ content: `**${targetUser.tag}** is not in a voice channel.`, flags: EPHEMERAL });
+        return;
+      }
+      if (sub === 'move' && !destChannel) {
+        await interaction.reply({ content: 'Specify a destination `channel` for Move.', flags: EPHEMERAL });
+        return;
+      }
+
+      if (sub === 'mute') await member.voice.setMute(true, reason);
+      else if (sub === 'unmute') await member.voice.setMute(false, reason);
+      else if (sub === 'deafen') await member.voice.setDeaf(true, reason);
+      else if (sub === 'undeafen') await member.voice.setDeaf(false, reason);
+      else if (sub === 'kick') await member.voice.disconnect(reason);
+      else if (sub === 'move') await member.voice.setChannel(destChannel, reason);
+
+      const labelMap = {
+        mute: `Server-muted **${targetUser.tag}**.`,
+        unmute: `Server-unmuted **${targetUser.tag}**.`,
+        deafen: `Server-deafened **${targetUser.tag}**.`,
+        undeafen: `Server-undeafened **${targetUser.tag}**.`,
+        kick: `Disconnected **${targetUser.tag}** from voice.`,
+        move: `Moved **${targetUser.tag}** to ${destChannel}.`,
+      };
+      await interaction.reply({ content: labelMap[sub], flags: EPHEMERAL });
+      void logModAction(interaction.guild, {
+        action: `Voice · ${sub.charAt(0).toUpperCase() + sub.slice(1)}`,
+        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+        target: `${targetUser.tag} (\`${targetUser.id}\`)`,
+        detail: sub === 'move' ? `To ${destChannel}` : undefined,
+        reason,
+        color: COLORS.WARNING,
+      });
+      return;
+    }
+
+    // --- GROUP: SERVER ---
+    if (group === 'server') {
+      if (sub === 'announce') {
+        const denied = requirePerm(interaction, PermissionFlagsBits.ManageMessages, 'Manage Messages');
+        if (denied) {
+          await interaction.reply({ content: denied, flags: EPHEMERAL });
+          return;
+        }
+        const pingEveryone = Boolean(interaction.options.getBoolean('ping_everyone'));
+        if (pingEveryone) {
+          const everyoneDenied = requirePerm(interaction, PermissionFlagsBits.MentionEveryone, 'Mention Everyone');
+          if (everyoneDenied) {
+            await interaction.reply({ content: everyoneDenied, flags: EPHEMERAL });
+            return;
+          }
+        }
+        const channel = interaction.options.getChannel('channel', true);
+        const title = interaction.options.getString('title', true);
+        const message = interaction.options.getString('message', true);
+        const pingRole = interaction.options.getRole('ping_role');
+        const color = parseHexColor(interaction.options.getString('color'), COLORS.BRAND);
+        const imageUrl = interaction.options.getString('image_url') || undefined;
+
+        const mentionTags = [];
+        if (pingEveryone) mentionTags.push('@everyone');
+        if (pingRole) mentionTags.push(`${pingRole}`);
+        const mentionPrefix = mentionTags.length > 0 ? `${mentionTags.join(' ')}\n` : '';
+
+        const container = buildContainer({
+          color,
+          header: `## ${title.slice(0, 200)}`,
+          sections: [`${mentionPrefix}${message.slice(0, 3800)}`],
+          mediaUrl: imageUrl,
+          footer: `Announcement · ${interaction.user.tag}`,
+        });
+        await channel.send({
+          ...v2Payload({ container }),
+          allowedMentions: {
+            parse: pingEveryone ? ['everyone'] : [],
+            roles: pingRole ? [pingRole.id] : [],
+          },
+        });
+        await interaction.reply({ content: `Announcement sent to ${channel}.`, flags: EPHEMERAL });
+        return;
+      }
+
+      if (sub === 'broadcast') {
+        const denied = requirePerm(interaction, PermissionFlagsBits.ManageGuild, 'Manage Server');
+        if (denied) {
+          await interaction.reply({ content: denied, flags: EPHEMERAL });
+          return;
+        }
+        const title = interaction.options.getString('title', true);
+        const message = interaction.options.getString('message', true);
+        const color = parseHexColor(interaction.options.getString('color'), COLORS.BRAND);
+        const imageUrl = interaction.options.getString('image_url') || undefined;
+        const rawChannels = [
+          interaction.options.getChannel('channel1', true),
+          interaction.options.getChannel('channel2'),
+          interaction.options.getChannel('channel3'),
+        ].filter(Boolean);
+        const uniqueChannels = [...new Map(rawChannels.map((ch) => [ch.id, ch])).values()];
+        const container = buildContainer({
+          color,
+          header: `## ${title.slice(0, 200)}`,
+          sections: [message.slice(0, 3800)],
+          mediaUrl: imageUrl,
+          footer: `Broadcast · ${interaction.user.tag}`,
+        });
+        await interaction.deferReply({ flags: EPHEMERAL });
+        const sentTo = [];
+        const failed = [];
+        for (const ch of uniqueChannels) {
+          try {
+            await ch.send({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
+            sentTo.push(`${ch}`);
+          } catch {
+            failed.push(`${ch}`);
+          }
+        }
+        const summary = [
+          `Broadcast sent to **${sentTo.length}/${uniqueChannels.length}** channel(s).`,
+          sentTo.length > 0 ? `Delivered: ${sentTo.join(', ')}` : '',
+          failed.length > 0 ? `Failed: ${failed.join(', ')}` : '',
+        ].filter(Boolean).join('\n');
+        await interaction.editReply(summary);
+        return;
+      }
+
+      if (sub === 'say') {
+        const denied = requirePerm(interaction, PermissionFlagsBits.ManageMessages, 'Manage Messages');
+        if (denied) {
+          await interaction.reply({ content: denied, flags: EPHEMERAL });
+          return;
+        }
+        const message = interaction.options.getString('message', true).slice(0, 2000);
+        const channel = interaction.options.getChannel('channel') || interaction.channel;
+        const allowEveryone = Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.MentionEveryone));
+        await channel.send({
+          content: message,
+          allowedMentions: {
+            parse: allowEveryone ? ['everyone', 'roles', 'users'] : ['users'],
+          },
+        });
+        await interaction.reply({ content: `Message sent to ${channel}.`, flags: EPHEMERAL });
+        return;
+      }
+
+      if (sub === 'addemoji') {
+        const denied = requirePerm(interaction, PermissionFlagsBits.ManageGuildExpressions, 'Manage Expressions');
+        if (denied) {
+          await interaction.reply({ content: denied, flags: EPHEMERAL });
+          return;
+        }
+        const rawEmoji = interaction.options.getString('emoji', true);
+        const customName = interaction.options.getString('name');
+        const parsed = parseEmoji(rawEmoji);
+        if (!parsed || !parsed.id) {
+          await interaction.reply({ content: 'Provide a valid custom Discord emoji.', flags: EPHEMERAL });
+          return;
+        }
+        const url = `https://cdn.discordapp.com/emojis/${parsed.id}.${parsed.animated ? 'gif' : 'png'}`;
+        const name = (customName || parsed.name || 'emoji').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 32);
+        const created = await interaction.guild.emojis.create({ attachment: url, name });
+        await interaction.reply({ content: `Added emoji ${created} (\`:${created.name}:\`).` });
+        return;
+      }
+
       const denied = requirePerm(interaction, PermissionFlagsBits.ManageMessages, 'Manage Messages');
       if (denied) {
         await interaction.reply({ content: denied, flags: EPHEMERAL });
         return;
       }
-      const amount = interaction.options.getInteger('amount', true);
-      const filterUser = interaction.options.getUser('user');
-      await interaction.deferReply({ flags: EPHEMERAL });
-
-      const fetched = await interaction.channel.messages.fetch({ limit: 100 });
-      const cutoff = Date.now() - FOURTEEN_DAYS_MS;
-      let candidates = fetched.filter((msg) => msg.createdTimestamp > cutoff);
-      if (filterUser) candidates = candidates.filter((msg) => msg.author.id === filterUser.id);
-      const toDelete = [...candidates.values()].slice(0, amount);
-      if (toDelete.length === 0) {
-        await interaction.editReply('No matching messages under 14 days old were found.');
-        return;
-      }
-      const deleted = await interaction.channel.bulkDelete(toDelete, true);
-      await interaction.editReply(`Deleted **${deleted.size}** message(s)${filterUser ? ` from **${filterUser.tag}**` : ''}.`);
-      void logModAction(interaction.guild, {
-        action: 'Purge',
-        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
-        target: filterUser ? `${filterUser.tag} in ${interaction.channel}` : `${interaction.channel}`,
-        detail: `${deleted.size} message(s)`,
-        color: COLORS.WARNING,
+      const channel = interaction.options.getChannel('channel', true);
+      const title = interaction.options.getString('title', true);
+      const description = interaction.options.getString('description', true);
+      const colorInt = parseHexColor(interaction.options.getString('color'), COLORS.BRAND);
+      const footer = interaction.options.getString('footer') || undefined;
+      const imageUrl = interaction.options.getString('image_url') || undefined;
+      const container = buildContainer({
+        color: colorInt,
+        header: `## ${title.slice(0, 200)}`,
+        sections: [description.slice(0, 3800)],
+        mediaUrl: imageUrl,
+        footer,
       });
+      await channel.send({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
+      await interaction.reply({ content: `Card sent to ${channel}.`, flags: EPHEMERAL });
       return;
     }
 
-    if (sub === 'timeout') {
+    // --- GROUP: MEMBER ---
+    if (sub === 'timeout' || sub === 'untimeout') {
+      const denied = requirePerm(interaction, PermissionFlagsBits.ModerateMembers, 'Moderate Members');
+      if (denied) {
+        await interaction.reply({ content: denied, flags: EPHEMERAL });
+        return;
+      }
       const targetUser = interaction.options.getUser('target', true);
-      const minutes = interaction.options.getInteger('minutes', true);
-      const reason = interaction.options.getString('reason') || 'No reason provided.';
+      const reason = interaction.options.getString('reason') || (sub === 'timeout' ? 'No reason provided.' : 'Timeout removed by moderator.');
       const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
       const check = checkModHierarchy(interaction.member, targetUser.id, member, interaction.guild);
       if (!check.ok) {
@@ -388,60 +856,42 @@ module.exports = {
         return;
       }
       if (!member || !member.moderatable) {
-        await interaction.reply({ content: 'Cannot timeout this member (not found or higher role).', flags: EPHEMERAL });
+        await interaction.reply({ content: `Cannot ${sub} this member (not found or higher role).`, flags: EPHEMERAL });
         return;
       }
-      await member.timeout(minutes * 60_000, reason);
-      const container = buildContainer({
-        color: COLORS.WARNING,
-        header: '## Timeout Issued',
-        sections: [
-          `**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Duration** \`${minutes}m\` · **Mod** ${interaction.user}`,
-          `**Reason** ${reason}`,
-        ],
-      });
-      await interaction.reply(v2Payload({ container }));
-      void logModAction(interaction.guild, {
-        action: 'Timeout',
-        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
-        target: `${targetUser.tag} (\`${targetUser.id}\`)`,
-        detail: `${minutes}m`,
-        reason,
-        color: COLORS.WARNING,
-      });
-      return;
-    }
-
-    if (sub === 'untimeout') {
-      const targetUser = interaction.options.getUser('target', true);
-      const reason = interaction.options.getString('reason') || 'Timeout removed by moderator.';
-      const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
-      const check = checkModHierarchy(interaction.member, targetUser.id, member, interaction.guild);
-      if (!check.ok) {
-        await interaction.reply({ content: check.reason, flags: EPHEMERAL });
-        return;
+      if (sub === 'timeout') {
+        const minutes = interaction.options.getInteger('minutes', true);
+        await member.timeout(minutes * 60_000, reason);
+        const container = buildContainer({
+          color: COLORS.WARNING,
+          header: '## Timeout Issued',
+          sections: [`**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Duration** \`${minutes}m\` · **Mod** ${interaction.user}`, `**Reason** ${reason}`],
+        });
+        await interaction.reply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
+        void logModAction(interaction.guild, {
+          action: 'Timeout',
+          moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+          target: `${targetUser.tag} (\`${targetUser.id}\`)`,
+          detail: `${minutes}m`,
+          reason,
+          color: COLORS.WARNING,
+        });
+      } else {
+        await member.timeout(null, reason);
+        const container = buildContainer({
+          color: COLORS.SUCCESS,
+          header: '## Timeout Removed',
+          sections: [`**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user}`, `**Reason** ${reason}`],
+        });
+        await interaction.reply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
+        void logModAction(interaction.guild, {
+          action: 'Untimeout',
+          moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+          target: `${targetUser.tag} (\`${targetUser.id}\`)`,
+          reason,
+          color: COLORS.SUCCESS,
+        });
       }
-      if (!member || !member.moderatable) {
-        await interaction.reply({ content: 'Cannot remove timeout for this member (not found or higher role).', flags: EPHEMERAL });
-        return;
-      }
-      await member.timeout(null, reason);
-      const container = buildContainer({
-        color: COLORS.SUCCESS,
-        header: '## Timeout Removed',
-        sections: [
-          `**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user}`,
-          `**Reason** ${reason}`,
-        ],
-      });
-      await interaction.reply(v2Payload({ container }));
-      void logModAction(interaction.guild, {
-        action: 'Untimeout',
-        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
-        target: `${targetUser.tag} (\`${targetUser.id}\`)`,
-        reason,
-        color: COLORS.SUCCESS,
-      });
       return;
     }
 
@@ -469,7 +919,7 @@ module.exports = {
         header: '## Member Kicked',
         sections: [`**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user}`, `**Reason** ${reason}`],
       });
-      await interaction.reply(v2Payload({ container }));
+      await interaction.reply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
       void logModAction(interaction.guild, {
         action: 'Kick',
         moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
@@ -505,7 +955,7 @@ module.exports = {
         header: '## Member Banned',
         sections: [`**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user} · **Purged** \`${deleteDays}d\``, `**Reason** ${reason}`],
       });
-      await interaction.reply(v2Payload({ container }));
+      await interaction.reply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
       void logModAction(interaction.guild, {
         action: 'Ban',
         moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
@@ -536,7 +986,7 @@ module.exports = {
           header: '## User Unbanned',
           sections: [`**ID** \`${userId}\` · **Mod** ${interaction.user}`, `**Reason** ${reason}`],
         });
-        await interaction.reply(v2Payload({ container }));
+        await interaction.reply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
         void logModAction(interaction.guild, {
           action: 'Unban',
           moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
@@ -576,7 +1026,7 @@ module.exports = {
         header: '## Member Softbanned',
         sections: [`**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user} · **Purged** \`${deleteDays}d\``, `**Reason** ${reason}`],
       });
-      await interaction.reply(v2Payload({ container }));
+      await interaction.reply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
       void logModAction(interaction.guild, {
         action: 'Softban',
         moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
@@ -632,12 +1082,9 @@ module.exports = {
       const container = buildContainer({
         color: COLORS.DANGER,
         header: '## Member Tempbanned',
-        sections: [
-          `**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user} · **Unban** <t:${ts}:R>`,
-          `**Reason** ${reason}`,
-        ],
+        sections: [`**Member** ${targetUser.tag} (\`${targetUser.id}\`)\n**Mod** ${interaction.user} · **Unban** <t:${ts}:R>`, `**Reason** ${reason}`],
       });
-      await interaction.reply(v2Payload({ container }));
+      await interaction.reply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
       void logModAction(interaction.guild, {
         action: 'Tempban',
         moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
@@ -645,301 +1092,6 @@ module.exports = {
         detail: `Duration ${rawDuration} (unban <t:${ts}:f>)`,
         reason,
         color: COLORS.DANGER,
-      });
-      return;
-    }
-
-    if (sub === 'voice') {
-      const action = interaction.options.getString('action', true);
-      const permMap = {
-        mute: [PermissionFlagsBits.MuteMembers, 'Mute Members'],
-        unmute: [PermissionFlagsBits.MuteMembers, 'Mute Members'],
-        deafen: [PermissionFlagsBits.DeafenMembers, 'Deafen Members'],
-        undeafen: [PermissionFlagsBits.DeafenMembers, 'Deafen Members'],
-        kick: [PermissionFlagsBits.MoveMembers, 'Move Members'],
-        move: [PermissionFlagsBits.MoveMembers, 'Move Members'],
-      };
-      const [permFlag, permLabel] = permMap[action];
-      const denied = requirePerm(interaction, permFlag, permLabel);
-      if (denied) {
-        await interaction.reply({ content: denied, flags: EPHEMERAL });
-        return;
-      }
-      const targetUser = interaction.options.getUser('target', true);
-      const destChannel = interaction.options.getChannel('channel');
-      const reason = interaction.options.getString('reason') || 'Voice moderation';
-      const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
-      if (!member) {
-        await interaction.reply({ content: 'Member not found in this server.', flags: EPHEMERAL });
-        return;
-      }
-      const check = checkModHierarchy(interaction.member, targetUser.id, member, interaction.guild);
-      if (!check.ok) {
-        await interaction.reply({ content: check.reason, flags: EPHEMERAL });
-        return;
-      }
-      if (!member.voice?.channelId) {
-        await interaction.reply({ content: `**${targetUser.tag}** is not in a voice channel.`, flags: EPHEMERAL });
-        return;
-      }
-      if (action === 'move' && !destChannel) {
-        await interaction.reply({ content: 'Specify a destination `channel` for Move.', flags: EPHEMERAL });
-        return;
-      }
-
-      if (action === 'mute') await member.voice.setMute(true, reason);
-      else if (action === 'unmute') await member.voice.setMute(false, reason);
-      else if (action === 'deafen') await member.voice.setDeaf(true, reason);
-      else if (action === 'undeafen') await member.voice.setDeaf(false, reason);
-      else if (action === 'kick') await member.voice.disconnect(reason);
-      else if (action === 'move') await member.voice.setChannel(destChannel, reason);
-
-      const labelMap = {
-        mute: `Server-muted **${targetUser.tag}**.`,
-        unmute: `Server-unmuted **${targetUser.tag}**.`,
-        deafen: `Server-deafened **${targetUser.tag}**.`,
-        undeafen: `Server-undeafened **${targetUser.tag}**.`,
-        kick: `Disconnected **${targetUser.tag}** from voice.`,
-        move: `Moved **${targetUser.tag}** to ${destChannel}.`,
-      };
-      await interaction.reply({ content: labelMap[action], flags: EPHEMERAL });
-      void logModAction(interaction.guild, {
-        action: `Voice · ${action.charAt(0).toUpperCase() + action.slice(1)}`,
-        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
-        target: `${targetUser.tag} (\`${targetUser.id}\`)`,
-        detail: action === 'move' ? `To ${destChannel}` : undefined,
-        reason,
-        color: COLORS.WARNING,
-      });
-      return;
-    }
-
-    if (sub === 'moderations') {
-      const denied = requirePerm(interaction, PermissionFlagsBits.ModerateMembers, 'Moderate Members');
-      if (denied) {
-        await interaction.reply({ content: denied, flags: EPHEMERAL });
-        return;
-      }
-      await interaction.deferReply({ flags: EPHEMERAL });
-      await interaction.guild.members.fetch().catch(() => {});
-      const now = Date.now();
-      const timedOut = [...interaction.guild.members.cache.values()]
-        .filter((m) => m.communicationDisabledUntilTimestamp && m.communicationDisabledUntilTimestamp > now)
-        .sort((a, b) => a.communicationDisabledUntilTimestamp - b.communicationDisabledUntilTimestamp);
-
-      if (timedOut.length === 0) {
-        await interaction.editReply({ content: 'No active timeouts.' });
-        return;
-      }
-      const lines = timedOut.slice(0, 25).map((m) => {
-        const ts = Math.floor(m.communicationDisabledUntilTimestamp / 1000);
-        return `${m} (\`${m.id}\`) — expires <t:${ts}:R>`;
-      });
-      const container = buildContainer({
-        color: COLORS.WARNING,
-        header: `## Active Timeouts (${timedOut.length})`,
-        sections: [lines.join('\n')],
-      });
-      await interaction.editReply(v2Payload({ container, ephemeral: true }));
-      return;
-    }
-
-    if (sub === 'listmods') {
-      const denied = requirePerm(interaction, PermissionFlagsBits.ModerateMembers, 'Moderate Members');
-      if (denied) {
-        await interaction.reply({ content: denied, flags: EPHEMERAL });
-        return;
-      }
-      await interaction.deferReply({ flags: EPHEMERAL });
-      await interaction.guild.members.fetch().catch(() => {});
-      const staff = [...interaction.guild.members.cache.values()]
-        .filter(
-          (m) =>
-            !m.user.bot &&
-            (m.permissions.has(PermissionFlagsBits.Administrator) ||
-              m.permissions.has(PermissionFlagsBits.ModerateMembers))
-        )
-        .sort((a, b) => b.roles.highest.position - a.roles.highest.position);
-
-      const admins = staff.filter((m) => m.permissions.has(PermissionFlagsBits.Administrator)).map((m) => `${m}`);
-      const mods = staff.filter((m) => !m.permissions.has(PermissionFlagsBits.Administrator)).map((m) => `${m}`);
-      const container = buildContainer({
-        color: COLORS.BRAND,
-        header: `## Staff (${staff.length})`,
-        sections: [
-          `**Admin (${admins.length})**\n${admins.slice(0, 20).join(' ') || 'None'}`,
-          `**Mod (${mods.length})**\n${mods.slice(0, 25).join(' ') || 'None'}`,
-        ],
-      });
-      await interaction.editReply(v2Payload({ container, ephemeral: true }));
-      return;
-    }
-
-    if (sub === 'announce') {
-      const denied = requirePerm(interaction, PermissionFlagsBits.ManageMessages, 'Manage Messages');
-      if (denied) {
-        await interaction.reply({ content: denied, flags: EPHEMERAL });
-        return;
-      }
-      const pingEveryone = Boolean(interaction.options.getBoolean('ping_everyone'));
-      if (pingEveryone) {
-        const everyoneDenied = requirePerm(interaction, PermissionFlagsBits.MentionEveryone, 'Mention Everyone');
-        if (everyoneDenied) {
-          await interaction.reply({ content: everyoneDenied, flags: EPHEMERAL });
-          return;
-        }
-      }
-
-      const channel = interaction.options.getChannel('channel', true);
-      const title = interaction.options.getString('title', true);
-      const message = interaction.options.getString('message', true);
-      const pingRole = interaction.options.getRole('ping_role');
-      const color = parseHexColor(interaction.options.getString('color'), COLORS.BRAND);
-      const imageUrl = interaction.options.getString('image_url') || undefined;
-
-      const mentionTags = [];
-      if (pingEveryone) mentionTags.push('@everyone');
-      if (pingRole) mentionTags.push(`${pingRole}`);
-      const mentionPrefix = mentionTags.length > 0 ? `${mentionTags.join(' ')}\n` : '';
-
-      const container = buildContainer({
-        color,
-        header: `${mentionPrefix}## ${title.slice(0, 200)}`,
-        sections: [message.slice(0, 3800)],
-        mediaUrl: imageUrl,
-        footer: `By ${interaction.user.tag}`,
-      });
-
-      await channel.send({
-        ...v2Payload({ container }),
-        allowedMentions: {
-          parse: pingEveryone ? ['everyone'] : [],
-          roles: pingRole ? [pingRole.id] : [],
-        },
-      });
-      await interaction.reply({ content: `Announcement sent to ${channel}.`, flags: EPHEMERAL });
-      return;
-    }
-
-    if (sub === 'broadcast') {
-      const denied = requirePerm(interaction, PermissionFlagsBits.ManageGuild, 'Manage Server');
-      if (denied) {
-        await interaction.reply({ content: denied, flags: EPHEMERAL });
-        return;
-      }
-      const title = interaction.options.getString('title', true);
-      const message = interaction.options.getString('message', true);
-      const color = parseHexColor(interaction.options.getString('color'), COLORS.BRAND);
-      const imageUrl = interaction.options.getString('image_url') || undefined;
-
-      const rawChannels = [
-        interaction.options.getChannel('channel1', true),
-        interaction.options.getChannel('channel2'),
-        interaction.options.getChannel('channel3'),
-      ].filter(Boolean);
-      const uniqueChannels = [...new Map(rawChannels.map((ch) => [ch.id, ch])).values()];
-
-      const container = buildContainer({
-        color,
-        header: `## ${title.slice(0, 200)}`,
-        sections: [message.slice(0, 3800)],
-        mediaUrl: imageUrl,
-        footer: `Broadcast · ${interaction.user.tag}`,
-      });
-
-      await interaction.deferReply({ flags: EPHEMERAL });
-      const sentTo = [];
-      const failed = [];
-      for (const ch of uniqueChannels) {
-        try {
-          await ch.send({
-            ...v2Payload({ container }),
-            allowedMentions: { parse: [] },
-          });
-          sentTo.push(`${ch}`);
-        } catch {
-          failed.push(`${ch}`);
-        }
-      }
-      const summary = [
-        `Broadcast sent to **${sentTo.length}/${uniqueChannels.length}** channel(s).`,
-        sentTo.length > 0 ? `Delivered: ${sentTo.join(', ')}` : '',
-        failed.length > 0 ? `Failed: ${failed.join(', ')}` : '',
-      ].filter(Boolean).join('\n');
-      await interaction.editReply(summary);
-      return;
-    }
-
-    if (sub === 'say') {
-      const denied = requirePerm(interaction, PermissionFlagsBits.ManageMessages, 'Manage Messages');
-      if (denied) {
-        await interaction.reply({ content: denied, flags: EPHEMERAL });
-        return;
-      }
-      const message = interaction.options.getString('message', true).slice(0, 2000);
-      const channel = interaction.options.getChannel('channel') || interaction.channel;
-      const allowEveryone = Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.MentionEveryone));
-      await channel.send({
-        content: message,
-        allowedMentions: {
-          parse: allowEveryone ? ['everyone', 'roles', 'users'] : ['users'],
-        },
-      });
-      await interaction.reply({ content: `Message sent to ${channel}.`, flags: EPHEMERAL });
-      return;
-    }
-
-    if (sub === 'slowmode') {
-      const denied = requirePerm(interaction, PermissionFlagsBits.ManageChannels, 'Manage Channels');
-      if (denied) {
-        await interaction.reply({ content: denied, flags: EPHEMERAL });
-        return;
-      }
-      const seconds = interaction.options.getInteger('seconds', true);
-      const channel = interaction.options.getChannel('channel') || interaction.channel;
-      await channel.setRateLimitPerUser(seconds, `Updated by ${interaction.user.tag}`);
-      await interaction.reply({
-        content: seconds === 0
-          ? `Slowmode disabled in ${channel}.`
-          : `Slowmode set to \`${seconds}s\` in ${channel}.`,
-      });
-      void logModAction(interaction.guild, {
-        action: 'Slowmode',
-        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
-        target: `${channel}`,
-        detail: `${seconds}s`,
-        color: COLORS.WARNING,
-      });
-      return;
-    }
-
-    if (sub === 'lock' || sub === 'unlock') {
-      const denied = requirePerm(interaction, PermissionFlagsBits.ManageChannels, 'Manage Channels');
-      if (denied) {
-        await interaction.reply({ content: denied, flags: EPHEMERAL });
-        return;
-      }
-      const channel = interaction.options.getChannel('channel') || interaction.channel;
-      const reason = interaction.options.getString('reason') || (sub === 'lock' ? 'Locked by moderator.' : 'Unlocked by moderator.');
-      const isLock = sub === 'lock';
-
-      await channel.permissionOverwrites.edit(
-        interaction.guild.roles.everyone,
-        { SendMessages: isLock ? false : null },
-        { reason }
-      );
-      const container = buildContainer({
-        color: isLock ? COLORS.DANGER : COLORS.SUCCESS,
-        header: isLock ? '## Channel Locked' : '## Channel Unlocked',
-        sections: [`**Channel** ${channel} · **Mod** ${interaction.user}\n**Reason** ${reason}`],
-      });
-      await interaction.reply(v2Payload({ container }));
-      void logModAction(interaction.guild, {
-        action: isLock ? 'Channel Lock' : 'Channel Unlock',
-        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
-        target: `${channel}`,
-        reason,
-        color: isLock ? COLORS.DANGER : COLORS.SUCCESS,
       });
       return;
     }
@@ -1020,69 +1172,60 @@ module.exports = {
       return;
     }
 
-    if (sub === 'addemoji') {
-      const denied = requirePerm(interaction, PermissionFlagsBits.ManageGuildExpressions, 'Manage Expressions');
+    if (sub === 'moderations') {
+      const denied = requirePerm(interaction, PermissionFlagsBits.ModerateMembers, 'Moderate Members');
       if (denied) {
         await interaction.reply({ content: denied, flags: EPHEMERAL });
         return;
       }
-      const rawEmoji = interaction.options.getString('emoji', true);
-      const customName = interaction.options.getString('name');
-      const parsed = parseEmoji(rawEmoji);
-      if (!parsed || !parsed.id) {
-        await interaction.reply({ content: 'Provide a valid custom Discord emoji.', flags: EPHEMERAL });
+      await interaction.deferReply({ flags: EPHEMERAL });
+      await interaction.guild.members.fetch().catch(() => {});
+      const now = Date.now();
+      const timedOut = [...interaction.guild.members.cache.values()]
+        .filter((m) => m.communicationDisabledUntilTimestamp && m.communicationDisabledUntilTimestamp > now)
+        .sort((a, b) => a.communicationDisabledUntilTimestamp - b.communicationDisabledUntilTimestamp);
+      if (timedOut.length === 0) {
+        await interaction.editReply({ content: 'No active timeouts.' });
         return;
       }
-      const url = `https://cdn.discordapp.com/emojis/${parsed.id}.${parsed.animated ? 'gif' : 'png'}`;
-      const name = (customName || parsed.name || 'emoji').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 32);
-      const created = await interaction.guild.emojis.create({ attachment: url, name });
-      await interaction.reply({ content: `Added emoji ${created} (\`:${created.name}:\`).` });
+      const lines = timedOut.slice(0, 25).map((m) => {
+        const ts = Math.floor(m.communicationDisabledUntilTimestamp / 1000);
+        return `${m} (\`${m.id}\`) — expires <t:${ts}:R>`;
+      });
+      const container = buildContainer({
+        color: COLORS.WARNING,
+        header: `## Active Timeouts (${timedOut.length})`,
+        sections: [lines.join('\n')],
+      });
+      await interaction.editReply(v2Payload({ container, ephemeral: true }));
       return;
     }
 
-    if (sub === 'nuke') {
-      const targetChannel = interaction.options.getChannel('channel') || interaction.channel;
-      const reason = interaction.options.getString('reason') || 'Channel nuke';
-      const check = validateNukeTarget(interaction.guild, targetChannel, interaction.member);
-      if (!check.ok) {
-        await interaction.reply({ content: check.error, flags: EPHEMERAL });
-        return;
-      }
-      await interaction.reply(
-        buildNukeConfirmPayload({
-          guild: interaction.guild,
-          channel: targetChannel,
-          ownerId: interaction.user.id,
-          reason,
-          ephemeral: true,
-        })
-      );
-      return;
-    }
-
-    const denied = requirePerm(interaction, PermissionFlagsBits.ManageMessages, 'Manage Messages');
+    const denied = requirePerm(interaction, PermissionFlagsBits.ModerateMembers, 'Moderate Members');
     if (denied) {
       await interaction.reply({ content: denied, flags: EPHEMERAL });
       return;
     }
-    const channel = interaction.options.getChannel('channel', true);
-    const title = interaction.options.getString('title', true);
-    const description = interaction.options.getString('description', true);
-    const colorInt = parseHexColor(interaction.options.getString('color'), COLORS.BRAND);
-    const footer = interaction.options.getString('footer') || undefined;
-    const imageUrl = interaction.options.getString('image_url') || undefined;
-
+    await interaction.deferReply({ flags: EPHEMERAL });
+    await interaction.guild.members.fetch().catch(() => {});
+    const staff = [...interaction.guild.members.cache.values()]
+      .filter(
+        (m) =>
+          !m.user.bot &&
+          (m.permissions.has(PermissionFlagsBits.Administrator) ||
+            m.permissions.has(PermissionFlagsBits.ModerateMembers))
+      )
+      .sort((a, b) => b.roles.highest.position - a.roles.highest.position);
+    const admins = staff.filter((m) => m.permissions.has(PermissionFlagsBits.Administrator)).map((m) => `${m}`);
+    const mods = staff.filter((m) => !m.permissions.has(PermissionFlagsBits.Administrator)).map((m) => `${m}`);
     const container = buildContainer({
-      color: colorInt,
-      header: `## ${title.slice(0, 200)}`,
-      sections: [description.slice(0, 3800)],
-      mediaUrl: imageUrl,
-      footer,
+      color: COLORS.BRAND,
+      header: `## Staff (${staff.length})`,
+      sections: [
+        `**Admin (${admins.length})**\n${admins.slice(0, 20).join(' ') || 'None'}`,
+        `**Mod (${mods.length})**\n${mods.slice(0, 25).join(' ') || 'None'}`,
+      ],
     });
-    await channel.send({
-      ...v2Payload({ container }),
-      allowedMentions: { parse: [] },
-    });
-    await interaction.reply({ content: `Card sent to ${channel}.`, flags: EPHEMERAL });
+    await interaction.editReply(v2Payload({ container, ephemeral: true }));
   },
 };

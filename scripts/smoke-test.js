@@ -160,12 +160,17 @@ async function runSmokeTest() {
   assert.equal(musicSubs.get('move').options[0].required, true);
 
   const moduleSubs = new Map((cmdMap.get('modules').options || []).map((o) => [o.name, o]));
-  assert.equal(moduleSubs.size, 25, '/modules must expose 25 subcommands');
-  assert.ok(moduleSubs.has('music-channel-set') && moduleSubs.has('music-channel-disable'));
+  assert.equal(moduleSubs.size, 18, '/modules must expose 18 consolidated subcommands');
+  assert.ok(moduleSubs.has('music-channel') && moduleSubs.has('suggest') && moduleSubs.has('counting'));
+  assert.ok(moduleSubs.has('honeypot') && moduleSubs.has('booster') && moduleSubs.has('birthday') && moduleSubs.has('weekly'));
   assert.ok(moduleSubs.has('levelup-channel'));
-  const modSubs = new Map((cmdMap.get('mod').options || []).map((o) => [o.name, o]));
-  assert.equal(modSubs.size, 25, '/mod must expose 25 subcommands');
-  assert.ok(modSubs.has('nuke'));
+  const modGroups = new Map((cmdMap.get('mod').options || []).map((o) => [o.name, o]));
+  assert.equal(modGroups.size, 6, '/mod must expose 6 subcommand groups');
+  for (const grp of ['member', 'warn', 'channel', 'voice', 'xp', 'server']) {
+    assert.equal(modGroups.get(grp)?.type, 2, `/mod ${grp} must be a subcommand group (type 2)`);
+  }
+  const modTotalSubs = [...modGroups.values()].reduce((s, g) => s + (g.options || []).length, 0);
+  assert.equal(modTotalSubs, 34, `/mod must expose 34 grouped subcommands, got ${modTotalSubs}`);
   assert.ok(moduleSubs.has('report-channel') && moduleSubs.has('confess') && moduleSubs.has('qotd') && moduleSubs.has('wordchain') && moduleSubs.has('anniversary') && moduleSubs.has('xp-bonuses'));
 
   const gameSubs = new Map((cmdMap.get('game').options || []).map((o) => [o.name, o]));
@@ -298,8 +303,8 @@ async function runSmokeTest() {
   });
   const modRows = modHelp.components.slice(1).map((r) => r.toJSON());
   assert.equal(modRows.length, 3, 'Command detail view must have Category select, Command select, and Control buttons');
-  assert.equal(modRows[2].components.length, 5, '/mod (25 subs) must show Slash, Text, Prev, 1/4, Next');
-  assert.equal(modRows[2].components[3].label, '1/4');
+  assert.equal(modRows[2].components.length, 5, '/mod (34 grouped subs) must show Slash, Text, Prev, 1/5, Next');
+  assert.equal(modRows[2].components[3].label, '1/5');
   const textHelp = buildHelpPayload(mockClient, {
     mode: 'text',
     category: 'music',
@@ -1525,6 +1530,19 @@ async function runSmokeTest() {
   assert.equal(twoStep?.steps?.length, 2);
   assert.equal(twoStep?.steps?.[0]?.action, 'music_pause');
   assert.equal(twoStep?.steps?.[1]?.action, 'music_volume');
+
+  // v3.37.0: mod XP natural parser & grouped /mod slash mention formatting
+  const xpAdd = staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong tambahin xp <@123456789012345678> 500');
+  assert.equal(xpAdd?.action, 'xp_adjust');
+  assert.equal(xpAdd?.mode, 'add');
+  assert.equal(xpAdd?.amount, 500);
+  const xpRem = staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong kurangin xp <@123456789012345678> 200');
+  assert.equal(xpRem?.action, 'xp_adjust');
+  assert.equal(xpRem?.mode, 'remove');
+  assert.equal(xpRem?.amount, 200);
+  const xpReset = staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong reset xp <@123456789012345678>');
+  assert.equal(xpReset?.action, 'xp_adjust');
+  assert.equal(xpReset?.mode, 'reset');
 
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
