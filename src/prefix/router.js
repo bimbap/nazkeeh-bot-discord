@@ -8,7 +8,6 @@ const {
   claimDailyXp,
   createReminder,
   createTempBan,
-  getEarnedLevelRoles,
   getModCase,
   getModCasesByTarget,
   getRecentModCases,
@@ -25,6 +24,7 @@ const {
   updateModCaseReason,
 } = require('../db/repository');
 const { buildSelfRoleSelect } = require('../commands/roles');
+const { sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../features/leveling');
 const { buildBotContainer, buildBotMenu } = require('../commands/bot');
 const {
   buildCaseDetailContainer,
@@ -358,19 +358,32 @@ async function handlePrefixCommand(message, settings) {
       }).catch(() => {});
       return true;
     }
-    if (result.leveledUp && message.member) {
-      const rewards = await getEarnedLevelRoles(guild.id, result.level);
-      for (const reward of rewards) {
-        if (!message.member.roles.cache.has(reward.roleId)) {
-          await message.member.roles.add(reward.roleId, `Reached level ${result.level}`).catch(() => {});
-        }
-      }
+    let unlockedRoles = [];
+    if (result.leveledUp) {
+      const member = message.member || await guild.members.fetch(author.id).catch(() => null);
+      const synced = await syncMemberLevelRoles(guild, member, result.level, {
+        reason: `Reached level ${result.level}`,
+      });
+      unlockedRoles = synced.added;
+      await sendLevelUpAnnouncement({
+        guild,
+        user: author,
+        member,
+        level: result.level,
+        fallbackChannel: channel,
+        unlockedRoles,
+      });
+    }
+    const sections = [`**+${result.rewardXp} XP** · Streak \`${result.streak}d\` · Lv \`${result.level}\` · \`${result.xp.toLocaleString()} XP\``];
+    if (result.leveledUp) {
+      const bonus = unlockedRoles.length > 0 ? `\nUnlocked: ${unlockedRoles.join(', ')}` : '';
+      sections.push(`Level up: \`${result.previousLevel}\` → \`${result.level}\`${bonus}`);
     }
     const container = buildContainer({
       color: COLORS.GOLD,
       header: '## Daily Claimed',
-      sections: [`**+${result.rewardXp} XP** · Streak \`${result.streak}d\` · Lv \`${result.level}\` · \`${result.xp.toLocaleString()} XP\``],
-      footer: 'Streak bonus caps at +275 XP',
+      sections,
+      footer: 'Streak bonus caps at +430 XP',
     });
     await message.reply({
       ...v2Payload({ container }),
@@ -692,7 +705,7 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     await message.reply({
-      content: 'Use `/mod warn-list` to view warnings privately.',
+      content: 'Use `/mod warn list` to view warnings privately.',
       allowedMentions: { repliedUser: false },
     }).catch(() => {});
     return true;
@@ -883,31 +896,36 @@ async function handlePrefixCommand(message, settings) {
         : mode === 'remove' ? await adjustUserXp(guild.id, target.id, -amount)
           : await setUserXp(guild.id, target.id, mode === 'reset' ? 0 : amount);
 
-    const unlockedRoles = [];
+    const member = await guild.members.fetch(target.id).catch(() => null);
+    const { added: unlockedRoles, removed: removedRoles } = member
+      ? await syncMemberLevelRoles(guild, member, res.level, {
+        revokeAbove: mode !== 'add' || res.level < res.prevLevel,
+        reason: `XP adjusted by ${author.tag}`,
+      })
+      : { added: [], removed: [] };
+
     if (res.level > res.prevLevel) {
-      const member = await guild.members.fetch(target.id).catch(() => null);
-      const botMember = guild.members.me;
-      const rewards = await getEarnedLevelRoles(guild.id, res.level).catch(() => []);
-      for (const reward of rewards) {
-        const role = guild.roles.cache.get(reward.roleId);
-        if (
-          member &&
-          role &&
-          !role.managed &&
-          role.id !== guild.id &&
-          (!botMember || role.position < botMember.roles.highest.position) &&
-          !member.roles.cache.has(role.id)
-        ) {
-          await member.roles.add(role, `XP adjusted by ${author.tag}`).catch(() => {});
-          unlockedRoles.push(`<@&${role.id}>`);
-        }
-      }
+      await sendLevelUpAnnouncement({
+        guild,
+        user: target,
+        member,
+        level: res.level,
+        fallbackChannel: channel,
+        unlockedRoles,
+      });
     }
 
     const actionLabel = mode === 'add' ? 'XP Add' : mode === 'remove' ? 'XP Remove' : mode === 'set' ? 'XP Set' : 'XP Reset';
     const color = mode === 'add' ? COLORS.SUCCESS : mode === 'remove' ? COLORS.WARNING : mode === 'reset' ? COLORS.DANGER : COLORS.BRAND;
     const sign = res.delta >= 0 ? `+${res.delta.toLocaleString()}` : res.delta.toLocaleString();
-    const roleLine = unlockedRoles.length > 0 ? `\n**Roles Unlocked:** ${unlockedRoles.join(', ')}` : '';
+    const roleLine = [
+      unlockedRoles.length > 0 ? `\n**Roles Unlocked:** ${unlockedRoles.join(', ')}` : '',
+      removedRoles.length > 0 ? `\n**Roles Removed:** ${removedRoles.join(', ')}` : '',
+    ].join('');
+    const roleDetailParts = [];
+    if (unlockedRoles.length > 0) roleDetailParts.push(`+${unlockedRoles.length} role`);
+    if (removedRoles.length > 0) roleDetailParts.push(`-${removedRoles.length} role`);
+    const roleDetail = roleDetailParts.length > 0 ? ` · ${roleDetailParts.join(', ')}` : '';
     const container = buildContainer({
       color,
       header: `## ${actionLabel}`,
@@ -921,7 +939,7 @@ async function handlePrefixCommand(message, settings) {
       action: actionLabel,
       moderator: `${author} (\`${author.id}\`)`,
       target: `${target.tag} (\`${target.id}\`)`,
-      detail: `${res.prevXp.toLocaleString()} → ${res.xp.toLocaleString()} XP (Lv ${res.prevLevel} → ${res.level})`,
+      detail: `${res.prevXp.toLocaleString()} → ${res.xp.toLocaleString()} XP (Lv ${res.prevLevel} → ${res.level})${roleDetail}`,
       reason,
       color,
     });

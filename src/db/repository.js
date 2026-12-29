@@ -7,7 +7,7 @@ const { query } = require('./pool');
  */
 function xpForLevel(level) {
   const safeLevel = Math.max(0, Math.floor(Number(level) || 0));
-  return 5 * safeLevel * safeLevel + 50 * safeLevel + 100;
+  return 3 * safeLevel * safeLevel + 35 * safeLevel + 80;
 }
 
 /**
@@ -99,6 +99,7 @@ async function getGuildSettings(guildId) {
             log_message_channel_id, log_mod_channel_id, log_member_channel_id,
             log_voice_channel_id, log_server_channel_id,
             log_disabled_categories, log_ignored_channels,
+            log_voice_media_enabled, level_up_channel_id,
             updated_at
      FROM discord_bot.guild_settings
      WHERE guild_id = $1`,
@@ -491,17 +492,18 @@ async function disableWelcomeChannel(guildId) {
   return (res.rowCount || 0) > 0;
 }
 
-async function addXp(guildId, userId, deltaXp) {
+async function addXp(guildId, userId, deltaXp, { countMessage = true } = {}) {
+  const msgInc = countMessage ? 1 : 0;
   const upsert = await query(
     `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, messages_count, weekly_messages, updated_at)
-     VALUES ($1, $2, $3, 0, 1, 1, NOW())
+     VALUES ($1, $2, $3, 0, $4, $4, NOW())
      ON CONFLICT (guild_id, user_id) DO UPDATE SET
-       xp = discord_bot.user_levels.xp + EXCLUDED.xp,
-       messages_count = discord_bot.user_levels.messages_count + 1,
-       weekly_messages = discord_bot.user_levels.weekly_messages + 1,
+       xp = LEAST(10000000, discord_bot.user_levels.xp + EXCLUDED.xp),
+       messages_count = discord_bot.user_levels.messages_count + $4,
+       weekly_messages = discord_bot.user_levels.weekly_messages + $4,
        updated_at = NOW()
      RETURNING xp, level`,
-    [guildId, userId, Math.max(1, Math.floor(deltaXp))]
+    [guildId, userId, Math.max(1, Math.floor(deltaXp)), msgInc]
   );
 
   const row = upsert.rows[0];
@@ -529,22 +531,33 @@ async function addXp(guildId, userId, deltaXp) {
 }
 
 async function adjustUserXp(guildId, userId, delta) {
-  const existing = await query(
-    `SELECT xp, level FROM discord_bot.user_levels WHERE guild_id = $1 AND user_id = $2`,
-    [guildId, userId]
+  const safeDelta = Math.trunc(Number(delta) || 0);
+  const res = await query(
+    `WITH prev AS (
+       SELECT xp, level FROM discord_bot.user_levels WHERE guild_id = $1 AND user_id = $2
+     ),
+     upserted AS (
+       INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, updated_at)
+       VALUES ($1, $2, GREATEST(0, LEAST(10000000, $3::bigint)), 0, NOW())
+       ON CONFLICT (guild_id, user_id) DO UPDATE SET
+         xp = GREATEST(0, LEAST(10000000, discord_bot.user_levels.xp + $3::bigint)),
+         updated_at = NOW()
+       RETURNING xp, level
+     )
+     SELECT COALESCE((SELECT xp FROM prev), 0) AS prev_xp,
+            COALESCE((SELECT level FROM prev), 0) AS prev_level,
+            upserted.xp AS next_xp
+     FROM upserted`,
+    [guildId, userId, safeDelta]
   );
-  const prevXp = Number(existing.rows[0]?.xp || 0);
-  const prevLevel = Number(existing.rows[0]?.level || 0);
-  const nextXp = Math.max(0, Math.min(10_000_000, prevXp + Math.trunc(Number(delta) || 0)));
+  const row = res.rows[0];
+  const prevXp = Number(row?.prev_xp || 0);
+  const prevLevel = Number(row?.prev_level || 0);
+  const nextXp = Number(row?.next_xp || 0);
   const derived = calculateLevelFromXp(nextXp);
   await query(
-    `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, updated_at)
-     VALUES ($1, $2, $3, $4, NOW())
-     ON CONFLICT (guild_id, user_id) DO UPDATE SET
-       xp = EXCLUDED.xp,
-       level = EXCLUDED.level,
-       updated_at = NOW()`,
-    [guildId, userId, nextXp, derived.level]
+    `UPDATE discord_bot.user_levels SET level = $3, updated_at = NOW() WHERE guild_id = $1 AND user_id = $2`,
+    [guildId, userId, derived.level]
   );
   return {
     prevXp,
@@ -553,26 +566,38 @@ async function adjustUserXp(guildId, userId, delta) {
     level: derived.level,
     delta: nextXp - prevXp,
     leveledUp: derived.level > prevLevel,
+    leveledDown: derived.level < prevLevel,
   };
 }
 
 async function setUserXp(guildId, userId, exactXp) {
-  const existing = await query(
-    `SELECT xp, level FROM discord_bot.user_levels WHERE guild_id = $1 AND user_id = $2`,
-    [guildId, userId]
+  const nextTarget = Math.max(0, Math.min(10_000_000, Math.trunc(Number(exactXp) || 0)));
+  const res = await query(
+    `WITH prev AS (
+       SELECT xp, level FROM discord_bot.user_levels WHERE guild_id = $1 AND user_id = $2
+     ),
+     upserted AS (
+       INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, updated_at)
+       VALUES ($1, $2, $3::bigint, 0, NOW())
+       ON CONFLICT (guild_id, user_id) DO UPDATE SET
+         xp = $3::bigint,
+         updated_at = NOW()
+       RETURNING xp, level
+     )
+     SELECT COALESCE((SELECT xp FROM prev), 0) AS prev_xp,
+            COALESCE((SELECT level FROM prev), 0) AS prev_level,
+            upserted.xp AS next_xp
+     FROM upserted`,
+    [guildId, userId, nextTarget]
   );
-  const prevXp = Number(existing.rows[0]?.xp || 0);
-  const prevLevel = Number(existing.rows[0]?.level || 0);
-  const nextXp = Math.max(0, Math.min(10_000_000, Math.trunc(Number(exactXp) || 0)));
+  const row = res.rows[0];
+  const prevXp = Number(row?.prev_xp || 0);
+  const prevLevel = Number(row?.prev_level || 0);
+  const nextXp = Number(row?.next_xp || 0);
   const derived = calculateLevelFromXp(nextXp);
   await query(
-    `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, updated_at)
-     VALUES ($1, $2, $3, $4, NOW())
-     ON CONFLICT (guild_id, user_id) DO UPDATE SET
-       xp = EXCLUDED.xp,
-       level = EXCLUDED.level,
-       updated_at = NOW()`,
-    [guildId, userId, nextXp, derived.level]
+    `UPDATE discord_bot.user_levels SET level = $3, updated_at = NOW() WHERE guild_id = $1 AND user_id = $2`,
+    [guildId, userId, derived.level]
   );
   return {
     prevXp,
@@ -581,6 +606,7 @@ async function setUserXp(guildId, userId, exactXp) {
     level: derived.level,
     delta: nextXp - prevXp,
     leveledUp: derived.level > prevLevel,
+    leveledDown: derived.level < prevLevel,
   };
 }
 
@@ -646,67 +672,73 @@ async function getLeaderboard(guildId, limit = 10) {
     rank: index + 1,
     userId: row.user_id,
     xp: Number(row.xp),
-    level: Number(row.level),
+    level: calculateLevelFromXp(Number(row.xp)).level,
     messagesCount: Number(row.messages_count),
   }));
 }
 
 function calculateDailyReward(nextStreak) {
   const capped = Math.min(Math.max(1, Math.floor(Number(nextStreak) || 1)), 7);
-  return 100 + capped * 25;
+  return 150 + capped * 40;
 }
 
 const DAILY_COOLDOWN_MS = 20 * 60 * 60 * 1000;
 const DAILY_STREAK_GRACE_MS = 48 * 60 * 60 * 1000;
 
 async function claimDailyXp(guildId, userId) {
-  const existingRes = await query(
-    `SELECT xp, level, daily_streak, last_daily_at
-     FROM discord_bot.user_levels
-     WHERE guild_id = $1 AND user_id = $2`,
+  const streakExpr = `CASE
+    WHEN discord_bot.user_levels.last_daily_at IS NOT NULL
+         AND (NOW() - discord_bot.user_levels.last_daily_at) <= INTERVAL '48 hours'
+    THEN discord_bot.user_levels.daily_streak + 1
+    ELSE 1
+  END`;
+
+  const res = await query(
+    `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, daily_streak, last_daily_at, updated_at)
+     VALUES ($1, $2, 190, 0, 1, NOW(), NOW())
+     ON CONFLICT (guild_id, user_id) DO UPDATE SET
+       daily_streak = ${streakExpr},
+       xp = LEAST(10000000, discord_bot.user_levels.xp + (150 + LEAST(7, GREATEST(1, ${streakExpr})) * 40)),
+       last_daily_at = NOW(),
+       updated_at = NOW()
+     WHERE discord_bot.user_levels.last_daily_at IS NULL
+        OR (NOW() - discord_bot.user_levels.last_daily_at) >= INTERVAL '20 hours'
+     RETURNING xp, level, daily_streak`,
     [guildId, userId]
   );
 
-  const now = Date.now();
-  const row = existingRes.rows[0];
-  let nextStreak = 1;
-
-  if (row?.last_daily_at) {
-    const lastTs = new Date(row.last_daily_at).getTime();
-    const elapsed = now - lastTs;
-    if (elapsed < DAILY_COOLDOWN_MS) {
-      return {
-        claimed: false,
-        nextClaimAt: new Date(lastTs + DAILY_COOLDOWN_MS),
-        streak: Number(row.daily_streak) || 0,
-      };
-    }
-    if (elapsed <= DAILY_STREAK_GRACE_MS) {
-      nextStreak = (Number(row.daily_streak) || 0) + 1;
-    }
+  if (res.rows.length === 0) {
+    const existingRes = await query(
+      `SELECT daily_streak, last_daily_at FROM discord_bot.user_levels WHERE guild_id = $1 AND user_id = $2`,
+      [guildId, userId]
+    );
+    const existing = existingRes.rows[0];
+    const lastTs = existing?.last_daily_at ? new Date(existing.last_daily_at).getTime() : Date.now();
+    return {
+      claimed: false,
+      nextClaimAt: new Date(lastTs + DAILY_COOLDOWN_MS),
+      streak: Number(existing?.daily_streak) || 0,
+    };
   }
 
-  const rewardXp = calculateDailyReward(nextStreak);
-  const previousLevel = row ? Number(row.level) : 0;
-  const totalXp = (row ? Number(row.xp) : 0) + rewardXp;
+  const row = res.rows[0];
+  const streak = Number(row.daily_streak) || 1;
+  const rewardXp = calculateDailyReward(streak);
+  const previousLevel = Number(row.level) || 0;
+  const totalXp = Number(row.xp) || 0;
   const derived = calculateLevelFromXp(totalXp);
 
-  await query(
-    `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, daily_streak, last_daily_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
-     ON CONFLICT (guild_id, user_id) DO UPDATE SET
-       xp = $3,
-       level = $4,
-       daily_streak = $5,
-       last_daily_at = NOW(),
-       updated_at = NOW()`,
-    [guildId, userId, totalXp, derived.level, nextStreak]
-  );
+  if (derived.level !== previousLevel) {
+    await query(
+      `UPDATE discord_bot.user_levels SET level = $3, updated_at = NOW() WHERE guild_id = $1 AND user_id = $2`,
+      [guildId, userId, derived.level]
+    );
+  }
 
   return {
     claimed: true,
     rewardXp,
-    streak: nextStreak,
+    streak,
     xp: totalXp,
     level: derived.level,
     previousLevel,
@@ -1523,21 +1555,30 @@ async function addVoiceXp(guildId, userId, deltaXp, deltaMinutes) {
     `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, voice_minutes, updated_at)
      VALUES ($1, $2, $3, 0, $4, NOW())
      ON CONFLICT (guild_id, user_id) DO UPDATE SET
-       xp = discord_bot.user_levels.xp + EXCLUDED.xp,
+       xp = LEAST(10000000, discord_bot.user_levels.xp + EXCLUDED.xp),
        voice_minutes = discord_bot.user_levels.voice_minutes + EXCLUDED.voice_minutes,
        updated_at = NOW()
      RETURNING xp, level`,
     [guildId, userId, Math.max(1, Math.floor(deltaXp)), Math.max(1, Math.floor(deltaMinutes))]
   );
   const row = upsert.rows[0];
-  const derived = calculateLevelFromXp(Number(row.xp));
-  if (derived.level > Number(row.level)) {
+  const previousLevel = Number(row.level);
+  const totalXp = Number(row.xp);
+  const derived = calculateLevelFromXp(totalXp);
+  if (derived.level > previousLevel) {
     await query(
       `UPDATE discord_bot.user_levels SET level = $3, updated_at = NOW() WHERE guild_id = $1 AND user_id = $2`,
       [guildId, userId, derived.level]
     );
   }
-  return derived;
+  return {
+    xp: totalXp,
+    level: derived.level,
+    previousLevel,
+    leveledUp: derived.level > previousLevel,
+    xpIntoLevel: derived.xpIntoLevel,
+    xpNeededForNext: derived.xpNeededForNext,
+  };
 }
 
 async function getVoiceXpGuildIds() {
@@ -1661,16 +1702,18 @@ async function clearGuildChannelReferences(guildId, channelId) {
         (col) => `${col} = CASE WHEN ${col} = $2 THEN NULL ELSE ${col} END`
       );
       assignments.push(`music_channel_message_id = CASE WHEN music_channel_id = $2 THEN NULL ELSE music_channel_message_id END`);
+      const params = [guildId, cid];
       if (hadIgnored) {
         const filtered = ignoredList.filter((id) => id !== cid);
-        assignments.push(`log_ignored_channels = '${JSON.stringify(filtered)}'::jsonb`);
+        params.push(JSON.stringify(filtered));
+        assignments.push(`log_ignored_channels = $${params.length}::jsonb`);
       }
       await query(
         `UPDATE discord_bot.guild_settings
          SET ${assignments.join(',\n             ')},
              updated_at = NOW()
          WHERE guild_id = $1`,
-        [guildId, cid]
+        params
       );
     }
   }

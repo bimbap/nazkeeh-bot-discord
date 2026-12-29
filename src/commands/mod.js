@@ -11,12 +11,12 @@ const {
   adjustUserXp,
   clearWarnings,
   createTempBan,
-  getEarnedLevelRoles,
   getWarningCount,
   getWarnings,
   setUserXp,
 } = require('../db/repository');
 const { logModAction } = require('../features/auditLog');
+const { sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../features/leveling');
 const { getCachedGuildSettings } = require('../social/cache');
 const { checkModHierarchy } = require('../utils/permissions');
 const { buildNukeConfirmPayload, validateNukeTarget } = require('../features/channelNuke');
@@ -390,29 +390,34 @@ module.exports = {
         color = COLORS.DANGER;
       }
 
-      const unlockedRoles = [];
+      const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+      const { added: unlockedRoles, removed: removedRoles } = member
+        ? await syncMemberLevelRoles(interaction.guild, member, res.level, {
+          revokeAbove: mode !== 'add' || res.level < res.prevLevel,
+          reason: `XP adjusted by ${interaction.user.tag}`,
+        })
+        : { added: [], removed: [] };
+
       if (res.level > res.prevLevel) {
-        const member = await interaction.guild.members.fetch(target.id).catch(() => null);
-        const botMember = interaction.guild.members.me;
-        const rewards = await getEarnedLevelRoles(interaction.guildId, res.level).catch(() => []);
-        for (const reward of rewards) {
-          const role = interaction.guild.roles.cache.get(reward.roleId);
-          if (
-            member &&
-            role &&
-            !role.managed &&
-            role.id !== interaction.guildId &&
-            (!botMember || role.position < botMember.roles.highest.position) &&
-            !member.roles.cache.has(role.id)
-          ) {
-            await member.roles.add(role, `XP adjusted by ${interaction.user.tag}`).catch(() => {});
-            unlockedRoles.push(`<@&${role.id}>`);
-          }
-        }
+        await sendLevelUpAnnouncement({
+          guild: interaction.guild,
+          user: target,
+          member,
+          level: res.level,
+          fallbackChannel: interaction.channel,
+          unlockedRoles,
+        });
       }
 
       const sign = res.delta >= 0 ? `+${res.delta.toLocaleString()}` : res.delta.toLocaleString();
-      const roleLine = unlockedRoles.length > 0 ? `\n**Roles Unlocked:** ${unlockedRoles.join(', ')}` : '';
+      const roleLine = [
+        unlockedRoles.length > 0 ? `\n**Roles Unlocked:** ${unlockedRoles.join(', ')}` : '',
+        removedRoles.length > 0 ? `\n**Roles Removed:** ${removedRoles.join(', ')}` : '',
+      ].join('');
+      const roleDetailParts = [];
+      if (unlockedRoles.length > 0) roleDetailParts.push(`+${unlockedRoles.length} role`);
+      if (removedRoles.length > 0) roleDetailParts.push(`-${removedRoles.length} role`);
+      const roleDetail = roleDetailParts.length > 0 ? ` · ${roleDetailParts.join(', ')}` : '';
       const container = buildContainer({
         color,
         header: `## ${actionLabel}`,
@@ -426,7 +431,7 @@ module.exports = {
         action: actionLabel,
         moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
         target: `${target.tag} (\`${target.id}\`)`,
-        detail: `${res.prevXp.toLocaleString()} → ${res.xp.toLocaleString()} XP (Lv ${res.prevLevel} → ${res.level})`,
+        detail: `${res.prevXp.toLocaleString()} → ${res.xp.toLocaleString()} XP (Lv ${res.prevLevel} → ${res.level})${roleDetail}`,
         reason,
         color,
       });

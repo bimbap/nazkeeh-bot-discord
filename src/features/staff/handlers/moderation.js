@@ -6,11 +6,11 @@ const {
   adjustUserXp,
   clearWarnings,
   createTempBan,
-  getEarnedLevelRoles,
   getWarnings,
   setUserXp,
 } = require('../../../db/repository');
 const { logModAction } = require('../../auditLog');
+const { sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../../leveling');
 const { checkModHierarchy } = require('../../../utils/permissions');
 const { COLORS } = require('../../../ui/v2');
 const { resolveGuildChannel, resolveGuildMember } = require('../parser');
@@ -50,28 +50,42 @@ async function executeModerationAction({
       mode === 'add' ? await adjustUserXp(guild.id, targetMember.id, amt)
         : mode === 'remove' ? await adjustUserXp(guild.id, targetMember.id, -amt)
           : await setUserXp(guild.id, targetMember.id, mode === 'reset' ? 0 : amt);
-    const unlockedRoles = [];
-    if (res.level > res.prevLevel) {
-      const botMember = guild.members?.me;
-      const rewards = await getEarnedLevelRoles(guild.id, res.level).catch(() => []);
-      for (const reward of rewards) {
-        const role = guild.roles.cache.get(reward.roleId);
-        if (role && !role.managed && role.id !== guild.id && (!botMember || role.position < botMember.roles.highest.position) && !targetMember.roles.cache.has(role.id)) {
-          await targetMember.roles.add(role, `XP adjusted by ${message.author.tag}`).catch(() => {});
-          unlockedRoles.push(`<@&${role.id}>`);
-        }
+    const { added: unlockedRoles, removed: removedRoles } = await syncMemberLevelRoles(
+      guild,
+      targetMember,
+      res.level,
+      {
+        revokeAbove: mode !== 'add' || res.level < res.prevLevel,
+        reason: `XP adjusted by ${message.author.tag}`,
       }
+    );
+    if (res.level > res.prevLevel) {
+      await sendLevelUpAnnouncement({
+        guild,
+        user: targetMember.user,
+        member: targetMember,
+        level: res.level,
+        fallbackChannel: message.channel,
+        unlockedRoles,
+      });
     }
     const actionLabel = mode === 'add' ? 'XP Add' : mode === 'remove' ? 'XP Remove' : mode === 'set' ? 'XP Set' : 'XP Reset';
     const color = mode === 'add' ? COLORS.SUCCESS : mode === 'remove' ? COLORS.WARNING : mode === 'reset' ? COLORS.DANGER : COLORS.BRAND;
     const sign = res.delta >= 0 ? `+${res.delta.toLocaleString()}` : res.delta.toLocaleString();
-    const roleLine = unlockedRoles.length > 0 ? `\n**Roles Unlocked:** ${unlockedRoles.join(', ')}` : '';
+    const roleLine = [
+      unlockedRoles.length > 0 ? `\n**Roles Unlocked:** ${unlockedRoles.join(', ')}` : '',
+      removedRoles.length > 0 ? `\n**Roles Removed:** ${removedRoles.join(', ')}` : '',
+    ].join('');
+    const roleDetailParts = [];
+    if (unlockedRoles.length > 0) roleDetailParts.push(`+${unlockedRoles.length} role`);
+    if (removedRoles.length > 0) roleDetailParts.push(`-${removedRoles.length} role`);
+    const roleDetail = roleDetailParts.length > 0 ? ` · ${roleDetailParts.join(', ')}` : '';
     void logModAction(guild, {
       action: actionLabel,
       moderator: `${message.author}`,
       target: `${targetMember.user.tag} (<@${targetMember.id}>)`,
       targetUser: targetMember.user,
-      detail: `${res.prevXp.toLocaleString()} → ${res.xp.toLocaleString()} XP (Lv ${res.prevLevel} → ${res.level})`,
+      detail: `${res.prevXp.toLocaleString()} → ${res.xp.toLocaleString()} XP (Lv ${res.prevLevel} → ${res.level})${roleDetail}`,
       reason,
       color,
     });

@@ -1000,12 +1000,12 @@ async function runSmokeTest() {
   const winners = pickUniqueWinners(['u1', 'u1', 'u2', 'u3'], 2);
   assert.equal(new Set(winners).size, 2);
 
-  // XP & Daily math
-  assert.equal(xpForLevel(0), 100);
-  assert.equal(xpForLevel(1), 155);
-  assert.deepEqual(calculateLevelFromXp(255), { level: 2, xpIntoLevel: 0, xpNeededForNext: 220 });
-  assert.equal(calculateDailyReward(1), 125);
-  assert.equal(calculateDailyReward(7), 275);
+  // XP & Daily math (v3.37.1 faster pacing: 3L² + 35L + 80, daily 150 + streak*40)
+  assert.equal(xpForLevel(0), 80);
+  assert.equal(xpForLevel(1), 118);
+  assert.deepEqual(calculateLevelFromXp(198), { level: 2, xpIntoLevel: 0, xpNeededForNext: 162 });
+  assert.equal(calculateDailyReward(1), 190);
+  assert.equal(calculateDailyReward(7), 430);
   assert.equal(formatDuration(3661), '1:01:01');
   const bar = buildProgressBar(50, 100);
   assert.equal(bar.length, 10);
@@ -1543,6 +1543,39 @@ async function runSmokeTest() {
   const xpReset = staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong reset xp <@123456789012345678>');
   assert.equal(xpReset?.action, 'xp_adjust');
   assert.equal(xpReset?.mode, 'reset');
+
+  // v3.37.1: XP/DB fixes, unified leveling helper, natural parser & stale hints
+  const xpAddAmtFirst = staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong tambahin 500 xp ke <@123456789012345678>');
+  assert.equal(xpAddAmtFirst?.action, 'xp_adjust');
+  assert.equal(xpAddAmtFirst?.mode, 'add');
+  assert.equal(xpAddAmtFirst?.amount, 500);
+  const xpGive = staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong kasih 1000 xp buat <@123456789012345678>');
+  assert.equal(xpGive?.action, 'xp_adjust');
+  assert.equal(xpGive?.mode, 'add');
+  assert.equal(xpGive?.amount, 1000);
+  const xpRemAmtFirst = staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong kurangin 200 xp <@123456789012345678>');
+  assert.equal(xpRemAmtFirst?.action, 'xp_adjust');
+  assert.equal(xpRemAmtFirst?.mode, 'remove');
+  assert.equal(xpRemAmtFirst?.amount, 200);
+  const xpSelf = staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong tambahin xp gua 500', { client: { user: { id: '999999999999999999' } }, mentions: { users: new Map() } });
+  assert.equal(xpSelf?.action, 'xp_adjust');
+  assert.equal(xpSelf?.targetUserRef, 'self');
+  assert.equal(xpSelf?.amount, 500);
+
+  const levelingMod = require('../src/features/leveling');
+  assert.equal(typeof levelingMod.syncMemberLevelRoles, 'function');
+  assert.equal(typeof levelingMod.sendLevelUpAnnouncement, 'function');
+
+  const repoSrcV3371 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'db', 'repository.js'), 'utf8');
+  const getSettingsBlock = repoSrcV3371.slice(repoSrcV3371.indexOf('async function getGuildSettings'), repoSrcV3371.indexOf('async function setCommandPrefix'));
+  assert.ok(getSettingsBlock.includes('level_up_channel_id'), 'getGuildSettings must select level_up_channel_id');
+  assert.ok(getSettingsBlock.includes('log_voice_media_enabled'), 'getGuildSettings must select log_voice_media_enabled');
+  assert.ok(!repoSrcV3371.includes("log_ignored_channels = '${JSON.stringify"), 'clearGuildChannelReferences must parameterize log_ignored_channels');
+
+  const suggestSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'suggest.js'), 'utf8');
+  const routerSrcV3371 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'prefix', 'router.js'), 'utf8');
+  assert.ok(!suggestSrc.includes('/modules suggest-set'), 'stale /modules suggest-set hint');
+  assert.ok(!routerSrcV3371.includes('/mod warn-list'), 'stale /mod warn-list hint');
 
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }

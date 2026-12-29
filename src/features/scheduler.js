@@ -13,6 +13,7 @@ const {
   getQotdGuildsDue,
   getVoiceXpGuildIds,
   getWeeklyTopChatters,
+  isXpChannelIgnored,
   markAnniversaryPosted,
   markBirthdayWished,
   markQotdPosted,
@@ -21,7 +22,9 @@ const {
   resetWeeklyMessages,
 } = require('../db/repository');
 const { logModAction } = require('./auditLog');
+const { sendLevelUpAnnouncement, syncMemberLevelRoles } = require('./leveling');
 const { getWibDateKey, postQotdForGuild } = require('./qotd');
+const { getCachedGuildSettings } = require('../social/cache');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const CHECK_INTERVAL_MS = 30_000;
@@ -228,18 +231,38 @@ function startVoiceXpScheduler(client) {
     voicePolling = true;
     try {
       const guildIds = await getVoiceXpGuildIds();
+      const wibDay = new Date(Date.now() + 7 * 3600_000).getUTCDay();
+      const isWeekend = wibDay === 0 || wibDay === 6;
       for (const guildId of guildIds) {
         const guild = client.guilds.cache.get(guildId);
         if (!guild) continue;
+        const settings = await getCachedGuildSettings(guildId).catch(() => null);
+        const deltaXp = settings?.weekend_double_xp && isWeekend ? 60 : 30;
         for (const channel of guild.channels.cache.values()) {
           if (!channel.isVoiceBased() || channel.id === guild.afkChannelId) continue;
+          const ignored = await isXpChannelIgnored(guildId, channel.id).catch(() => false);
+          if (ignored) continue;
           const humans = [...channel.members.values()].filter((m) => !m.user.bot);
           if (humans.length < 2) continue;
           for (const member of humans) {
             if (member.voice?.selfMute || member.voice?.selfDeaf || member.voice?.serverMute || member.voice?.serverDeaf) {
               continue;
             }
-            await addVoiceXp(guildId, member.id, 10, 5).catch(() => {});
+            const res = await addVoiceXp(guildId, member.id, deltaXp, 5).catch(() => null);
+            if (res?.leveledUp) {
+              const { added } = await syncMemberLevelRoles(guild, member, res.level, {
+                reason: `Reached level ${res.level} via voice`,
+              });
+              await sendLevelUpAnnouncement({
+                guild,
+                user: member.user,
+                member,
+                level: res.level,
+                fallbackChannel: channel.isTextBased() ? channel : null,
+                settings,
+                unlockedRoles: added,
+              });
+            }
           }
         }
       }

@@ -49,7 +49,7 @@ module.exports = {
       const settings = await getCachedGuildSettings(interaction.guildId);
       if (!settings?.suggest_channel_id) {
         await interaction.reply({
-          content: 'Suggestions are disabled. Ask staff to run `/modules suggest-set`.',
+          content: 'Suggestions are disabled. Ask staff to run `/modules suggest`.',
           flags: EPHEMERAL,
         });
         return;

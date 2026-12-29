@@ -1,12 +1,11 @@
 'use strict';
 
-const { AttachmentBuilder, PermissionFlagsBits, Events } = require('discord.js');
+const { PermissionFlagsBits, Events } = require('discord.js');
 const { config } = require('../config');
 const {
   addXp,
   clearAfk,
   getAfkUsers,
-  getEarnedLevelRoles,
   isXpChannelIgnored,
 } = require('../db/repository');
 const {
@@ -16,7 +15,6 @@ const {
 const {
   findMatchingCustomReply,
   generateAmbientReply,
-  generateLevelUpMessage,
   generateMentionReply,
   matchesAmbientGreeting,
 } = require('../social/persona');
@@ -36,7 +34,7 @@ const { handleStaffOrderMessage, isStaffOrderTrigger } = require('../features/st
 const { isLogChannelOrIgnored, logHoneypotTrigger, logModAction } = require('../features/auditLog');
 const { cacheMessage } = require('../features/messageCache');
 const { processHighlights, recordChannelActivity } = require('../features/highlights');
-const { pickLevelRingHex, renderLevelUpCard } = require('../features/levelUpCard');
+const { sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../features/leveling');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const xpCooldowns = new Map();
@@ -261,83 +259,37 @@ async function handleChatter(message, now, settings) {
 async function announceLevelUpIfNeeded(message, result, settings = null) {
   if (!result?.leveledUp) return;
 
-  const unlockedRoles = [];
-  const rewards = await getEarnedLevelRoles(message.guild.id, result.level);
-  for (const reward of rewards) {
-    if (!message.member?.roles.cache.has(reward.roleId)) {
-      try {
-        await message.member.roles.add(reward.roleId, `Reached level ${result.level}`);
-        unlockedRoles.push(`<@&${reward.roleId}>`);
-      } catch (roleError) {
-        console.error('[xp] Failed to assign level role:', roleError.message);
-      }
-    }
-  }
-
-  let targetChannel = message.channel;
-  const configuredId = settings?.level_up_channel_id;
-  if (configuredId) {
-    const candidate = message.guild.channels.cache.get(configuredId);
-    const perms = candidate?.permissionsFor?.(message.guild.members.me);
-    if (
-      candidate &&
-      candidate.isTextBased() &&
-      perms?.has(PermissionFlagsBits.ViewChannel) &&
-      perms?.has(PermissionFlagsBits.SendMessages)
-    ) {
-      targetChannel = candidate;
-    }
-  }
-
-  const accentHex = pickLevelRingHex({
-    roleHex: message.member?.displayHexColor,
-    userId: message.author.id,
-    level: result.level,
-  });
-  const cardBuf = await renderLevelUpCard({
-    avatarUrl: message.author.displayAvatarURL({ extension: 'png', size: 128 }),
-    level: result.level,
-    accentHex,
-  }).catch(() => null);
-
-  if (cardBuf) {
-    const roleSuffix = unlockedRoles.length > 0 ? ` Unlocked ${unlockedRoles.join(', ')}` : '';
-    const content = targetChannel.id === message.channel.id
-      ? `**${message.author.username}** just advanced to level **${result.level}**!${roleSuffix}`
-      : `<@${message.author.id}> just advanced to level **${result.level}**!${roleSuffix}`;
-    await targetChannel.send({
-      content,
-      files: [new AttachmentBuilder(cardBuf, { name: 'level-up.png' })],
-      allowedMentions: { parse: [], users: [message.author.id] },
-    }).catch(() => {});
-    return;
-  }
-
-  const announcement = generateLevelUpMessage(
-    `${message.author}`,
+  const { added: unlockedRoles } = await syncMemberLevelRoles(
+    message.guild,
+    message.member,
     result.level,
-    unlockedRoles,
-    message.channel.id
+    { reason: `Reached level ${result.level}` }
   );
-  await targetChannel.send({
-    content: announcement,
-    allowedMentions: { parse: [], users: [message.author.id] },
-  }).catch(() => {});
+
+  await sendLevelUpAnnouncement({
+    guild: message.guild,
+    user: message.author,
+    member: message.member,
+    level: result.level,
+    fallbackChannel: message.channel,
+    settings,
+    unlockedRoles,
+  });
 }
 
 async function handleXp(message, now, settings) {
   const cooldownKey = `${message.guild.id}:${message.author.id}`;
   if (now < (xpCooldowns.get(cooldownKey) || 0)) return;
 
-  xpCooldowns.set(cooldownKey, now + config.xpCooldownMs);
-  pruneMap(xpCooldowns, now);
-
   const ignored = await isXpChannelIgnored(message.guild.id, message.channel.id);
   if (ignored) return;
 
+  xpCooldowns.set(cooldownKey, now + config.xpCooldownMs);
+  pruneMap(xpCooldowns, now);
+
   const wibDay = new Date(now + 7 * 3600_000).getUTCDay();
   const isWeekend = wibDay === 0 || wibDay === 6;
-  let deltaXp = Math.floor(Math.random() * 11) + 15; // 15-25 XP per eligible message
+  let deltaXp = Math.floor(Math.random() * 16) + 25; // 25-40 XP per eligible message
   if (settings?.weekend_double_xp && isWeekend) deltaXp *= 2;
 
   const result = await addXp(message.guild.id, message.author.id, deltaXp);
@@ -357,7 +309,7 @@ async function handleGgRewards(message, now, settings) {
   ggCooldowns.set(key, now + GG_COOLDOWN_MS);
   pruneMap(ggCooldowns, now);
 
-  const result = await addXp(message.guild.id, message.author.id, 10);
+  const result = await addXp(message.guild.id, message.author.id, 25, { countMessage: false });
   await message.react('🎉').catch(() => {});
   await announceLevelUpIfNeeded(message, result, settings);
 }

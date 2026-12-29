@@ -608,7 +608,7 @@ function parseStaffOrderLocal(rawText, message = null) {
     const reasonMatch = cmd.match(/\b(?:alasan|reason)\s+(.+)$/i);
     return { action: 'channel_nuke', channelRef, reason: reasonMatch?.[1]?.trim() || 'Channel nuke' };
   }
-  if (/\b(?:tambah(?:in|kan)?|add|kasih|kurang(?:in|i)?|potong|remove|set|ubah|reset|hapus)\s+xp\b|\bxp\s+(?:add|remove|set|reset)\b/i.test(cmd)) {
+  if (/\b(?:tambah(?:in|kan)?|add|kasih|beri|kurang(?:in|i)?|potong|remove|set|ubah|reset|hapus)\s+(?:\d{1,8}\s+)?xp\b|\bxp\s+(?:add|remove|set|reset)\b/i.test(cmd)) {
     let mode = 'add';
     if (/\b(?:kurang(?:in|i)?|potong|remove)\b/i.test(cmd)) mode = 'remove';
     else if (/\b(?:reset|hapus)\b/i.test(cmd)) mode = 'reset';
@@ -617,10 +617,14 @@ function parseStaffOrderLocal(rawText, message = null) {
     const amtMatch = strippedNums.match(/\b(\d{1,8})\b/);
     const amount = mode === 'reset' ? 0 : (amtMatch ? Number.parseInt(amtMatch[1], 10) : 0);
     const reasonMatch = cmd.match(/\b(?:alasan|reason)\s+(.+)$/i);
+    const targetUserRef = !targetUserId && /\b(?:gua|gue|gw|aku|saya|me|self|diri\s+sendiri)\b/i.test(strippedNums)
+      ? 'self'
+      : null;
     return {
       action: 'xp_adjust',
       mode,
       targetUserId: targetUserId || null,
+      targetUserRef,
       amount,
       reason: reasonMatch?.[1]?.trim() || 'Moderator XP adjustment',
     };

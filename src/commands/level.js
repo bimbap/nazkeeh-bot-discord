@@ -7,12 +7,12 @@ const {
 } = require('discord.js');
 const {
   claimDailyXp,
-  getEarnedLevelRoles,
   getLeaderboard,
   getLevelRoles,
   getUserLevel,
   getXpIgnoredChannels,
 } = require('../db/repository');
+const { sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../features/leveling');
 const { buildUserLevelContainer } = require('./user');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -109,19 +109,21 @@ module.exports = {
         return;
       }
 
-      const unlockedRoles = [];
-      if (result.leveledUp && interaction.member) {
-        const rewards = await getEarnedLevelRoles(interaction.guildId, result.level);
-        for (const reward of rewards) {
-          if (!interaction.member.roles.cache.has(reward.roleId)) {
-            try {
-              await interaction.member.roles.add(reward.roleId, `Reached level ${result.level}`);
-              unlockedRoles.push(`<@&${reward.roleId}>`);
-            } catch (error) {
-              console.error('[daily] Role assign error:', error.message);
-            }
-          }
-        }
+      let unlockedRoles = [];
+      if (result.leveledUp) {
+        const member = interaction.member || await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+        const synced = await syncMemberLevelRoles(interaction.guild, member, result.level, {
+          reason: `Reached level ${result.level}`,
+        });
+        unlockedRoles = synced.added;
+        await sendLevelUpAnnouncement({
+          guild: interaction.guild,
+          user: interaction.user,
+          member,
+          level: result.level,
+          fallbackChannel: interaction.channel,
+          unlockedRoles,
+        });
       }
 
       const sections = [
@@ -136,7 +138,7 @@ module.exports = {
         color: COLORS.GOLD,
         header: '## Daily Claimed',
         sections,
-        footer: 'Streak bonus caps at +275 XP',
+        footer: 'Streak bonus caps at +430 XP',
       });
       await interaction.editReply(v2Payload({ container }));
       return;
