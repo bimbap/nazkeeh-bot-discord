@@ -404,6 +404,14 @@ async function swapReaction(message, removeEmojis = [], addEmoji = null) {
   }
 }
 
+function queueItemReaction(item, removeEmojis = [], addEmoji = null) {
+  if (!item?.sourceMessage) return Promise.resolve();
+  item._reactChain = (item._reactChain || Promise.resolve())
+    .then(() => swapReaction(item.sourceMessage, removeEmojis, addEmoji))
+    .catch(() => {});
+  return item._reactChain;
+}
+
 async function drainTtsQueue(state) {
   if (state.speaking) return;
   state.speaking = true;
@@ -412,23 +420,17 @@ async function drainTtsQueue(state) {
   try {
     while (state.queue.length > 0 && state.connection && state.player) {
       const item = state.queue.shift();
-      if (item.sourceMessage) {
-        void swapReaction(item.sourceMessage, ['🕒'], '🗣️');
-      }
+      await queueItemReaction(item, ['🕒'], '🗣️');
       try {
         const buffer = await synthesizeTtsBuffer(item.text, item.voiceKey);
         if (!state.connection || !state.player) break;
         const voice = TTS_VOICES[item.voiceKey] || TTS_VOICES[DEFAULT_VOICE_KEY];
         console.log(`[tts:${state.guildId}] Speaking (${buffer.length}B, ${item.voiceKey})`);
         await playBufferThroughFfmpeg(state, buffer, { maleShift: Boolean(voice.maleShift) });
-        if (item.sourceMessage) {
-          void swapReaction(item.sourceMessage, ['🕒', '🗣️'], '✅');
-        }
+        await queueItemReaction(item, ['🕒', '🗣️'], '✅');
       } catch (err) {
         console.warn(`[tts:${state.guildId}] Synthesis/playback error:`, err?.message || err);
-        if (item.sourceMessage) {
-          void swapReaction(item.sourceMessage, ['🕒', '🗣️'], '❌');
-        }
+        await queueItemReaction(item, ['🕒', '🗣️'], '❌');
       }
     }
   } finally {
@@ -463,7 +465,9 @@ async function speakInVoice({ guild, voiceChannel, text, voiceKey = null, source
     const musicManager = require('../music/manager');
     const musicQueue = musicManager.getQueue(guild.id);
     if (musicQueue?.current) {
-      state.queue.push({ text: clean, voiceKey: chosenVoice, sourceMessage });
+      const item = { text: clean, voiceKey: chosenVoice, sourceMessage };
+      state.queue.push(item);
+      if (sourceMessage) queueItemReaction(item, [], '🕒');
       return {
         ok: true,
         deferred: true,
@@ -572,10 +576,7 @@ async function handleTtsChannelMessage(message, settings) {
     voiceKey: state?.voiceKey || DEFAULT_VOICE_KEY,
     sourceMessage: message,
   });
-  if (res.ok) {
-    await message.react(res.deferred ? '🕒' : '🗣️').catch(() => {});
-  }
-  return true;
+  return Boolean(res.ok);
 }
 
 function handleTtsVoiceStateUpdate(oldState, newState) {

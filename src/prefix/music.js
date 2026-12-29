@@ -291,14 +291,12 @@ async function handleMusicPrefixCommand({ message, guild, channel, author, comma
       return true;
     }
     if (res.deferred) {
-      await message.react('🕒').catch(() => {});
       await message.reply({
         content: 'Queued for TTS — will be spoken automatically after music finishes.',
         allowedMentions: { parse: [], repliedUser: false },
       }).catch(() => {});
       return true;
     }
-    await message.react('🗣️').catch(() => {});
     return true;
   }
 

@@ -341,7 +341,6 @@ async function executeCommunityAction({
 
     const res = await speakInVoice({ guild, voiceChannel: targetVc, text: String(parsed.text || '').trim(), sourceMessage: message });
     if (!res?.ok) return { handled: true, result: respond('TTS Failed', res?.error || 'Gagal memutar TTS.', COLORS.WARNING) };
-    if (res.deferred) await message.react('🕒').catch(() => {});
     return { handled: true, result: respond('TTS Spoken', res.deferred ? `Diantrekan setelah musik selesai (queue \`#${res.queued}\`).` : `Membacakan di <#${targetVc.id}>.`) };
   }
 

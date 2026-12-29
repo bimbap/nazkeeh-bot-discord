@@ -208,7 +208,7 @@ function findFuzzyMatch(pool, query, getName) {
 function hasStaffActionHint(text) {
   const str = String(text || '');
   if (/<#\d{17,20}>|<@!?\d{17,20}>|<@&\d{17,20}>/.test(str)) return true;
-  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|duplikat|salin|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|chatter|prefix|tag|remind|ingetin|musik|music|lagu|setel|putar|play|skip|next|pause|resume|jeda|stop|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
+  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|duplikat|salin|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|nyalain|hidupin|aktifin|matiin|nonaktifin|voice\s*media|stream|kamera|camera|chatter|prefix|tag|remind|ingetin|musik|music|lagu|setel|putar|play|skip|next|pause|resume|jeda|stop|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
 }
 
 function isAiActionPlausible(action, rawText) {
@@ -219,7 +219,7 @@ function isAiActionPlausible(action, rawText) {
     return /\b(?:chatter|ngobrol|ai\b|mode|santai|campur|tongkrongan|persona)\b/i.test(t);
   }
   if (action === 'prefix_set') return /\bprefix\b/i.test(t);
-  if (['logs_set', 'logs_toggle', 'logs_ignore'].includes(action)) return /\b(?:log|logs|logger|stream|cam|camera)\b/i.test(t);
+  if (['logs_set', 'logs_toggle', 'logs_ignore'].includes(action)) return /\b(?:log|logs|logger|voice[\s_-]*media|stream|streaming|go\s*live|cam|camera|kamera)\b/i.test(t);
   if (['logs_case', 'logs_cases', 'logs_reason'].includes(action)) return /\b(?:case|cases|kasus)\b/i.test(t);
   if (['ban', 'tempban', 'softban', 'unban'].includes(action)) return /\b(?:ban|tempban|softban|unban)\b/i.test(t);
   if (['channel_delete', 'role_delete'].includes(action)) return /\b(?:hapus|delete|buang)\b/i.test(t);
@@ -696,12 +696,12 @@ function parseStaffOrderLocal(rawText, message = null) {
     const cm = cmd.match(/\b(?:cek|lihat|info|show)\s+case\s*#?(\d+)\b/i);
     if (cm) return { action: 'logs_case', caseNumber: Number.parseInt(cm[1], 10) };
   }
-  if (/\b(?:log|logs|logger)\b/i.test(cmd)) {
+  if (/\b(?:log|logs|logger|voice[\s_-]*media|go\s*live)\b/i.test(cmd)) {
     const catText = cmd
       .replace(/\b(?:di|ke|in)\s+(?:channel|ch)\s+<#\d{17,20}>/gi, ' ')
       .replace(/<#\d{17,20}>/g, ' ');
     const parseLogCategory = (txt) => {
-      if (/\b(?:voice[_\s-]*media|stream|streaming|go\s*live|camera|kamera|cam)\b/i.test(txt)) return 'voice_media';
+      if (/\b(?:voice[\s_-]*media|stream|streaming|go\s*live|camera|kamera|cam)\b/i.test(txt)) return 'voice_media';
       if (/\b(?:all|semua|default|fallback)\b/i.test(txt)) return 'all';
       if (/\b(?:pesan|message|messages|edit|delete)\b/i.test(txt)) return 'message';
       if (/\b(?:mod|moderasi|moderation|ban|kick|mute|honeypot)\b/i.test(txt)) return 'mod';
@@ -720,8 +720,9 @@ function parseStaffOrderLocal(rawText, message = null) {
     if (/\b(?:ignore|abaikan)\b/i.test(catText) && (channelIds[0] || /\b(?:sini|here|channel\s+ini)\b/i.test(catText))) {
       return { action: 'logs_ignore', channelId: channelIds[0] || message?.channel?.id || null };
     }
-    if (/\b(?:matikan|matiin|nonaktifkan|disable|off|nyalakan|aktifkan|enable|on)\b/i.test(catText)) {
-      const enabled = /\b(?:nyalakan|aktifkan|enable|on)\b/i.test(catText) && !/\b(?:matikan|matiin|nonaktifkan|disable|off)\b/i.test(catText);
+    if (/\b(?:matikan|matiin|nonaktifkan|nonaktifin|disable|off|nyalakan|nyalain|hidupin|aktifkan|aktifin|enable|on)\b/i.test(catText)) {
+      const enabled = /\b(?:nyalakan|nyalain|hidupin|aktifkan|aktifin|enable|on)\b/i.test(catText)
+        && !/\b(?:matikan|matiin|nonaktifkan|nonaktifin|disable|off)\b/i.test(catText);
       const category = parseLogCategory(catText);
       if (category !== 'all') return { action: 'logs_toggle', category, enabled };
     }

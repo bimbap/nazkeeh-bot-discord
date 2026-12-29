@@ -126,7 +126,7 @@ async function handleChatter(message, now, settings) {
       ? new Date(settings.chatter_mode_switched_at).getTime()
       : 0;
     const stripped = String(message.content || '').replace(/<@!?\d+>/g, '').trim();
-    if (isDirectMention && isStaffOrderTrigger(stripped)) {
+    if (addressed && isStaffOrderTrigger(stripped)) {
       const handled = await handleStaffOrderMessage(message, stripped);
       if (handled) return;
     }
@@ -324,7 +324,17 @@ module.exports = {
   isBotAddressed,
 
   async execute(message) {
-    if (message.author.bot || !message.guild) return;
+    if (!message.guild) return;
+    const isOwnBot = message.author?.id === message.client?.user?.id;
+    if (message.author.bot) {
+      if (message.webhookId && !isOwnBot) {
+        const s = await getCachedGuildSettings(message.guild.id).catch(() => null);
+        if (!isLogChannelOrIgnored(s, message.channel.id)) {
+          cacheMessage(message);
+        }
+      }
+      return;
+    }
     const now = Date.now();
 
     try {

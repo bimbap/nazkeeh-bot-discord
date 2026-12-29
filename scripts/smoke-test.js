@@ -1376,6 +1376,32 @@ async function runSmokeTest() {
   const lyrCands = lyricsMod.buildLyricsSearchCandidates('「君の魔法」 コバソロ feat.相沢 (THE FOREVER YOUNG cover)');
   assert.ok(lyrCands.includes('THE FOREVER YOUNG 君の魔法'), `Missing cover artist candidate: ${JSON.stringify(lyrCands)}`);
 
+  // v3.34.2: voice_media reply-to-bot trigger & embed caching in messageCache
+  const vmReply = staffCmds.parseStaffOrderLocal(
+    'tolong nyalain voice media juga deh dengan sama channelnya disitu juga',
+    { client: { user: { id: '999999999999999999' } } }
+  );
+  assert.equal(vmReply?.action, 'logs_toggle');
+  assert.equal(vmReply?.category, 'voice_media');
+  assert.equal(vmReply?.enabled, true);
+  assert.equal(staffCmds.isAiActionPlausible('logs_toggle', 'tolong nyalain voice media'), true);
+  const embSnap = msgCacheMod.cacheMessage({
+    id: '910000000000000009',
+    guild: { id: '920000000000000001' },
+    channel: { id: '930000000000000001' },
+    author: { id: '940000000000000009', username: 'hook', bot: true, displayAvatarURL: () => null },
+    webhookId: '950000000000000009',
+    content: '',
+    attachments: new Map(),
+    embeds: [{ title: 'Server Rules', description: 'Be nice' }],
+    createdTimestamp: Date.now(),
+  });
+  assert.equal(embSnap?.embeds?.length, 1);
+  assert.equal(embSnap?.embeds?.[0]?.title, 'Server Rules');
+  const hydratedEmb = await msgCacheMod.hydrateMessage({ id: '910000000000000009', guild: { id: '920000000000000001' }, channel: { id: '930000000000000001' } });
+  assert.equal(hydratedEmb?.embeds?.[0]?.description, 'Be nice');
+  msgCacheMod.evictMessageCache('910000000000000009');
+
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 

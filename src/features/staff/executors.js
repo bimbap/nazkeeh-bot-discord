@@ -136,6 +136,10 @@ async function handleStaffOrderButton(interaction) {
       await interaction.update(buildResultPayload('Delete Failed', 'Role sudah tidak ada.', COLORS.WARNING)).catch(() => {});
       return true;
     }
+    if (interaction.user.id !== interaction.guild.ownerId && role.position >= interaction.member.roles.highest.position) {
+      await interaction.update(buildResultPayload('Role Error', 'Role setara/lebih tinggi dari role kamu.', COLORS.DANGER)).catch(() => {});
+      return true;
+    }
     await role.delete(`Deleted by ${interaction.user.tag}`);
     await interaction.update(buildResultPayload('Role Deleted', `Role \`${entry.roleName}\` berhasil dihapus.`)).catch(() => {});
     return true;
@@ -147,6 +151,7 @@ async function handleStaffOrderButton(interaction) {
       await interaction.update(buildResultPayload('Clone Failed', 'Kategori asal sudah tidak ada.', COLORS.WARNING)).catch(() => {});
       return true;
     }
+    await interaction.deferUpdate().catch(() => {});
     const res = await cloneCategoryFull(interaction.guild, sourceCat, {
       newName: entry.newName,
       actorTag: interaction.user.tag,
@@ -159,7 +164,7 @@ async function handleStaffOrderButton(interaction) {
       detail: `Cloned \`${sourceCat.name}\` → \`${res.category.name}\` (${res.clonedCount}/${res.totalChildren} channels)`,
       color: COLORS.BRAND,
     });
-    await interaction.update(buildResultPayload(
+    await interaction.editReply(buildResultPayload(
       'Category Cloned',
       `**Category:** \`${res.category.name}\` (<#${res.category.id}>)\n**Cloned channels:** \`${res.clonedCount}/${res.totalChildren}\`${failNote}${capNote}\n**Permissions:** Copied from \`${sourceCat.name}\`.`
     )).catch(() => {});
@@ -172,6 +177,7 @@ async function handleStaffOrderButton(interaction) {
       await interaction.update(buildResultPayload('Voice Mute Failed', 'Voice channel sudah tidak ada.', COLORS.WARNING)).catch(() => {});
       return true;
     }
+    await interaction.deferUpdate().catch(() => {});
     const actor = interaction.member;
     const members = [...targetVc.members.values()].filter((m) => !m.user?.bot && m.id !== actor.id);
     let updated = 0;
@@ -188,7 +194,7 @@ async function handleStaffOrderButton(interaction) {
       detail: `Muted \`${updated}\` member(s) in <#${targetVc.id}>${skipped ? ` (${skipped} skipped)` : ''}`,
       color: COLORS.WARNING,
     });
-    await interaction.update(buildResultPayload(
+    await interaction.editReply(buildResultPayload(
       'Voice Mute All',
       `Berhasil mute \`${updated}\` member di <#${targetVc.id}>${skipped ? ` (\`${skipped}\` dilewati)` : ''}.`
     )).catch(() => {});

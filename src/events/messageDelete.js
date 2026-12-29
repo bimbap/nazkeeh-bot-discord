@@ -9,7 +9,8 @@ module.exports = {
   name: Events.MessageDelete,
 
   async execute(message) {
-    if (!message?.guild || message.author?.bot) return;
+    if (!message?.guild) return;
+    if (message.author?.bot && !message.webhookId) return;
     const snap = await hydrateMessage(message);
     if (snap && !message.author?.bot) {
       recordDeletedMessage(

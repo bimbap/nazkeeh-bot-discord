@@ -323,27 +323,34 @@ async function logMessageEdit(oldMessage, newMessage, oldSnap = null) {
 }
 
 async function logMessageDelete(message, snap = null) {
-  if (!message?.guild || message.author?.bot) return;
+  if (!message?.guild) return;
+  if (message.author?.bot && !message.webhookId) return;
   try {
     const logChannel = await resolveLogChannel(message.guild, 'message', message.channel?.id);
     if (!logChannel) return;
 
-    const authorId = message.author?.id || snap?.authorId || null;
-
-    // Suppress noisy orphan partial bot deletes when there is no cache snapshot or fresh audit entry
+    // Suppress noisy orphan partial bot deletes when there is no cache snapshot or fresh audit entry,
+    // and compute preAudit early so we can hydrate author from preAudit.target when available.
     let preAudit = null;
     if (message.partial && !snap && !message.author && !message.content) {
       preAudit = await fetchFreshAuditEntry(message.guild, AuditLogEvent.MessageDelete, { maxAgeMs: 4_000 });
       if (!preAudit || preAudit.target?.bot) return;
     }
 
+    const auditTarget = preAudit?.target || null;
+    const authorId = message.author?.id || snap?.authorId || auditTarget?.id || null;
     const authorTag = message.author
       ? (message.author.tag && message.author.tag !== `${message.author.username}#0` ? message.author.tag : `@${message.author.username}`)
-      : (snap?.authorTag && snap.authorTag !== 'Unknown' ? `@${snap.authorTag.replace(/^@/, '')}` : null);
+      : (snap?.authorTag && snap.authorTag !== 'Unknown'
+        ? `@${snap.authorTag.replace(/^@/, '')}`
+        : (auditTarget?.username ? `@${auditTarget.username}` : null));
     const authorLine = authorId
       ? `${authorTag || 'User'} (<@${authorId}>)`
       : 'Unknown';
-    const avatarUrl = message.author?.displayAvatarURL?.({ size: 256 }) || snap?.authorAvatar || undefined;
+    const avatarUrl = message.author?.displayAvatarURL?.({ size: 256 })
+      || snap?.authorAvatar
+      || auditTarget?.displayAvatarURL?.({ size: 256 })
+      || undefined;
     const createdTs = message.createdTimestamp || snap?.createdTimestamp || null;
 
     const audit = preAudit || (authorId
@@ -369,15 +376,30 @@ async function logMessageDelete(message, snap = null) {
       contentType: a.contentType || null,
     })) : [];
     const attachments = liveAttachments.length > 0 ? liveAttachments : (Array.isArray(snap?.attachments) ? snap.attachments : []);
+    const liveEmbeds = Array.isArray(message.embeds)
+      ? message.embeds.slice(0, 3).map((e) => ({
+          title: e?.title ? String(e.title).slice(0, 120) : null,
+          description: e?.description ? String(e.description).slice(0, 250) : null,
+        })).filter((e) => e.title || e.description)
+      : [];
+    const embeds = liveEmbeds.length > 0 ? liveEmbeds : (Array.isArray(snap?.embeds) ? snap.embeds : []);
     const stickers = message.stickers?.size ? [...message.stickers.values()].map((s) => `\`${s.name}\``) : [];
-    const hasEmbeds = Boolean(message.embeds?.length);
     const rawContent = message.content || snap?.content || '';
     const contentText = rawContent
       ? rawContent.slice(0, 1000)
-      : (attachments.length > 0 || hasEmbeds || stickers.length > 0
+      : (attachments.length > 0 || embeds.length > 0 || stickers.length > 0
         ? '*Attachment / Embed only*'
         : '*No text content or uncached message.*');
     sections.push(`**Message**\n${contentText}`);
+
+    if (embeds.length > 0) {
+      const embLines = embeds.slice(0, 3).map((e, idx) => {
+        const title = e.title ? `**${e.title}**` : `Embed ${idx + 1}`;
+        const desc = e.description ? ` — ${String(e.description).replace(/\s+/g, ' ').slice(0, 180)}` : '';
+        return `• ${title}${desc}`;
+      });
+      sections.push(`**Embeds (${embeds.length})**\n${embLines.join('\n')}`);
+    }
 
     let mediaUrl;
     if (attachments.length > 0) {

@@ -154,7 +154,8 @@ async function fetchYoutubeMusicLyricsByVideoId(videoId) {
     const browseId = JSON.stringify(next).match(/"browseId":"(MPLYt[^"]+)"/)?.[1];
     if (!browseId) return null;
     const br = await ytmPost('browse', { browseId });
-    const text = br?.contents?.sectionListRenderer?.contents?.[0]?.musicDescriptionShelfRenderer?.description?.runs
+    const shelf = (br?.contents?.sectionListRenderer?.contents || []).find((c) => c?.musicDescriptionShelfRenderer)?.musicDescriptionShelfRenderer;
+    const text = shelf?.description?.runs
       ?.map((r) => r.text)
       .join('')
       .trim();
@@ -340,25 +341,31 @@ async function fetchLyrics(rawQuery, durationSec = 0, { trackUrl = null } = {}) 
   return weakLrclibMatch;
 }
 
-async function translateLyricsPage(text) {
+async function callGeminiLyrics(systemPrompt, text, maxOutputTokens = 1024, temperature = 0.3) {
   if (!config.geminiApiKey || !text) return null;
+  const primary = config.geminiModel || 'gemini-3.5-flash-lite';
+  const fallback = 'gemini-flash-lite-latest';
+  const url = (m) => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(config.geminiApiKey)}`;
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: systemPrompt }] },
+    contents: [{ role: 'user', parts: [{ text }] }],
+    generationConfig: { temperature, maxOutputTokens },
+  });
   try {
-    const model = config.geminiModel || 'gemini-3.5-flash-lite';
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.geminiApiKey)}`,
-      {
+    let res = await fetch(url(primary), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 404 && primary !== fallback) {
+      res = await fetch(url(fallback), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: 'Translate the following song lyrics naturally into Bahasa Indonesia. Preserve line breaks and stanza spacing. Output ONLY the translated lyrics without commentary.' }],
-          },
-          contents: [{ role: 'user', parts: [{ text }] }],
-          generationConfig: { temperature: 0.3, maxOutputTokens: 1024 },
-        }),
+        body,
         signal: AbortSignal.timeout(10_000),
-      }
-    );
+      });
+    }
     if (!res.ok) return null;
     const data = await res.json();
     const parts = data?.candidates?.[0]?.content?.parts;
@@ -370,36 +377,22 @@ async function translateLyricsPage(text) {
   }
 }
 
+async function translateLyricsPage(text) {
+  return callGeminiLyrics(
+    'Translate the following song lyrics naturally into Bahasa Indonesia. Preserve line breaks and stanza spacing. Output ONLY the translated lyrics without commentary.',
+    text,
+    1024,
+    0.3
+  );
+}
+
 async function romanizeLyricsPage(text) {
-  if (!config.geminiApiKey || !text) return null;
-  try {
-    const model = config.geminiModel || 'gemini-3.5-flash-lite';
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.geminiApiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{
-              text: 'Convert these song lyrics into readable Latin script (Japanese -> Romaji, Korean -> Revised Romanization, Chinese -> Pinyin, keeping any existing English/Latin lines untouched). Preserve exact line breaks and stanza spacing. Output ONLY the romanized lyrics without commentary.',
-            }],
-          },
-          contents: [{ role: 'user', parts: [{ text }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 1536 },
-        }),
-        signal: AbortSignal.timeout(10_000),
-      }
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    const parts = data?.candidates?.[0]?.content?.parts;
-    if (!Array.isArray(parts)) return null;
-    const out = parts.filter((p) => p?.text && !p.thought).map((p) => p.text).join('').trim();
-    return out || null;
-  } catch {
-    return null;
-  }
+  return callGeminiLyrics(
+    'Convert these song lyrics into readable Latin script (Japanese -> Romaji, Korean -> Revised Romanization, Chinese -> Pinyin, keeping any existing English/Latin lines untouched). Preserve exact line breaks and stanza spacing. Output ONLY the romanized lyrics without commentary.',
+    text,
+    1536,
+    0.2
+  );
 }
 
 function buildLyricsPayload(session) {

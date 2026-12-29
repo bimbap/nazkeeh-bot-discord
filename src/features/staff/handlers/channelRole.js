@@ -236,6 +236,9 @@ async function executeChannelRoleAction({
     if (role.managed || (guild.members.me && role.position >= guild.members.me.roles.highest.position)) {
       return { handled: true, result: respond('Role Error', 'Role target lebih tinggi dari bot atau dikelola integrasi.', COLORS.DANGER) };
     }
+    if (actor.id !== guild.ownerId && role.position >= actor.roles.highest.position) {
+      return { handled: true, result: respond('Role Error', 'Role setara/lebih tinggi dari role kamu.', COLORS.DANGER) };
+    }
     const above = parsed.position === 'above';
     let targetPos = above ? anchor.position + 1 : Math.max(1, anchor.position);
     const maxBotPos = guild.members.me ? Math.max(1, guild.members.me.roles.highest.position - 1) : targetPos;
@@ -252,6 +255,9 @@ async function executeChannelRoleAction({
     const role = resolveGuildRole(guild, parsed.roleRef);
     if (!role || role.managed || (guild.members.me && role.position >= guild.members.me.roles.highest.position)) {
       return { handled: true, result: respond('Role Error', 'Role nggak valid atau lebih tinggi dari bot.', COLORS.DANGER) };
+    }
+    if (actor.id !== guild.ownerId && role.position >= actor.roles.highest.position) {
+      return { handled: true, result: respond('Role Error', 'Role setara/lebih tinggi dari role kamu.', COLORS.DANGER) };
     }
     return {
       handled: true,
