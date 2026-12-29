@@ -123,10 +123,61 @@ function extractAllRoleIds(text) {
   return [...String(text || '').matchAll(/<@&(\d{17,20})>/g)].map((m) => m[1]);
 }
 
-function extractTargetUserId(rawText, message) {
+const SELF_ALIASES = new Set([
+  'gua', 'gue', 'gw', 'aku', 'saya', 'ane', 'me', 'self', 'myself',
+  'caller', 'author', 'diriku', 'diri sendiri',
+]);
+
+const REPLIED_ALIASES = new Set([
+  'dia', 'orang ini', 'orangnya', 'dia ini', 'him', 'her', 'them', 'replied',
+]);
+
+const HERE_ALIASES = new Set([
+  'sini', 'kesini', 'ke sini', 'here', 'vc ini', 'vc gua', 'vc gue', 'vc gw',
+  'vc aku', 'current', 'current vc', 'ch ini', 'channel ini',
+]);
+
+function normalizeSearchName(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, ' ')
+    .replace(/[「」『』【】[\]()（）{}<>〈〉《》|│┃•·]/g, ' ')
+    .replace(/[!?.~_#`"'*,:;+=/\\^-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isSelfAlias(ref) {
+  const n = normalizeSearchName(ref);
+  return Boolean(n && SELF_ALIASES.has(n));
+}
+
+function isRepliedAlias(ref) {
+  const n = normalizeSearchName(ref);
+  return Boolean(n && REPLIED_ALIASES.has(n));
+}
+
+function isHereAlias(ref) {
+  const n = normalizeSearchName(ref);
+  return Boolean(n && HERE_ALIASES.has(n));
+}
+
+function extractAllTargetUserIds(rawText, message) {
   const botId = message?.client?.user?.id;
-  const matches = [...String(rawText || '').matchAll(/<@!?(\d{17,20})>/g)].map((x) => x[1]);
-  return matches.find((id) => id !== botId) || null;
+  const seen = new Set();
+  const out = [];
+  for (const m of String(rawText || '').matchAll(/<@!?(\d{17,20})>/g)) {
+    const id = m[1];
+    if (id && id !== botId && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+function extractTargetUserId(rawText, message) {
+  return extractAllTargetUserIds(rawText, message)[0] || null;
 }
 
 function extractReason(text) {
@@ -136,27 +187,93 @@ function extractReason(text) {
 
 function cleanChannelQuery(name) {
   return String(name || '')
+    .replace(/^(?:di|ke|to|in|from|dari)\s+/i, '')
     .replace(/^(?:channel|ch|vc|voice|kategori|category|ruang|room)\s+/i, '')
     .replace(/^["'#]+|["']+$/g, '')
     .trim();
 }
 
-function resolveGuildChannel(guild, idOrName, preferredTypes = null) {
-  if (!guild?.channels?.cache || !idOrName) return null;
+function resolveGuildChannel(guild, idOrName, preferredTypes = null, { message = null } = {}) {
+  if (!idOrName) return null;
   const raw = String(idOrName).trim();
   const idMatch = raw.match(/<#(\d{17,20})>/) || raw.match(/^(\d{17,20})$/);
-  if (idMatch) return guild.channels.cache.get(idMatch[1]) || null;
+  if (idMatch) return guild?.channels?.cache?.get(idMatch[1]) || null;
 
-  const query = cleanChannelQuery(raw).toLowerCase();
+  const isVoiceQuery = Array.isArray(preferredTypes)
+    && preferredTypes.every((t) => t === ChannelType.GuildVoice || t === ChannelType.GuildStageVoice);
+  if (isHereAlias(raw) || isHereAlias(cleanChannelQuery(raw))) {
+    if (isVoiceQuery) return message?.member?.voice?.channel || null;
+    return message?.channel || message?.member?.voice?.channel || null;
+  }
+
+  if (!guild?.channels?.cache) return null;
+  const cleaned = cleanChannelQuery(raw);
+  const query = normalizeSearchName(cleaned);
   if (!query) return null;
+
   const pool = [...guild.channels.cache.values()].filter(
     (ch) => !preferredTypes || preferredTypes.includes(ch.type)
   );
-  return (
-    pool.find((ch) => String(ch.name || '').toLowerCase() === query) ||
-    pool.find((ch) => String(ch.name || '').toLowerCase().includes(query)) ||
-    null
-  );
+  const exact = pool.find((ch) => normalizeSearchName(ch.name) === query);
+  if (exact) return exact;
+  const prefix = pool.find((ch) => normalizeSearchName(ch.name).startsWith(query));
+  if (prefix) return prefix;
+  return pool.find((ch) => normalizeSearchName(ch.name).includes(query)) || null;
+}
+
+async function resolveGuildMember(guild, ref, message = null) {
+  if (!guild || ref === null || ref === undefined) return null;
+  const raw = String(ref).trim();
+  if (!raw) return null;
+
+  if (isSelfAlias(raw)) {
+    if (message?.member) return message.member;
+    if (message?.author?.id) return guild.members.fetch(message.author.id).catch(() => null);
+    return null;
+  }
+
+  if (isRepliedAlias(raw)) {
+    let repliedId = message?.mentions?.repliedUser?.id || null;
+    if (!repliedId && message?.reference?.messageId && message?.channel?.messages?.fetch) {
+      const refMsg = await message.channel.messages.fetch(message.reference.messageId).catch(() => null);
+      repliedId = refMsg?.author?.id || null;
+    }
+    if (repliedId) return guild.members.fetch(repliedId).catch(() => null);
+    return null;
+  }
+
+  const idMatch = raw.match(/<@!?(\d{17,20})>/) || raw.match(/^(\d{17,20})$/);
+  if (idMatch) {
+    return guild.members.fetch(idMatch[1]).catch(() => null);
+  }
+
+  const query = normalizeSearchName(raw.replace(/^@+/, ''));
+  if (!query) return null;
+
+  if (guild.members?.cache?.size) {
+    const members = [...guild.members.cache.values()];
+    const fields = (m) => [m.displayName, m.nickname, m.user?.globalName, m.user?.username].map(normalizeSearchName).filter(Boolean);
+    const exact = members.find((m) => fields(m).includes(query));
+    if (exact) return exact;
+    const prefix = members.find((m) => fields(m).some((f) => f.startsWith(query)));
+    if (prefix) return prefix;
+    const partial = members.find((m) => fields(m).some((f) => f.includes(query)));
+    if (partial) return partial;
+  }
+
+  if (typeof guild.members?.fetch === 'function') {
+    const fetched = await guild.members.fetch({ query: raw.replace(/^@+/, ''), limit: 5 }).catch(() => null);
+    if (fetched?.size) {
+      const list = [...fetched.values()];
+      const fields = (m) => [m.displayName, m.nickname, m.user?.globalName, m.user?.username].map(normalizeSearchName).filter(Boolean);
+      return (
+        list.find((m) => fields(m).includes(query)) ||
+        list.find((m) => fields(m).some((f) => f.startsWith(query))) ||
+        list[0]
+      );
+    }
+  }
+  return null;
 }
 
 function resolveGuildRole(guild, idOrName) {
@@ -192,7 +309,8 @@ function parseStaffOrderLocal(rawText, message = null) {
   const channelIds = extractAllChannelIds(cmd);
   const firstChannelId = channelIds[0] || message?.channel?.id || null;
   const roleIds = extractAllRoleIds(cmd);
-  const targetUserId = extractTargetUserId(original, message);
+  const targetUserIds = extractAllTargetUserIds(original, message);
+  const targetUserId = targetUserIds[0] || null;
 
   // 0. Help / list
   if (/^(?:help|list|bantuan|menu|daftar|apa aja)$/i.test(cmd)) {
@@ -226,7 +344,7 @@ function parseStaffOrderLocal(rawText, message = null) {
     return { action: 'giveaway_start', prize: prize.slice(0, 200), channelId: firstChannelId, durationMinutes, winners };
   }
 
-  // 2. Voice move (single member OR move all from VC)
+  // 2. Voice move (single member, self/replied/plain-name, multi-user, OR move all from VC)
   if (/\b(?:pindah(?:in|kan)?|geser|tarik|seret|move)\b/i.test(cmd) && !/\brole\b/i.test(cmd) && !/\bposisi\b/i.test(cmd)) {
     const moveAll = /\b(?:semua|all|anak[- ]?anak)\b/i.test(cmd);
     if (moveAll && channelIds.length >= 2) {
@@ -242,31 +360,56 @@ function parseStaffOrderLocal(rawText, message = null) {
         return { action: 'voice_move', moveAll: true, sourceChannelRef: null, destChannelRef: destOnly[1].trim() };
       }
     }
-    if (targetUserId) {
-      const destMatch = cmd.match(/\b(?:ke|to)\s+(?:vc|voice|channel)?\s*(.+)$/i);
-      const destRef = channelIds[0] || (destMatch ? destMatch[1].trim() : null);
-      if (destRef) {
-        return { action: 'voice_move', moveAll: false, targetUserId, destChannelRef: destRef };
+    const destMatch = cmd.match(/\b(?:ke|to)\s+(?:vc|voice|channel)?\s*(.+)$/i);
+    const destRef = channelIds[0] || (destMatch ? destMatch[1].trim() : null);
+    if (destRef) {
+      if (targetUserIds.length > 1) {
+        return { action: 'voice_move', moveAll: false, targetUserIds, destChannelRef: destRef };
+      }
+      if (targetUserId) {
+        return { action: 'voice_move', moveAll: false, targetUserId, targetUserIds: [targetUserId], destChannelRef: destRef };
+      }
+      const refMatch = cmd.match(/\b(?:pindah(?:in|kan)?|geser|tarik|seret|move)\s+(?:si\s+)?(.+?)\s+(?:ke|to)\s+/i);
+      const rawRef = refMatch ? refMatch[1].replace(/\s+/g, ' ').trim() : '';
+      if (rawRef && !/\b(?:semua|all|anak[- ]?anak)\b/i.test(rawRef)) {
+        return { action: 'voice_move', moveAll: false, targetUserRef: rawRef, destChannelRef: destRef };
       }
     }
   }
 
-  // 3. Voice kick / mute / unmute / deafen / undeafen
-  if (targetUserId) {
+  // 3. Voice kick / mute / unmute / deafen / undeafen (mention, multi-user, self, replied, or plain name)
+  {
+    const extractVoiceRef = (re) => {
+      const m = cmd.match(re);
+      const r = m?.[1]?.replace(/\b(?:di|dari|in|from)\s+(?:vc|voice|channel)\b.*$/i, '').replace(/\s+/g, ' ').trim();
+      return r || null;
+    };
+    const buildVoicePayload = (action, refRegex) => {
+      if (targetUserIds.length > 1) return { action, targetUserIds, reason: extractReason(cmd) };
+      if (targetUserId) return { action, targetUserId, targetUserIds: [targetUserId], reason: extractReason(cmd) };
+      const ref = extractVoiceRef(refRegex);
+      if (ref) return { action, targetUserRef: ref, reason: extractReason(cmd) };
+      return null;
+    };
     if (/\b(?:undeafen|un-deafen|buka deaf|lepas deaf|cabut deaf)\b/i.test(cmd)) {
-      return { action: 'voice_undeafen', targetUserId, reason: extractReason(cmd) };
+      const p = buildVoicePayload('voice_undeafen', /\b(?:undeafen|un-deafen|buka deaf|lepas deaf|cabut deaf)\s+(?:si\s+)?(.+?)(?:\s+(?:alasan|reason|karena)\b|$)/i);
+      if (p) return p;
     }
     if (/\b(?:deafen|deaf|tuliin)\b/i.test(cmd)) {
-      return { action: 'voice_deafen', targetUserId, reason: extractReason(cmd) };
+      const p = buildVoicePayload('voice_deafen', /\b(?:deafen|deaf|tuliin)\s+(?:si\s+)?(.+?)(?:\s+(?:alasan|reason|karena)\b|$)/i);
+      if (p) return p;
     }
     if (/\b(?:vc|voice)\b/i.test(cmd) && /\b(?:kick|dc|disconnect|keluarin|usir|tendang)\b/i.test(cmd)) {
-      return { action: 'voice_kick', targetUserId, reason: extractReason(cmd) };
+      const p = buildVoicePayload('voice_kick', /\b(?:kick|dc|disconnect|keluarin|usir|tendang)\s+(?:dari\s+(?:vc|voice)\s+)?(?:vc\s+|voice\s+)?(?:si\s+)?(.+?)(?:\s+(?:alasan|reason|karena|dari\s+vc|dari\s+voice)\b|$)/i);
+      if (p) return p;
     }
     if (/\b(?:vc|voice)\b/i.test(cmd) && /\b(?:unmute|buka mute|lepas mute)\b/i.test(cmd)) {
-      return { action: 'voice_unmute', targetUserId, reason: extractReason(cmd) };
+      const p = buildVoicePayload('voice_unmute', /\b(?:unmute|buka mute|lepas mute)\s+(?:vc\s+|voice\s+)?(?:si\s+)?(.+?)(?:\s+(?:alasan|reason|karena|di\s+vc|di\s+voice)\b|$)/i);
+      if (p) return p;
     }
     if (/\b(?:vc|voice)\b/i.test(cmd) && /\b(?:mute|bungkam)\b/i.test(cmd)) {
-      return { action: 'voice_mute', targetUserId, reason: extractReason(cmd) };
+      const p = buildVoicePayload('voice_mute', /\b(?:mute|bungkam)\s+(?:vc\s+|voice\s+)?(?:si\s+)?(.+?)(?:\s+(?:alasan|reason|karena|di\s+vc|di\s+voice)\b|$)/i);
+      if (p) return p;
     }
   }
 
@@ -327,13 +470,23 @@ function parseStaffOrderLocal(rawText, message = null) {
       }
     }
 
-    // Add / Remove role from user
-    if (targetUserId && roleIds[0]) {
-      if (/\b(?:cabut|hapus|remove|lepas|copot)\s+role\b/i.test(cmd)) {
-        return { action: 'role_remove', targetUserId, roleId: roleIds[0] };
+    // Add / Remove role from user(s) (mention or fuzzy role name)
+    if (targetUserIds.length > 0 && (/\b(?:cabut|hapus|remove|lepas|copot)\s+role\b/i.test(cmd) || /\b(?:kasih|tambah|beri|add|give)\s+role\b/i.test(cmd))) {
+      const isRemove = /\b(?:cabut|hapus|remove|lepas|copot)\s+role\b/i.test(cmd);
+      let roleRef = roleIds[0] || null;
+      if (!roleRef) {
+        const rm = cmd.match(/\brole\s+(.+?)\s+(?:ke|untuk|dari|from|to)\s+<@!?\d{17,20}>/i)
+          || cmd.match(/\brole\s+([^<]+?)$/i);
+        if (rm?.[1]) roleRef = rm[1].replace(/\s+/g, ' ').trim();
       }
-      if (/\b(?:kasih|tambah|beri|add|give)\s+role\b/i.test(cmd)) {
-        return { action: 'role_add', targetUserId, roleId: roleIds[0] };
+      if (roleRef) {
+        return {
+          action: isRemove ? 'role_remove' : 'role_add',
+          targetUserId,
+          targetUserIds,
+          roleId: roleRef,
+          roleRef,
+        };
       }
     }
   }
@@ -545,22 +698,47 @@ async function parseStaffOrderWithAi(rawText, message) {
   if (!config.geminiApiKey) return null;
   const guild = message?.guild;
   const botId = message?.client?.user?.id || '';
-  const chSample = guild?.channels?.cache
-    ? [...guild.channels.cache.values()].slice(0, 30).map((c) => `${c.name}(${c.id})`).join(', ')
+  const caller = message?.member;
+  const callerId = message?.author?.id || '';
+  const callerName = caller?.displayName || message?.author?.username || 'unknown';
+  const callerVc = caller?.voice?.channel ? `${caller.voice.channel.name}(${caller.voice.channel.id})` : 'none';
+  const currentCh = message?.channel ? `${message.channel.name}(${message.channel.id})` : '';
+  const repliedUser = message?.mentions?.repliedUser
+    ? `${message.mentions.repliedUser.username}(${message.mentions.repliedUser.id})`
+    : 'none';
+
+  const voiceTypes = [ChannelType.GuildVoice, ChannelType.GuildStageVoice];
+  const vcChannels = guild?.channels?.cache
+    ? [...guild.channels.cache.values()].filter((c) => voiceTypes.includes(c.type)).slice(0, 25)
+    : [];
+  const vcContext = vcChannels.map((c) => {
+    const inside = c.members?.size
+      ? [...c.members.values()].slice(0, 10).map((m) => `${m.displayName}(${m.id})`).join(', ')
+      : '';
+    return inside ? `${c.name}(${c.id}) [${inside}]` : `${c.name}(${c.id})`;
+  }).join('; ');
+
+  const textChSample = guild?.channels?.cache
+    ? [...guild.channels.cache.values()].filter((c) => !voiceTypes.includes(c.type)).slice(0, 30).map((c) => `${c.name}(${c.id})`).join(', ')
     : '';
   const roleSample = guild?.roles?.cache
-    ? [...guild.roles.cache.values()].filter((r) => r.id !== guild.id).slice(0, 20).map((r) => `${r.name}(${r.id})`).join(', ')
+    ? [...guild.roles.cache.values()].filter((r) => r.id !== guild.id).sort((a, b) => b.position - a.position).slice(0, 25).map((r) => `${r.name}(${r.id},pos=${r.position})`).join(', ')
     : '';
 
   const systemInstruction = [
     'You are a strict JSON command planner for a Discord bot core staff engine.',
     `Allowed action values: ${SUPPORTED_STAFF_ACTIONS.join(', ')}, unknown.`,
-    'Return ONLY a valid JSON object matching the needed parameters:',
+    'You may return EITHER a single action object `{ "action": "...", ... }` OR a multi-step plan `{ "steps": [ { "action": "...", ... }, ... ] }` (max 5 steps).',
+    'STRICT RULE: NEVER output placeholder strings like "caller", "self", "me", "here", "user_id", or "channel_id". ALWAYS use exact numeric Discord IDs from the live context below (or exact channel/role name from context).',
+    'If the caller refers to themselves ("gua"/"gue"/"aku"/"me"), use the exact Caller numeric ID.',
+    'If the caller says "dia"/"orang ini" when replying to a message, use the exact Replied user numeric ID.',
+    'If the caller says "ke sini"/"here" for voice_move, use the exact Caller current VC ID.',
+    'Supported schemas:',
     '- help: {}',
     '- giveaway_start: { prize, channelId, durationMinutes, winners }',
     '- giveaway_end / giveaway_reroll: { messageId }',
-    '- voice_move: { moveAll, targetUserId, sourceChannelRef, destChannelRef }',
-    '- voice_kick / voice_mute / voice_unmute / voice_deafen / voice_undeafen: { targetUserId, reason }',
+    '- voice_move: { moveAll, targetUserId, targetUserIds[], sourceChannelRef, destChannelRef }',
+    '- voice_kick / voice_mute / voice_unmute / voice_deafen / voice_undeafen: { targetUserId, targetUserIds[], reason }',
     '- channel_create: { name, channelType ("text"|"voice"|"category"|"announcement"|"forum"|"stage"), parentRef }',
     '- channel_edit: { channelRef, newName, topic, slowmodeSec, userLimit, parentRef }',
     '- channel_delete: { channelRef }',
@@ -568,7 +746,7 @@ async function parseStaffOrderWithAi(rawText, message) {
     '- role_edit: { roleRef, newName, color, hoist, mentionable }',
     '- role_align: { roleRef, anchorRef, position ("above"|"below") }',
     '- role_delete: { roleRef }',
-    '- role_add / role_remove: { targetUserId, roleId }',
+    '- role_add / role_remove: { targetUserId, targetUserIds[], roleId }',
     '- warn / warn_list / warn_clear / kick / ban / softban / untimeout: { targetUserId, reason }',
     '- unban: { userId, reason }',
     '- timeout / tempban: { targetUserId, durationMinutes, reason }',
@@ -579,10 +757,15 @@ async function parseStaffOrderWithAi(rawText, message) {
     '- chatter_mode: { mode ("tongkrongan"|"santai"|"campur") } | chatter_toggle / chatter_ai_toggle: { enabled }',
     '- prefix_set: { prefix } | tag_set: { name, content } | tag_delete: { name } | reminder_create: { durationMinutes, message }',
     '- music_play: { query } | music_volume: { percent } | music_pause/skip/stop/join/leave: {} | tts_say: { text }',
-    `Ignore bot mention ID ${botId}. Default channelId: ${message?.channel?.id || ''}.`,
-    `Indonesian time: 1 hari = 1440m, 1 jam = 60m, 1 minggu = 10080m.`,
-    chSample ? `Guild channels: ${chSample}` : '',
-    roleSample ? `Guild roles: ${roleSample}` : '',
+    `LIVE CONTEXT:`,
+    `- Bot ID (ignore): ${botId}`,
+    `- Caller: ${callerName} (ID: ${callerId}) | Caller current VC: ${callerVc}`,
+    `- Current text channel: ${currentCh}`,
+    `- Replied-to user: ${repliedUser}`,
+    `- Indonesian time: 1 hari = 1440m, 1 jam = 60m, 1 minggu = 10080m.`,
+    vcContext ? `- Voice channels & connected members: ${vcContext}` : '',
+    textChSample ? `- Text/Category channels: ${textChSample}` : '',
+    roleSample ? `- Roles (highest first): ${roleSample}` : '',
   ].filter(Boolean).join('\n');
 
   const payload = {
@@ -590,7 +773,7 @@ async function parseStaffOrderWithAi(rawText, message) {
     contents: [{ role: 'user', parts: [{ text: String(rawText || '').slice(0, 600) }] }],
     generationConfig: {
       temperature: 0.1,
-      maxOutputTokens: 320,
+      maxOutputTokens: 480,
       responseMimeType: 'application/json',
     },
   };
@@ -616,7 +799,16 @@ async function parseStaffOrderWithAi(rawText, message) {
     const raw = data?.candidates?.[0]?.content?.parts?.map((p) => p?.text || '').join('').trim();
     if (!raw) return null;
     const parsed = JSON.parse(raw.replace(/^```json\s*|```$/gi, '').trim());
-    if (!parsed || typeof parsed !== 'object' || !SUPPORTED_STAFF_ACTIONS.includes(parsed.action)) return null;
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    if (Array.isArray(parsed.steps)) {
+      const validSteps = parsed.steps
+        .filter((s) => s && typeof s === 'object' && SUPPORTED_STAFF_ACTIONS.includes(s.action))
+        .slice(0, 5);
+      return validSteps.length > 0 ? { steps: validSteps } : null;
+    }
+
+    if (!SUPPORTED_STAFF_ACTIONS.includes(parsed.action)) return null;
     return parsed;
   } catch {
     return null;
@@ -627,12 +819,15 @@ module.exports = {
   SUPPORTED_STAFF_ACTIONS,
   isStaffOrderTrigger,
   isStaffMember,
+  normalizeSearchName,
   parseColorHex,
   parseNaturalDurationSeconds,
   parseNaturalDurationMinutes,
   resolveGuildChannel,
   resolveGuildRole,
+  resolveGuildMember,
   detectChannelType,
+  extractAllTargetUserIds,
   parseStaffOrderLocal,
   parseStaffOrderWithAi,
 };

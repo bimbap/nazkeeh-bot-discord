@@ -738,6 +738,55 @@ async function runSmokeTest() {
   assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah mode chatter santai')?.mode, 'santai');
   assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah skip lagu')?.action, 'music_skip');
   assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah volume 35')?.percent, 35);
+  assert.equal(staffCmds.normalizeSearchName('「🍡」Event!!'), 'event');
+  const vcSelfMove = staffCmds.parseStaffOrderLocal(
+    '<@999999999999999999> gua perintah lu buat tarik gua ke event',
+    { client: { user: { id: '999999999999999999' } }, author: { id: '777777777777777777' } }
+  );
+  assert.equal(vcSelfMove?.action, 'voice_move');
+  assert.equal(vcSelfMove?.targetUserRef, 'gua');
+  assert.equal(vcSelfMove?.destChannelRef, 'event');
+  const vcMultiMove = staffCmds.parseStaffOrderLocal(
+    '<@999999999999999999> perintah tarik <@111111111111111111> <@222222222222222222> ke minecraft',
+    { client: { user: { id: '999999999999999999' } } }
+  );
+  assert.equal(vcMultiMove?.action, 'voice_move');
+  assert.equal(vcMultiMove?.targetUserIds?.length, 2);
+  assert.equal(vcMultiMove?.destChannelRef, 'minecraft');
+  const vcNameMove = staffCmds.parseStaffOrderLocal(
+    '<@999999999999999999> perintah tarik kuro ke event',
+    { client: { user: { id: '999999999999999999' } } }
+  );
+  assert.equal(vcNameMove?.action, 'voice_move');
+  assert.equal(vcNameMove?.targetUserRef, 'kuro');
+  assert.equal(vcNameMove?.destChannelRef, 'event');
+  const vcHereMove = staffCmds.parseStaffOrderLocal(
+    '<@999999999999999999> perintah tarik dia ke sini',
+    { client: { user: { id: '999999999999999999' } } }
+  );
+  assert.equal(vcHereMove?.action, 'voice_move');
+  assert.equal(vcHereMove?.targetUserRef, 'dia');
+  assert.equal(vcHereMove?.destChannelRef, 'sini');
+  const mockEventVc = { id: '500000000000000001', name: '「🍡」Event!!', type: 2 };
+  const mockChillingVc = { id: '500000000000000002', name: '「🎄」Chilling', type: 2 };
+  const mockGuildForResolve = {
+    channels: { cache: new Map([[mockEventVc.id, mockEventVc], [mockChillingVc.id, mockChillingVc]]) },
+    members: {
+      cache: new Map(),
+      fetch: async (id) => ({ id, displayName: `user-${id}` }),
+    },
+  };
+  const mockMsgForResolve = {
+    author: { id: '777777777777777777' },
+    member: { id: '777777777777777777', voice: { channel: mockChillingVc } },
+    mentions: { repliedUser: { id: '888888888888888888' } },
+  };
+  assert.equal(staffCmds.resolveGuildChannel(mockGuildForResolve, 'event', [2])?.id, mockEventVc.id);
+  assert.equal(staffCmds.resolveGuildChannel(mockGuildForResolve, 'sini', [2], { message: mockMsgForResolve })?.id, mockChillingVc.id);
+  assert.equal((await staffCmds.resolveGuildMember(mockGuildForResolve, 'gua', mockMsgForResolve))?.id, '777777777777777777');
+  assert.equal((await staffCmds.resolveGuildMember(mockGuildForResolve, 'caller', mockMsgForResolve))?.id, '777777777777777777');
+  assert.equal((await staffCmds.resolveGuildMember(mockGuildForResolve, 'self', mockMsgForResolve))?.id, '777777777777777777');
+  assert.equal((await staffCmds.resolveGuildMember(mockGuildForResolve, 'dia', mockMsgForResolve))?.id, '888888888888888888');
   assert.equal(staffCmds.isStaffMember({ permissions: new PermissionsBitField() }), false);
   assert.equal(staffCmds.isStaffMember({ permissions: new PermissionsBitField(PermissionsBitField.Flags.ManageGuild) }), true);
 

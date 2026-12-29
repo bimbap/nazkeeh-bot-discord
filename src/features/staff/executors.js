@@ -52,6 +52,7 @@ const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../../ui/v2');
 const {
   parseColorHex,
   resolveGuildChannel,
+  resolveGuildMember,
   resolveGuildRole,
 } = require('./parser');
 
@@ -95,12 +96,52 @@ function normalizeChannelType(val) {
   return map[String(val || 'text').toLowerCase()] || ChannelType.GuildText;
 }
 
-async function resolveTargetTextChannel(guild, channelId, fallbackChannel) {
+async function resolveTargetTextChannel(guild, channelId, fallbackChannel, message = null) {
   if (channelId) {
-    const ch = resolveGuildChannel(guild, channelId) || await guild.channels.fetch(channelId).catch(() => null);
+    const ch = resolveGuildChannel(guild, channelId, null, { message }) || await guild.channels.fetch(channelId).catch(() => null);
     if (ch && ch.isTextBased()) return ch;
   }
   return fallbackChannel?.isTextBased?.() ? fallbackChannel : null;
+}
+
+function listVoiceChannelNames(guild, limit = 6) {
+  const voiceTypes = [ChannelType.GuildVoice, ChannelType.GuildStageVoice];
+  if (!guild?.channels?.cache) return '';
+  return [...guild.channels.cache.values()]
+    .filter((c) => voiceTypes.includes(c.type))
+    .slice(0, limit)
+    .map((c) => `\`${c.name}\``)
+    .join(', ');
+}
+
+async function resolveMemberList(guild, parsed, message) {
+  const refs = [];
+  if (Array.isArray(parsed.targetUserIds) && parsed.targetUserIds.length > 0) {
+    refs.push(...parsed.targetUserIds);
+  } else if (parsed.targetUserId) {
+    refs.push(parsed.targetUserId);
+  } else if (parsed.targetUserRef) {
+    refs.push(parsed.targetUserRef);
+  }
+  const seen = new Set();
+  const resolved = [];
+  const missing = [];
+  for (const ref of refs) {
+    const member = await resolveGuildMember(guild, ref, message);
+    if (!member) {
+      missing.push(String(ref));
+      continue;
+    }
+    if (!seen.has(member.id)) {
+      seen.add(member.id);
+      resolved.push(member);
+    }
+  }
+  return { resolved, missing };
+}
+
+function summarizeStepResult(title, body, color = COLORS.SUCCESS, extra = {}) {
+  return { title, body, color, ...extra };
 }
 
 function queueConfirmation(message, { title, description, confirmLabel, payload }) {
@@ -125,12 +166,16 @@ function queueConfirmation(message, { title, description, confirmLabel, payload 
   return message.reply({ ...v2Payload({ container: card, actionRows: [row] }), allowedMentions: { parse: [] } });
 }
 
-async function executeStaffOrder(message, parsed) {
+async function executeStaffOrder(message, parsed, context = {}) {
   const guild = message.guild;
   const actor = message.member;
   const perms = actor?.permissions;
   const action = String(parsed.action || '');
   const requirePerm = (bit, label) => (!perms?.has(bit) ? `Kamu nggak punya permission **${label}** buat aksi ini.` : null);
+  const respond = (title, body, color = COLORS.SUCCESS, footer = 'Staff Command') => {
+    if (context.collect) return summarizeStepResult(title, body, color);
+    return message.reply(buildResultPayload(title, body, color, footer));
+  };
 
   if (action === 'help') {
     const container = buildContainer({
@@ -184,36 +229,74 @@ async function executeStaffOrder(message, parsed) {
     return message.reply({ content: `🔁 Reroll **${gw.prize}**! Pemenang baru: ${winners.map((id) => `<@${id}>`).join(', ')} 🎉` });
   }
 
-  // --- Voice Move (single or bulk) ---
+  // --- Voice Move (single, self/replied/plain-name, multi-user, or bulk) ---
   if (action === 'voice_move') {
     const deny = requirePerm(PermissionFlagsBits.MoveMembers, 'Move Members');
-    if (deny) return message.reply(buildResultPayload('Permission Denied', deny, COLORS.DANGER));
+    if (deny) return respond('Permission Denied', deny, COLORS.DANGER);
+    if (guild.members?.me && !guild.members.me.permissions.has(PermissionFlagsBits.MoveMembers)) {
+      return respond('Bot Missing Permission', 'Bot nggak punya permission **Move Members** buat pindahin member di voice.', COLORS.DANGER);
+    }
     const voiceTypes = [ChannelType.GuildVoice, ChannelType.GuildStageVoice];
-    const destVc = resolveGuildChannel(guild, parsed.destChannelRef, voiceTypes);
-    if (!destVc) return message.reply(buildResultPayload('Voice Channel Not Found', `Channel voice tujuan \`${parsed.destChannelRef || ''}\` nggak ditemukan.`, COLORS.WARNING));
+    const destVc = resolveGuildChannel(guild, parsed.destChannelRef, voiceTypes, { message });
+    if (!destVc) {
+      const available = listVoiceChannelNames(guild, 6);
+      const hint = available ? `\n**VC tersedia:** ${available}` : '';
+      return respond('Voice Channel Not Found', `Channel voice tujuan \`${parsed.destChannelRef || ''}\` nggak ditemukan.${hint}`, COLORS.WARNING);
+    }
 
     if (parsed.moveAll) {
       const sourceVc = parsed.sourceChannelRef
-        ? resolveGuildChannel(guild, parsed.sourceChannelRef, voiceTypes)
+        ? resolveGuildChannel(guild, parsed.sourceChannelRef, voiceTypes, { message })
         : actor.voice?.channel;
-      if (!sourceVc) return message.reply(buildResultPayload('Source VC Missing', 'Sebut channel voice asal atau masuk ke VC dulu.', COLORS.WARNING));
-      const members = [...sourceVc.members.values()];
+      if (!sourceVc) return respond('Source VC Missing', 'Sebut channel voice asal atau masuk ke VC dulu.', COLORS.WARNING);
+      const members = [...sourceVc.members.values()].filter((m) => m.voice?.channelId !== destVc.id);
       let moved = 0;
       for (const m of members) {
         const ok = await m.voice.setChannel(destVc, `Bulk move by ${message.author.tag}`).then(() => true).catch(() => false);
         if (ok) moved += 1;
       }
-      return message.reply(buildResultPayload('Voice Bulk Move', `Dipindahin \`${moved}/${members.length}\` member dari <#${sourceVc.id}> ke <#${destVc.id}>.`));
+      return respond('Voice Bulk Move', `Dipindahin \`${moved}/${members.length}\` member dari <#${sourceVc.id}> ke <#${destVc.id}>.`);
     }
 
-    const targetId = String(parsed.targetUserId || '').trim();
-    const targetMember = await guild.members.fetch(targetId).catch(() => null);
-    if (!targetMember?.voice?.channelId) {
-      return message.reply(buildResultPayload('Not In Voice', `Member <@${targetId}> lagi nggak di voice channel.`, COLORS.WARNING));
+    const { resolved, missing } = await resolveMemberList(guild, parsed, message);
+    if (resolved.length === 0) {
+      const hint = missing.length ? `\`${missing.join(', ')}\`` : 'target';
+      return respond('Member Not Found', `Member ${hint} nggak ditemukan di server.`, COLORS.WARNING);
     }
-    const oldChId = targetMember.voice.channelId;
-    await targetMember.voice.setChannel(destVc, `Moved by ${message.author.tag}`);
-    return message.reply(buildResultPayload('Member Moved', `<@${targetId}> dipindahin dari <#${oldChId}> ke <#${destVc.id}>.`));
+
+    const moved = [];
+    const alreadyThere = [];
+    const notInVc = [];
+    const failed = [];
+    for (const targetMember of resolved) {
+      if (!targetMember.voice?.channelId) {
+        notInVc.push(`<@${targetMember.id}>`);
+        continue;
+      }
+      if (targetMember.voice.channelId === destVc.id) {
+        alreadyThere.push(`<@${targetMember.id}>`);
+        continue;
+      }
+      const oldChId = targetMember.voice.channelId;
+      const ok = await targetMember.voice.setChannel(destVc, `Moved by ${message.author.tag}`).then(() => true).catch(() => false);
+      if (ok) moved.push(`<@${targetMember.id}> (<#${oldChId}> → <#${destVc.id}>)`);
+      else failed.push(`<@${targetMember.id}>`);
+    }
+
+    if (resolved.length === 1) {
+      if (moved.length === 1) return respond('Member Moved', moved[0]);
+      if (alreadyThere.length === 1) return respond('Already In Channel', `${alreadyThere[0]} sudah ada di <#${destVc.id}>.`, COLORS.NEUTRAL);
+      if (notInVc.length === 1) return respond('Not In Voice', `Member ${notInVc[0]} lagi nggak di voice channel.`, COLORS.WARNING);
+      return respond('Move Failed', `Gagal pindahin ${failed[0]} ke <#${destVc.id}>.`, COLORS.DANGER);
+    }
+
+    const lines = [];
+    if (moved.length) lines.push(`**Moved (${moved.length}):** ${moved.join(', ')}`);
+    if (alreadyThere.length) lines.push(`**Already there:** ${alreadyThere.join(', ')}`);
+    if (notInVc.length) lines.push(`**Not in VC:** ${notInVc.join(', ')}`);
+    if (failed.length) lines.push(`**Failed:** ${failed.join(', ')}`);
+    if (missing.length) lines.push(`**Not found:** ${missing.map((x) => `\`${x}\``).join(', ')}`);
+    return respond('Voice Move Result', lines.join('\n') || 'Tidak ada member yang dipindahkan.', moved.length ? COLORS.SUCCESS : COLORS.WARNING);
   }
 
   // --- Channel CRUD ---
@@ -233,7 +316,8 @@ async function executeStaffOrder(message, parsed) {
       parent: parent?.id || undefined,
       reason: `Created by ${message.author.tag}`,
     });
-    return message.reply(buildResultPayload('Channel Created', `Channel <#${created.id}> (\`${created.name}\`) berhasil dibuat${parent ? ` di kategori **${parent.name}**` : ''}.`));
+    if (context.state) context.state.lastCreatedChannelId = created.id;
+    return respond('Channel Created', `Channel <#${created.id}> (\`${created.name}\`) berhasil dibuat${parent ? ` di kategori **${parent.name}**` : ''}.`);
   }
 
   if (action === 'channel_edit') {
@@ -299,7 +383,8 @@ async function executeStaffOrder(message, parsed) {
       mentionable: Boolean(parsed.mentionable),
       reason: `Created by ${message.author.tag}`,
     });
-    return message.reply(buildResultPayload('Role Created', `Role <@&${created.id}> (\`${created.name}\`) berhasil dibuat${color ? ` · Color \`${color}\`` : ''}${parsed.hoist ? ' · Hoisted' : ''}.`));
+    if (context.state) context.state.lastCreatedRoleId = created.id;
+    return respond('Role Created', `Role <@&${created.id}> (\`${created.name}\`) berhasil dibuat${color ? ` · Color \`${color}\`` : ''}${parsed.hoist ? ' · Hoisted' : ''}.`);
   }
 
   if (action === 'role_edit') {
@@ -551,35 +636,86 @@ async function executeStaffOrder(message, parsed) {
     return message.reply(buildResultPayload('User Unbanned', `User \`${userId}\` berhasil di-unban.`));
   }
 
-  // --- Member-Targeted Actions ---
-  const targetId = String(parsed.targetUserId || '').trim();
-  if (!/^\d{17,20}$/.test(targetId)) return message.reply(buildResultPayload('Target Missing', 'Tag member yang mau ditindak dulu ya.', COLORS.WARNING));
-  const targetMember = await guild.members.fetch(targetId).catch(() => null);
-  if (!targetMember) return message.reply(buildResultPayload('Member Not Found', `Member <@${targetId}> nggak ditemukan di server.`, COLORS.WARNING));
+  // --- Multi-User Voice Mod & Role Add/Remove ---
+  if (['voice_kick', 'voice_mute', 'voice_unmute', 'voice_deafen', 'voice_undeafen'].includes(action)) {
+    const permMap = {
+      voice_kick: [PermissionFlagsBits.MoveMembers, 'Move Members'],
+      voice_mute: [PermissionFlagsBits.MuteMembers, 'Mute Members'],
+      voice_unmute: [PermissionFlagsBits.MuteMembers, 'Mute Members'],
+      voice_deafen: [PermissionFlagsBits.DeafenMembers, 'Deafen Members'],
+      voice_undeafen: [PermissionFlagsBits.DeafenMembers, 'Deafen Members'],
+    };
+    const [permBit, permLabel] = permMap[action];
+    const deny = requirePerm(permBit, permLabel);
+    if (deny) return respond('Permission Denied', deny, COLORS.DANGER);
+    const { resolved, missing } = await resolveMemberList(guild, parsed, message);
+    if (resolved.length === 0) return respond('Target Missing', missing.length ? `Member \`${missing.join(', ')}\` nggak ditemukan.` : 'Tag member yang mau ditindak dulu ya.', COLORS.WARNING);
 
-  if (['timeout', 'untimeout', 'warn', 'warn_clear', 'kick', 'ban', 'softban', 'tempban', 'voice_kick', 'voice_mute', 'voice_deafen'].includes(action)) {
+    const okList = [];
+    const blocked = [];
+    for (const targetMember of resolved) {
+      if (['voice_kick', 'voice_mute', 'voice_deafen'].includes(action)) {
+        const hierarchy = checkModHierarchy(actor, targetMember.id, targetMember, guild);
+        if (!hierarchy.ok) { blocked.push(`<@${targetMember.id}>`); continue; }
+      }
+      if (action === 'voice_kick') {
+        if (!targetMember.voice?.channelId) { blocked.push(`<@${targetMember.id}> (not in VC)`); continue; }
+        await targetMember.voice.setChannel(null, parsed.reason || `Voice kick by ${message.author.tag}`);
+      } else if (action === 'voice_mute' || action === 'voice_unmute') {
+        await targetMember.voice.setMute(action === 'voice_mute', parsed.reason || `By ${message.author.tag}`);
+      } else {
+        await targetMember.voice.setDeaf(action === 'voice_deafen', parsed.reason || `By ${message.author.tag}`);
+      }
+      okList.push(`<@${targetMember.id}>`);
+    }
+    const labelMap = {
+      voice_kick: 'Voice Disconnected',
+      voice_mute: 'Voice Muted',
+      voice_unmute: 'Voice Unmuted',
+      voice_deafen: 'Voice Deafened',
+      voice_undeafen: 'Voice Undeafened',
+    };
+    const lines = [];
+    if (okList.length) lines.push(`**Done:** ${okList.join(', ')}`);
+    if (blocked.length) lines.push(`**Skipped/Blocked:** ${blocked.join(', ')}`);
+    if (missing.length) lines.push(`**Not found:** ${missing.map((x) => `\`${x}\``).join(', ')}`);
+    return respond(labelMap[action], lines.join('\n'), okList.length ? COLORS.SUCCESS : COLORS.WARNING);
+  }
+
+  if (action === 'role_add' || action === 'role_remove') {
+    const deny = requirePerm(PermissionFlagsBits.ManageRoles, 'Manage Roles');
+    if (deny) return respond('Permission Denied', deny, COLORS.DANGER);
+    const roleRef = parsed.roleId || parsed.roleRef || context.state?.lastCreatedRoleId;
+    const role = resolveGuildRole(guild, roleRef);
+    if (!role || role.managed || (guild.members.me && role.position >= guild.members.me.roles.highest.position)) {
+      return respond('Role Error', 'Role nggak valid atau lebih tinggi dari bot.', COLORS.DANGER);
+    }
+    if (actor.id !== guild.ownerId && role.position >= actor.roles.highest.position) {
+      return respond('Role Error', 'Role setara/lebih tinggi dari role kamu.', COLORS.DANGER);
+    }
+    const { resolved, missing } = await resolveMemberList(guild, parsed, message);
+    if (resolved.length === 0) return respond('Target Missing', missing.length ? `Member \`${missing.join(', ')}\` nggak ditemukan.` : 'Tag member yang mau dikasih/dicabut role.', COLORS.WARNING);
+    const updated = [];
+    for (const targetMember of resolved) {
+      if (action === 'role_add') await targetMember.roles.add(role, `By ${message.author.tag}`);
+      else await targetMember.roles.remove(role, `By ${message.author.tag}`);
+      updated.push(`<@${targetMember.id}>`);
+    }
+    const lines = [`Role <@&${role.id}> ${action === 'role_add' ? 'diberikan ke' : 'dicabut dari'} ${updated.join(', ')}.`];
+    if (missing.length) lines.push(`**Not found:** ${missing.map((x) => `\`${x}\``).join(', ')}`);
+    return respond(action === 'role_add' ? 'Role Added' : 'Role Removed', lines.join('\n'));
+  }
+
+  // --- Member-Targeted Actions (single member, supports self/replied/snowflake/fuzzy name) ---
+  const targetRef = parsed.targetUserId || parsed.targetUserRef;
+  if (!targetRef) return respond('Target Missing', 'Tag member yang mau ditindak dulu ya.', COLORS.WARNING);
+  const targetMember = await resolveGuildMember(guild, targetRef, message);
+  if (!targetMember) return respond('Member Not Found', `Member \`${targetRef}\` nggak ditemukan di server.`, COLORS.WARNING);
+  const targetId = targetMember.id;
+
+  if (['timeout', 'untimeout', 'warn', 'warn_clear', 'kick', 'ban', 'softban', 'tempban'].includes(action)) {
     const hierarchy = checkModHierarchy(actor, targetId, targetMember, guild);
-    if (!hierarchy.ok) return message.reply(buildResultPayload('Action Blocked', hierarchy.reason, COLORS.DANGER));
-  }
-
-  if (action === 'voice_kick') {
-    const deny = requirePerm(PermissionFlagsBits.MoveMembers, 'Move Members');
-    if (deny) return message.reply(buildResultPayload('Permission Denied', deny, COLORS.DANGER));
-    if (!targetMember.voice?.channelId) return message.reply(buildResultPayload('Not In Voice', `<@${targetId}> lagi nggak di VC.`, COLORS.WARNING));
-    await targetMember.voice.setChannel(null, parsed.reason || `Voice kick by ${message.author.tag}`);
-    return message.reply(buildResultPayload('Voice Disconnected', `<@${targetId}> dikeluarkan dari voice channel.`));
-  }
-  if (action === 'voice_mute' || action === 'voice_unmute') {
-    const deny = requirePerm(PermissionFlagsBits.MuteMembers, 'Mute Members');
-    if (deny) return message.reply(buildResultPayload('Permission Denied', deny, COLORS.DANGER));
-    await targetMember.voice.setMute(action === 'voice_mute', parsed.reason || `By ${message.author.tag}`);
-    return message.reply(buildResultPayload(action === 'voice_mute' ? 'Voice Muted' : 'Voice Unmuted', `<@${targetId}> di-${action === 'voice_mute' ? 'mute' : 'unmute'} di voice.`));
-  }
-  if (action === 'voice_deafen' || action === 'voice_undeafen') {
-    const deny = requirePerm(PermissionFlagsBits.DeafenMembers, 'Deafen Members');
-    if (deny) return message.reply(buildResultPayload('Permission Denied', deny, COLORS.DANGER));
-    await targetMember.voice.setDeaf(action === 'voice_deafen', parsed.reason || `By ${message.author.tag}`);
-    return message.reply(buildResultPayload(action === 'voice_deafen' ? 'Voice Deafened' : 'Voice Undeafened', `<@${targetId}> di-${action === 'voice_deafen' ? 'deafen' : 'undeafen'} di voice.`));
+    if (!hierarchy.ok) return respond('Action Blocked', hierarchy.reason, COLORS.DANGER);
   }
   if (action === 'warn_list') {
     const deny = requirePerm(PermissionFlagsBits.ModerateMembers, 'Moderate Members');
@@ -659,27 +795,52 @@ async function executeStaffOrder(message, parsed) {
   }
   if (action === 'nick') {
     const deny = requirePerm(PermissionFlagsBits.ManageNicknames, 'Manage Nicknames');
-    if (deny) return message.reply(buildResultPayload('Permission Denied', deny, COLORS.DANGER));
+    if (deny) return respond('Permission Denied', deny, COLORS.DANGER);
     const nick = String(parsed.nickname || '').trim().slice(0, 32);
     await targetMember.setNickname(nick, `By ${message.author.tag}`);
-    return message.reply(buildResultPayload('Nickname Updated', `Nickname <@${targetId}> diubah jadi \`${nick}\`.`));
-  }
-  if (action === 'role_add' || action === 'role_remove') {
-    const deny = requirePerm(PermissionFlagsBits.ManageRoles, 'Manage Roles');
-    if (deny) return message.reply(buildResultPayload('Permission Denied', deny, COLORS.DANGER));
-    const role = resolveGuildRole(guild, parsed.roleId);
-    if (!role || role.managed || (guild.members.me && role.position >= guild.members.me.roles.highest.position)) {
-      return message.reply(buildResultPayload('Role Error', 'Role nggak valid atau lebih tinggi dari bot.', COLORS.DANGER));
-    }
-    if (actor.id !== guild.ownerId && role.position >= actor.roles.highest.position) {
-      return message.reply(buildResultPayload('Role Error', 'Role setara/lebih tinggi dari role kamu.', COLORS.DANGER));
-    }
-    if (action === 'role_add') await targetMember.roles.add(role, `By ${message.author.tag}`);
-    else await targetMember.roles.remove(role, `By ${message.author.tag}`);
-    return message.reply(buildResultPayload(action === 'role_add' ? 'Role Added' : 'Role Removed', `Role <@&${role.id}> ${action === 'role_add' ? 'diberikan ke' : 'dicabut dari'} <@${targetId}>.`));
+    return respond('Nickname Updated', `Nickname <@${targetId}> diubah jadi \`${nick}\`.`);
   }
 
-  return message.reply(buildResultPayload('Unsupported Action', 'Perintah belum dikenali. Coba `@Bot perintah list` untuk melihat semua aksi.', COLORS.WARNING));
+  return respond('Unsupported Action', 'Perintah belum dikenali. Coba `@Bot perintah list` untuk melihat semua aksi.', COLORS.WARNING);
+}
+
+async function executeStaffPlan(message, parsed) {
+  if (!Array.isArray(parsed?.steps) || parsed.steps.length <= 1) {
+    const single = Array.isArray(parsed?.steps) ? parsed.steps[0] : parsed;
+    return executeStaffOrder(message, single);
+  }
+
+  const state = { lastCreatedRoleId: null, lastCreatedChannelId: null };
+  const summaries = [];
+  const steps = parsed.steps.slice(0, 5);
+
+  for (let i = 0; i < steps.length; i += 1) {
+    const step = { ...steps[i] };
+    // Never bypass 30s confirmation buttons for destructive actions
+    if (['ban', 'channel_delete', 'role_delete'].includes(step.action)) {
+      await executeStaffOrder(message, step, { collect: false, state });
+      summaries.push(`\`${i + 1}.\` **${step.action}** — menunggu konfirmasi 30s`);
+      continue;
+    }
+    if (!step.roleId && !step.roleRef && state.lastCreatedRoleId && ['role_add', 'role_remove', 'role_edit', 'role_align'].includes(step.action)) {
+      step.roleId = state.lastCreatedRoleId;
+      step.roleRef = state.lastCreatedRoleId;
+    }
+    if (!step.channelId && !step.channelRef && state.lastCreatedChannelId && ['channel_edit', 'lock', 'unlock', 'slowmode', 'say', 'announce', 'poll_create'].includes(step.action)) {
+      step.channelId = state.lastCreatedChannelId;
+      step.channelRef = state.lastCreatedChannelId;
+    }
+    try {
+      const res = await executeStaffOrder(message, step, { collect: true, state });
+      const title = res?.title || step.action;
+      const body = res?.body ? String(res.body).replace(/\n/g, ' · ').slice(0, 140) : 'Done';
+      summaries.push(`\`${i + 1}.\` **${title}** — ${body}`);
+    } catch (err) {
+      summaries.push(`\`${i + 1}.\` **${step.action} Failed** — \`${String(err.message).slice(0, 120)}\``);
+    }
+  }
+
+  return message.reply(buildResultPayload(`Executed ${steps.length} Steps`, summaries.join('\n'), COLORS.BRAND, 'Staff Multi-Step Plan'));
 }
 
 async function handleStaffOrderButton(interaction) {
@@ -747,5 +908,6 @@ async function handleStaffOrderButton(interaction) {
 module.exports = {
   buildResultPayload,
   executeStaffOrder,
+  executeStaffPlan,
   handleStaffOrderButton,
 };

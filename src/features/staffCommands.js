@@ -6,17 +6,20 @@ const {
   SUPPORTED_STAFF_ACTIONS,
   isStaffMember,
   isStaffOrderTrigger,
+  normalizeSearchName,
   parseColorHex,
   parseNaturalDurationMinutes,
   parseNaturalDurationSeconds,
   parseStaffOrderLocal,
   parseStaffOrderWithAi,
   resolveGuildChannel,
+  resolveGuildMember,
   resolveGuildRole,
 } = require('./staff/parser');
 const {
   buildResultPayload,
   executeStaffOrder,
+  executeStaffPlan,
   handleStaffOrderButton,
 } = require('./staff/executors');
 
@@ -47,7 +50,7 @@ async function handleStaffOrderMessage(message) {
   }
 
   try {
-    await executeStaffOrder(message, parsed);
+    await executeStaffPlan(message, parsed);
   } catch (error) {
     console.error('[staffCommands]', error.message);
     await message.reply(
@@ -62,12 +65,16 @@ module.exports = {
   SUPPORTED_STAFF_ACTIONS,
   isStaffOrderTrigger,
   isStaffMember,
+  normalizeSearchName,
   parseColorHex,
   parseNaturalDurationSeconds,
   parseNaturalDurationMinutes,
   parseStaffOrderLocal,
   resolveGuildChannel,
+  resolveGuildMember,
   resolveGuildRole,
+  executeStaffOrder,
+  executeStaffPlan,
   handleStaffOrderMessage,
   handleStaffOrderButton,
 };
