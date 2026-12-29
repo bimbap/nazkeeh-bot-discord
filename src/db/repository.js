@@ -100,6 +100,7 @@ async function getGuildSettings(guildId) {
             log_voice_channel_id, log_server_channel_id,
             log_disabled_categories, log_ignored_channels,
             log_voice_media_enabled, level_up_channel_id,
+            xp_boost_multiplier, xp_boost_expires_at, xp_boost_label,
             updated_at
      FROM discord_bot.guild_settings
      WHERE guild_id = $1`,
@@ -677,9 +678,11 @@ async function getLeaderboard(guildId, limit = 10) {
   }));
 }
 
+const DAILY_STREAK_REWARDS = [150, 190, 235, 285, 340, 400, 470, 545, 625, 750];
+
 function calculateDailyReward(nextStreak) {
-  const capped = Math.min(Math.max(1, Math.floor(Number(nextStreak) || 1)), 7);
-  return 150 + capped * 40;
+  const capped = Math.min(Math.max(1, Math.floor(Number(nextStreak) || 1)), DAILY_STREAK_REWARDS.length);
+  return DAILY_STREAK_REWARDS[capped - 1];
 }
 
 const DAILY_COOLDOWN_MS = 20 * 60 * 60 * 1000;
@@ -695,10 +698,10 @@ async function claimDailyXp(guildId, userId) {
 
   const res = await query(
     `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, daily_streak, last_daily_at, updated_at)
-     VALUES ($1, $2, 190, 0, 1, NOW(), NOW())
+     VALUES ($1, $2, 150, 0, 1, NOW(), NOW())
      ON CONFLICT (guild_id, user_id) DO UPDATE SET
        daily_streak = ${streakExpr},
-       xp = LEAST(10000000, discord_bot.user_levels.xp + (150 + LEAST(7, GREATEST(1, ${streakExpr})) * 40)),
+       xp = LEAST(10000000, discord_bot.user_levels.xp + (ARRAY[150, 190, 235, 285, 340, 400, 470, 545, 625, 750])[LEAST(10, GREATEST(1, ${streakExpr}))]),
        last_daily_at = NOW(),
        updated_at = NOW()
      WHERE discord_bot.user_levels.last_daily_at IS NULL
@@ -1624,6 +1627,76 @@ async function setCountingChannel(guildId, channelId) {
   return upsertGuildColumn(guildId, 'counting_channel_id', channelId);
 }
 
+async function resetUserDaily(guildId, userId, { resetStreak = false } = {}) {
+  const existing = await query(
+    `SELECT daily_streak, last_daily_at FROM discord_bot.user_levels WHERE guild_id = $1 AND user_id = $2`,
+    [guildId, userId]
+  );
+  const prevStreak = Number(existing.rows[0]?.daily_streak || 0);
+
+  if (resetStreak) {
+    await query(
+      `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, daily_streak, last_daily_at, updated_at)
+       VALUES ($1, $2, 0, 0, 0, NULL, NOW())
+       ON CONFLICT (guild_id, user_id) DO UPDATE SET
+         daily_streak = 0,
+         last_daily_at = NULL,
+         updated_at = NOW()`,
+      [guildId, userId]
+    );
+  } else {
+    await query(
+      `INSERT INTO discord_bot.user_levels (guild_id, user_id, xp, level, daily_streak, last_daily_at, updated_at)
+       VALUES ($1, $2, 0, 0, 0, NULL, NOW())
+       ON CONFLICT (guild_id, user_id) DO UPDATE SET
+         last_daily_at = CASE
+           WHEN discord_bot.user_levels.daily_streak > 0 THEN NOW() - INTERVAL '21 hours'
+           ELSE NULL
+         END,
+         updated_at = NOW()`,
+      [guildId, userId]
+    );
+  }
+
+  return {
+    prevStreak,
+    nextStreak: resetStreak ? 0 : prevStreak,
+    resetStreak: Boolean(resetStreak),
+  };
+}
+
+async function setXpBoost(guildId, { multiplier = 2, expiresAt, label = null } = {}) {
+  const safeMult = Math.min(5, Math.max(1.1, Math.round((Number(multiplier) || 2) * 100) / 100));
+  const safeLabel = label ? String(label).trim().slice(0, 80) : null;
+  const safeExpires = expiresAt instanceof Date ? expiresAt : new Date(expiresAt);
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, xp_boost_multiplier, xp_boost_expires_at, xp_boost_label, updated_at)
+     VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       xp_boost_multiplier = EXCLUDED.xp_boost_multiplier,
+       xp_boost_expires_at = EXCLUDED.xp_boost_expires_at,
+       xp_boost_label = EXCLUDED.xp_boost_label,
+       updated_at = NOW()
+     RETURNING xp_boost_multiplier, xp_boost_expires_at, xp_boost_label`,
+    [guildId, safeMult, safeExpires, safeLabel]
+  );
+  return res.rows[0];
+}
+
+async function clearXpBoost(guildId) {
+  await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, xp_boost_multiplier, xp_boost_expires_at, xp_boost_label, updated_at)
+     VALUES ($1, 1, NULL, NULL, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       xp_boost_multiplier = 1,
+       xp_boost_expires_at = NULL,
+       xp_boost_label = NULL,
+       updated_at = NOW()`,
+    [guildId]
+  );
+  return true;
+}
+
 async function setLevelUpChannel(guildId, channelId) {
   return upsertGuildColumn(guildId, 'level_up_channel_id', channelId || null);
 }
@@ -2423,6 +2496,7 @@ async function getGameLeaderboard(guildId, gameType = 'all', limit = 10) {
 }
 
 module.exports = {
+  DAILY_STREAK_REWARDS,
   xpForLevel,
   calculateLevelFromXp,
   calculateDailyReward,
@@ -2558,6 +2632,9 @@ module.exports = {
   updateModCaseReason,
   setLogVoiceMediaEnabled,
   setLevelUpChannel,
+  setXpBoost,
+  clearXpBoost,
+  resetUserDaily,
   clearGuildChannelReferences,
   replaceGuildChannelReferences,
   upsertMessageSnapshot,

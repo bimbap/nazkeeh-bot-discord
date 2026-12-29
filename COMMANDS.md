@@ -14,7 +14,7 @@ Staff and admin commands are hidden automatically from members who lack the requ
 | `/roles` | `list`, `join`, `leave` | Browse and toggle self-assignable roles. |
 | `/music` | `join`, `leave`, `play`, `pause`, `skip`, `replay`, `previous`, `stop`, `queue`, `nowplaying`, `shuffle`, `volume`, `loop`, `remove`, `autoplay`, `move`, `lyrics` | Native `@discordjs/opus` 128kbps single-pass Raw PCM (opt-in Lavalink v4.2+ via `LAVALINK_ENABLED=true`), multi-platform sources (up to **200** playlist tracks), 25-result search picker, queue controls, replay/previous history (30m cache), autoplay, and separate Romaji/ID lyrics card. |
 | `/speak` | `join`, `say`, `voice`, `channel`, `auto`, `unbind`, `stop` | Neural text-to-speech in voice (default Indonesian male, auto-binds active VC text chat, queues TTS after music finishes, TikTok Neural TTS + Google TTS fallback). Renamed from `/tts` to avoid colliding with Discord built-in `/tts`. |
-| `/level` | `menu`: `Rank`, `Leaderboard`, `Daily`, `Rewards` · `user` | Check XP rank, leaderboard, daily streak (`+190`–`+430 XP`), tiered chat XP (`10–15` short / `25–40` normal / `30–55` thoughtful), and reward roles. |
+| `/level` | `menu`: `Rank`, `Leaderboard`, `Daily`, `Rewards` · `user` | Check XP rank, leaderboard, 10-day ascending daily streak (`+150`–`+750 XP`), active XP boost events, tiered chat XP (`10–15` / `25–40` / `30–55`), and reward roles. |
 | `/remind` | `set`, `list`, `cancel` | Schedule restart-safe personal reminders (`1m`–`30d`). |
 | `/highlight` | `add`, `list`, `remove`, `clear` | Get DM alerts when subscribed keywords are mentioned (private channels excluded). |
 | `/snipe` | `type`: `Deleted`, `Edited` | View the most recently deleted or edited message in this channel. |
@@ -35,7 +35,7 @@ Visible only to members with the required Discord permissions.
 
 | Command | Required Permission | Actions |
 |---|---|---|
-| `/mod` | `Moderate Members` *(per-action checks apply)* | **6 groups (`34` subs):** `member` (`timeout`, `untimeout`, `kick`, `ban`, `unban`, `softban`, `tempban`, `nick`, `role`, `moderations`, `listmods`) · `warn` (`add`, `list`, `clear`) · `channel` (`purge`, `nuke`, `slowmode`, `lock`, `unlock`) · `voice` (`move`, `mute`, `unmute`, `deafen`, `undeafen`, `kick`) · `xp` (`add`, `remove`, `set`, `reset` — sends Maki card on level-up & auto-revokes roles above new level) · `server` (`announce`, `broadcast`, `say`, `embed`, `addemoji`) |
+| `/mod` | `Moderate Members` *(per-action checks apply)* | **6 groups (`37` subs):** `member` (`timeout`, `untimeout`, `kick`, `ban`, `unban`, `softban`, `tempban`, `nick`, `role`, `moderations`, `listmods`) · `warn` (`add`, `list`, `clear`) · `channel` (`purge`, `nuke`, `slowmode`, `lock`, `unlock`) · `voice` (`move`, `mute`, `unmute`, `deafen`, `undeafen`, `kick`) · `xp` (`add`, `remove`, `set`, `reset`, `boost`, `boost-stop`, `daily-reset` — sends Maki card on level-up & auto-revokes roles above new level) · `server` (`announce`, `broadcast`, `say`, `embed`, `addemoji`) |
 | `/automod` | `Manage Server` | `status`, `invites`, `mentions`, `spam`, `word-add`, `word-remove` |
 | `/autorole` | `Manage Server` | `status`, `add` *(multi, delay, humans-only)*, `remove`, `persist-toggle`, `persist-clear` |
 | `/automessage` | `Manage Server` | `add`, `list`, `remove` *(repeating scheduled messages)* |

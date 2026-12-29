@@ -30,6 +30,7 @@ const {
   getQueue,
   unbindPersistentCard,
 } = require('../music/manager');
+const { getActiveXpBoost } = require('../features/leveling');
 const { runWeeklyRecapForGuild } = require('../features/scheduler');
 const { invalidateChatterCache } = require('../social/cache');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
@@ -516,6 +517,10 @@ module.exports = {
     await interaction.deferReply({ flags: EPHEMERAL });
     const s = await getGuildSettings(guildId);
     const fmt = (id) => (id ? `<#${id}>` : '`OFF`');
+    const boost = getActiveXpBoost(s);
+    const boostLine = boost.active
+      ? `\`${boost.multiplier}x\`${boost.label ? ` (${boost.label})` : ''} · ends <t:${Math.floor(boost.expiresAt.getTime() / 1000)}:R>`
+      : '`OFF`';
     const container = buildContainer({
       color: COLORS.BRAND,
       header: '## Optional Modules',
@@ -523,7 +528,7 @@ module.exports = {
         `**Suggestions:** ${fmt(s?.suggest_channel_id)}\n**Counting:** ${fmt(s?.counting_channel_id)}\n**Word Chain:** ${fmt(s?.wordchain_channel_id)}\n**Honeypot:** ${s?.honeypot_channel_id ? `<#${s.honeypot_channel_id}> (\`${s.honeypot_action}\`)` : '`OFF`'}`,
         `**Warn Escalation:** timeout \`${s?.warn_timeout_threshold || 'OFF'}\` · kick \`${s?.warn_kick_threshold || 'OFF'}\`\n**Report Channel:** ${fmt(s?.report_channel_id)}\n**Confessions:** ${fmt(s?.confess_channel_id)}\n**QOTD:** ${fmt(s?.qotd_channel_id)}`,
         `**Booster Rewards:** ${fmt(s?.booster_channel_id)}\n**Birthdays:** ${fmt(s?.birthday_channel_id)}\n**Anniversaries:** ${fmt(s?.anniversary_channel_id)}\n**Weekly Recap:** ${fmt(s?.weekly_channel_id)}`,
-        `**Voice XP:** ${s?.voice_xp_enabled ? '`ON`' : '`OFF`'}\n**Weekend 2x XP:** ${s?.weekend_double_xp ? '`ON`' : '`OFF`'}\n**GG Rewards:** ${s?.gg_rewards_enabled ? '`ON`' : '`OFF`'}\n**Level-Up Channel:** ${s?.level_up_channel_id ? `<#${s.level_up_channel_id}>` : '`Current Channel`'}\n**Music Channel:** ${fmt(s?.music_channel_id)}`,
+        `**Voice XP:** ${s?.voice_xp_enabled ? '`ON`' : '`OFF`'}\n**Weekend 2x XP:** ${s?.weekend_double_xp ? '`ON`' : '`OFF`'}\n**XP Boost Event:** ${boostLine}\n**GG Rewards:** ${s?.gg_rewards_enabled ? '`ON`' : '`OFF`'}\n**Level-Up Channel:** ${s?.level_up_channel_id ? `<#${s.level_up_channel_id}>` : '`Current Channel`'}\n**Music Channel:** ${fmt(s?.music_channel_id)}`,
       ],
       footer: 'All modules default to Off until configured',
     });

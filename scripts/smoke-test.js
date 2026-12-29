@@ -170,7 +170,7 @@ async function runSmokeTest() {
     assert.equal(modGroups.get(grp)?.type, 2, `/mod ${grp} must be a subcommand group (type 2)`);
   }
   const modTotalSubs = [...modGroups.values()].reduce((s, g) => s + (g.options || []).length, 0);
-  assert.equal(modTotalSubs, 34, `/mod must expose 34 grouped subcommands, got ${modTotalSubs}`);
+  assert.equal(modTotalSubs, 37, `/mod must expose 37 grouped subcommands, got ${modTotalSubs}`);
   assert.ok(moduleSubs.has('report-channel') && moduleSubs.has('confess') && moduleSubs.has('qotd') && moduleSubs.has('wordchain') && moduleSubs.has('anniversary') && moduleSubs.has('xp-bonuses'));
 
   const gameSubs = new Map((cmdMap.get('game').options || []).map((o) => [o.name, o]));
@@ -1000,12 +1000,15 @@ async function runSmokeTest() {
   const winners = pickUniqueWinners(['u1', 'u1', 'u2', 'u3'], 2);
   assert.equal(new Set(winners).size, 2);
 
-  // XP & Daily math (v3.37.1 faster pacing: 3L² + 35L + 80, daily 150 + streak*40)
+  // XP & Daily math (v3.38.0 10-day ascending daily streak ladder)
   assert.equal(xpForLevel(0), 80);
   assert.equal(xpForLevel(1), 118);
   assert.deepEqual(calculateLevelFromXp(198), { level: 2, xpIntoLevel: 0, xpNeededForNext: 162 });
-  assert.equal(calculateDailyReward(1), 190);
-  assert.equal(calculateDailyReward(7), 430);
+  assert.equal(calculateDailyReward(1), 150);
+  assert.equal(calculateDailyReward(5), 340);
+  assert.equal(calculateDailyReward(7), 470);
+  assert.equal(calculateDailyReward(10), 750);
+  assert.equal(calculateDailyReward(15), 750);
   assert.equal(formatDuration(3661), '1:01:01');
   const bar = buildProgressBar(50, 100);
   assert.equal(bar.length, 10);
@@ -1603,6 +1606,55 @@ async function runSmokeTest() {
   const levelingSrcV3372 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'features', 'leveling.js'), 'utf8');
   assert.ok(levelingSrcV3372.includes('generateLevelUpMessage'), 'leveling must use unique generateLevelUpMessage');
   assert.ok(!levelingSrcV3372.includes('just advanced to level'), 'must not hardcode username caption');
+
+  // v3.38.0: Event XP boost, 10-day ascending daily ladder, mod daily-reset & /mod xp bug fix
+  const repoModV3380 = require('../src/db/repository');
+  assert.equal(repoModV3380.DAILY_STREAK_REWARDS.length, 10);
+  for (let i = 1; i < repoModV3380.DAILY_STREAK_REWARDS.length; i += 1) {
+    assert.ok(
+      repoModV3380.DAILY_STREAK_REWARDS[i] > repoModV3380.DAILY_STREAK_REWARDS[i - 1],
+      'DAILY_STREAK_REWARDS must be strictly ascending'
+    );
+  }
+  const nowMs = Date.now();
+  const activeBoostSettings = {
+    xp_boost_multiplier: 2,
+    xp_boost_expires_at: new Date(nowMs + 3600_000).toISOString(),
+    xp_boost_label: 'Event Weekend',
+    weekend_double_xp: true,
+  };
+  assert.equal(levelingMod.getActiveXpBoost(activeBoostSettings, nowMs).active, true);
+  assert.equal(levelingMod.getActiveXpBoost({ xp_boost_multiplier: 2, xp_boost_expires_at: new Date(nowMs - 1000).toISOString() }, nowMs).active, false);
+  assert.equal(levelingMod.getEffectiveXpMultiplier(activeBoostSettings, false, nowMs), 2);
+  assert.equal(levelingMod.getEffectiveXpMultiplier(activeBoostSettings, true, nowMs), 4);
+  assert.equal(levelingMod.getEffectiveXpMultiplier({ ...activeBoostSettings, xp_boost_multiplier: 3 }, true, nowMs), 5);
+  assert.equal(levelingMod.calculateChatXp({ content: 'halo semua apa kabar', multiplier: 2.5, rng: rngMid }), 83);
+
+  const modCmdJson = require('../src/commands/mod').data.toJSON();
+  const xpGroup = modCmdJson.options.find((o) => o.name === 'xp');
+  const xpSubNames = new Set((xpGroup?.options || []).map((o) => o.name));
+  for (const name of ['add', 'remove', 'set', 'reset', 'boost', 'boost-stop', 'daily-reset']) {
+    assert.ok(xpSubNames.has(name), `/mod xp missing subcommand ${name}`);
+  }
+  const modSrcV3380 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'mod.js'), 'utf8');
+  assert.ok(!modSrcV3380.includes("revokeAbove: mode !== 'add'"), 'stale mode ReferenceError in /mod xp');
+  assert.ok(getSettingsBlock.includes('xp_boost_multiplier'), 'getGuildSettings must select xp_boost_multiplier');
+  assert.ok(getSettingsBlock.includes('xp_boost_expires_at'), 'getGuildSettings must select xp_boost_expires_at');
+  assert.ok(getSettingsBlock.includes('xp_boost_label'), 'getGuildSettings must select xp_boost_label');
+
+  const boostStart = staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong aktifin boost xp 2x 3 jam');
+  assert.equal(boostStart?.action, 'xp_boost');
+  assert.equal(boostStart?.mode, 'start');
+  assert.equal(boostStart?.multiplier, 2);
+  assert.equal(boostStart?.durationMinutes, 180);
+  assert.equal(staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong matiin boost xp')?.mode, 'stop');
+  assert.equal(staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong cek boost xp')?.mode, 'status');
+  const dr1 = staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong reset daily <@123456789012345678>');
+  assert.equal(dr1?.action, 'daily_reset');
+  assert.equal(dr1?.resetStreak, false);
+  const dr2 = staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong reset daily streak <@123456789012345678>');
+  assert.equal(dr2?.action, 'daily_reset');
+  assert.equal(dr2?.resetStreak, true);
 
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }

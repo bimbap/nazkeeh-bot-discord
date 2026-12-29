@@ -10,14 +10,17 @@ const {
   addWarning,
   adjustUserXp,
   clearWarnings,
+  clearXpBoost,
   createTempBan,
   getWarningCount,
   getWarnings,
+  resetUserDaily,
   setUserXp,
+  setXpBoost,
 } = require('../db/repository');
 const { logModAction } = require('../features/auditLog');
 const { sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../features/leveling');
-const { getCachedGuildSettings } = require('../social/cache');
+const { getCachedGuildSettings, invalidateChatterCache } = require('../social/cache');
 const { checkModHierarchy } = require('../utils/permissions');
 const { buildNukeConfirmPayload, validateNukeTarget } = require('../features/channelNuke');
 const { parseDurationMs } = require('../utils/format');
@@ -293,6 +296,28 @@ module.exports = {
             .addUserOption((opt) => opt.setName('target').setDescription('Target member.').setRequired(true))
             .addStringOption((opt) => opt.setName('reason').setDescription('Optional reason.'))
         )
+        .addSubcommand((sub) =>
+          sub
+            .setName('boost')
+            .setDescription('Start a timed server-wide XP boost event.')
+            .addNumberOption((opt) => opt.setName('multiplier').setDescription('XP multiplier (1.5-5x).').setMinValue(1.5).setMaxValue(5).setRequired(true))
+            .addStringOption((opt) => opt.setName('duration').setDescription('Duration (e.g. 1h, 2h, 1d; min 5m, max 7d).').setRequired(true))
+            .addStringOption((opt) => opt.setName('label').setDescription('Optional event name (e.g. Weekend Push).').setMaxLength(80))
+            .addChannelOption((opt) => opt.setName('announce').setDescription('Optional channel to announce the event.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('boost-stop')
+            .setDescription('Stop the active server-wide XP boost event.')
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName('daily-reset')
+            .setDescription('Reset a specific member daily claim cooldown (and optionally streak).')
+            .addUserOption((opt) => opt.setName('target').setDescription('Target member.').setRequired(true))
+            .addBooleanOption((opt) => opt.setName('reset_streak').setDescription('Also reset daily streak to 0 (default false).'))
+            .addStringOption((opt) => opt.setName('reason').setDescription('Optional reason.'))
+        )
     )
     .addSubcommandGroup((group) =>
       group
@@ -362,6 +387,97 @@ module.exports = {
         await interaction.reply({ content: 'You need **Moderate Members** or **Manage Server** permission to adjust XP.', flags: EPHEMERAL });
         return;
       }
+      if (sub === 'boost') {
+        const multiplier = interaction.options.getNumber('multiplier', true);
+        const durationRaw = interaction.options.getString('duration', true);
+        const durationMs = parseDurationMs(durationRaw);
+        const minMs = 5 * 60_000;
+        const maxMs = 7 * 24 * 60 * 60_000;
+        if (!durationMs || durationMs < minMs || durationMs > maxMs) {
+          await interaction.reply({ content: 'Duration must be between `5m` and `7d` (e.g. `2h`, `1d`).', flags: EPHEMERAL });
+          return;
+        }
+        const label = interaction.options.getString('label')?.trim() || null;
+        const announceCh = interaction.options.getChannel('announce');
+        const expiresAt = new Date(Date.now() + durationMs);
+        await setXpBoost(interaction.guildId, { multiplier, expiresAt, label });
+        invalidateChatterCache(interaction.guildId);
+        const expTs = Math.floor(expiresAt.getTime() / 1000);
+        const eventLine = `**Multiplier:** \`${multiplier}x\`${label ? `\n**Event:** ${label}` : ''}\n**Ends:** <t:${expTs}:F> (<t:${expTs}:R>)`;
+        const container = buildContainer({
+          color: COLORS.GOLD,
+          header: '## XP Boost Event Active',
+          sections: [eventLine],
+          footer: `Started by ${interaction.user.tag}`,
+        });
+        await interaction.reply(v2Payload({ container }));
+        if (announceCh && announceCh.isTextBased()) {
+          await announceCh.send({ ...v2Payload({ container }), allowedMentions: { parse: [] } }).catch(() => {});
+        }
+        void logModAction(interaction.guild, {
+          action: 'XP Boost Start',
+          moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+          target: 'Server-wide',
+          detail: `${multiplier}x · ends <t:${expTs}:R>${label ? ` (${label})` : ''}`,
+          reason: label || 'Event XP boost',
+          color: COLORS.GOLD,
+        });
+        return;
+      }
+
+      if (sub === 'boost-stop') {
+        await clearXpBoost(interaction.guildId);
+        invalidateChatterCache(interaction.guildId);
+        const container = buildContainer({
+          color: COLORS.WARNING,
+          header: '## XP Boost Event Stopped',
+          sections: ['Server XP multiplier has been reset back to normal (`1x`).'],
+          footer: `Stopped by ${interaction.user.tag}`,
+        });
+        await interaction.reply(v2Payload({ container }));
+        void logModAction(interaction.guild, {
+          action: 'XP Boost Stop',
+          moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+          target: 'Server-wide',
+          detail: 'Reset to 1x',
+          reason: 'Moderator stopped XP boost event',
+          color: COLORS.WARNING,
+        });
+        return;
+      }
+
+      if (sub === 'daily-reset') {
+        const target = interaction.options.getUser('target', true);
+        if (target.bot) {
+          await interaction.reply({ content: 'Cannot reset daily for bot accounts.', flags: EPHEMERAL });
+          return;
+        }
+        const resetStreak = interaction.options.getBoolean('reset_streak') || false;
+        const reason = interaction.options.getString('reason') || 'Moderator daily reset';
+        const res = await resetUserDaily(interaction.guildId, target.id, { resetStreak });
+        const streakLine = resetStreak
+          ? `\`${res.prevStreak}d\` → \`0d\` (streak reset)`
+          : `\`${res.prevStreak}d\` preserved`;
+        const container = buildContainer({
+          color: COLORS.BRAND,
+          header: '## Daily Reset',
+          sections: [
+            `**Member:** ${target} (\`${target.id}\`)\n**Cooldown:** Cleared (can claim now)\n**Streak:** ${streakLine}\n**Reason:** ${reason}`,
+          ],
+          footer: `By ${interaction.user.tag}`,
+        });
+        await interaction.reply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
+        void logModAction(interaction.guild, {
+          action: 'Daily Reset',
+          moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
+          target: `${target.tag} (\`${target.id}\`)`,
+          detail: resetStreak ? `Cooldown cleared & streak ${res.prevStreak}d → 0d` : `Cooldown cleared (streak ${res.prevStreak}d kept)`,
+          reason,
+          color: COLORS.BRAND,
+        });
+        return;
+      }
+
       const target = interaction.options.getUser('target', true);
       if (target.bot) {
         await interaction.reply({ content: 'Cannot adjust XP for bot accounts.', flags: EPHEMERAL });
@@ -393,7 +509,7 @@ module.exports = {
       const member = await interaction.guild.members.fetch(target.id).catch(() => null);
       const { added: unlockedRoles, removed: removedRoles } = member
         ? await syncMemberLevelRoles(interaction.guild, member, res.level, {
-          revokeAbove: mode !== 'add' || res.level < res.prevLevel,
+          revokeAbove: sub !== 'add' || res.level < res.prevLevel,
           reason: `XP adjusted by ${interaction.user.tag}`,
         })
         : { added: [], removed: [] };

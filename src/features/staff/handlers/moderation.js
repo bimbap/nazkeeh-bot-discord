@@ -5,12 +5,16 @@ const {
   addWarning,
   adjustUserXp,
   clearWarnings,
+  clearXpBoost,
   createTempBan,
   getWarnings,
+  resetUserDaily,
   setUserXp,
+  setXpBoost,
 } = require('../../../db/repository');
 const { logModAction } = require('../../auditLog');
-const { sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../../leveling');
+const { getActiveXpBoost, sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../../leveling');
+const { getCachedGuildSettings, invalidateChatterCache } = require('../../../social/cache');
 const { checkModHierarchy } = require('../../../utils/permissions');
 const { COLORS } = require('../../../ui/v2');
 const { resolveGuildChannel, resolveGuildMember } = require('../parser');
@@ -32,6 +36,80 @@ async function executeModerationAction({
   requireBotPerm,
   respond,
 }) {
+  if (action === 'xp_boost') {
+    const canXp =
+      actor?.permissions?.has(PermissionFlagsBits.ModerateMembers) ||
+      actor?.permissions?.has(PermissionFlagsBits.ManageGuild);
+    if (!canXp) return { handled: true, result: respond('Permission Denied', 'Kamu butuh permission **Moderate Members** atau **Manage Server** buat atur XP boost.', COLORS.DANGER) };
+    const mode = ['start', 'stop', 'status'].includes(parsed.mode) ? parsed.mode : 'start';
+    if (mode === 'status') {
+      const settings = await getCachedGuildSettings(guild.id).catch(() => null);
+      const boost = getActiveXpBoost(settings);
+      const body = boost.active
+        ? `**Multiplier:** \`${boost.multiplier}x\`${boost.label ? `\n**Event:** ${boost.label}` : ''}\n**Ends:** <t:${Math.floor(boost.expiresAt.getTime() / 1000)}:R>`
+        : 'Belum ada event XP boost aktif (`1x`).';
+      return { handled: true, result: respond('XP Boost Status', body, boost.active ? COLORS.GOLD : COLORS.BRAND) };
+    }
+    if (mode === 'stop') {
+      await clearXpBoost(guild.id);
+      invalidateChatterCache(guild.id);
+      void logModAction(guild, {
+        action: 'XP Boost Stop',
+        moderator: `${message.author}`,
+        target: 'Server-wide',
+        detail: 'Reset to 1x',
+        reason: 'Moderator stopped XP boost event',
+        color: COLORS.WARNING,
+      });
+      return { handled: true, result: respond('XP Boost Event Stopped', 'Multiplier XP server balik normal (`1x`).', COLORS.WARNING) };
+    }
+    const mult = Math.min(5, Math.max(1.5, Number(parsed.multiplier) || 2));
+    const mins = Math.min(10080, Math.max(5, Math.floor(Number(parsed.durationMinutes) || 60)));
+    const label = parsed.label ? String(parsed.label).trim().slice(0, 80) : null;
+    const expiresAt = new Date(Date.now() + mins * 60_000);
+    await setXpBoost(guild.id, { multiplier: mult, expiresAt, label });
+    invalidateChatterCache(guild.id);
+    const expTs = Math.floor(expiresAt.getTime() / 1000);
+    void logModAction(guild, {
+      action: 'XP Boost Start',
+      moderator: `${message.author}`,
+      target: 'Server-wide',
+      detail: `${mult}x · ends <t:${expTs}:R>${label ? ` (${label})` : ''}`,
+      reason: label || 'Event XP boost',
+      color: COLORS.GOLD,
+    });
+    return {
+      handled: true,
+      result: respond('XP Boost Event Active', `**Multiplier:** \`${mult}x\`${label ? `\n**Event:** ${label}` : ''}\n**Ends:** <t:${expTs}:F> (<t:${expTs}:R>)`, COLORS.GOLD),
+    };
+  }
+
+  if (action === 'daily_reset') {
+    const canXp =
+      actor?.permissions?.has(PermissionFlagsBits.ModerateMembers) ||
+      actor?.permissions?.has(PermissionFlagsBits.ManageGuild);
+    if (!canXp) return { handled: true, result: respond('Permission Denied', 'Kamu butuh permission **Moderate Members** atau **Manage Server** buat reset daily.', COLORS.DANGER) };
+    const targetMember = await resolveGuildMember(guild, parsed.targetUserId || parsed.targetUserRef, message);
+    if (!targetMember) return { handled: true, result: respond('Member Not Found', 'Tag member yang mau di-reset daily-nya ya.', COLORS.WARNING) };
+    if (targetMember.user?.bot) return { handled: true, result: respond('Blocked', 'Daily bot nggak bisa di-reset.', COLORS.WARNING) };
+    const resetStreak = Boolean(parsed.resetStreak);
+    const reason = String(parsed.reason || 'Moderator daily reset').slice(0, 300);
+    const res = await resetUserDaily(guild.id, targetMember.id, { resetStreak });
+    void logModAction(guild, {
+      action: 'Daily Reset',
+      moderator: `${message.author}`,
+      target: `${targetMember.user.tag} (<@${targetMember.id}>)`,
+      targetUser: targetMember.user,
+      detail: resetStreak ? `Cooldown cleared & streak ${res.prevStreak}d → 0d` : `Cooldown cleared (streak ${res.prevStreak}d kept)`,
+      reason,
+      color: COLORS.BRAND,
+    });
+    return {
+      handled: true,
+      result: respond('Daily Reset', `**Member:** <@${targetMember.id}>\n**Cooldown:** Cleared\n**Streak:** ${resetStreak ? `\`${res.prevStreak}d\` → \`0d\`` : `\`${res.prevStreak}d\` preserved`}\n**Reason:** ${reason}`, COLORS.BRAND),
+    };
+  }
+
   if (action === 'xp_adjust') {
     const canXp =
       actor?.permissions?.has(PermissionFlagsBits.ModerateMembers) ||

@@ -6,12 +6,37 @@ const { getCachedGuildSettings } = require('../social/cache');
 const { generateLevelUpMessage } = require('../social/persona');
 const { pickLevelRingHex, renderLevelUpCard } = require('./levelUpCard');
 
+function getActiveXpBoost(settings, now = Date.now()) {
+  const multiplier = Number(settings?.xp_boost_multiplier) || 1;
+  const rawExp = settings?.xp_boost_expires_at;
+  const expiresAt = rawExp ? new Date(rawExp) : null;
+  const active = Boolean(
+    multiplier > 1 &&
+    expiresAt &&
+    Number.isFinite(expiresAt.getTime()) &&
+    expiresAt.getTime() > now
+  );
+  return {
+    active,
+    multiplier: active ? Math.min(5, Math.round(multiplier * 100) / 100) : 1,
+    expiresAt: active ? expiresAt : null,
+    label: active ? (settings?.xp_boost_label || null) : null,
+  };
+}
+
+function getEffectiveXpMultiplier(settings, isWeekend = false, now = Date.now()) {
+  const weekendMult = settings?.weekend_double_xp && isWeekend ? 2 : 1;
+  const boost = getActiveXpBoost(settings, now);
+  return Math.min(5, Math.round(weekendMult * (boost.active ? boost.multiplier : 1) * 100) / 100);
+}
+
 function calculateChatXp({
   content = '',
   hasAttachment = false,
   hasSticker = false,
   isWeekend = false,
   weekendDouble = false,
+  multiplier = null,
   rng = Math.random,
 } = {}) {
   const stripped = String(content || '')
@@ -41,6 +66,10 @@ function calculateChatXp({
     }
   }
 
+  const parsedMult = Number(multiplier);
+  if (Number.isFinite(parsedMult) && parsedMult > 0) {
+    return Math.max(1, Math.round(xp * Math.min(5, parsedMult)));
+  }
   if (weekendDouble && isWeekend) xp *= 2;
   return xp;
 }
@@ -163,6 +192,8 @@ async function sendLevelUpAnnouncement({
 
 module.exports = {
   calculateChatXp,
+  getActiveXpBoost,
+  getEffectiveXpMultiplier,
   syncMemberLevelRoles,
   sendLevelUpAnnouncement,
 };

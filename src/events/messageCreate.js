@@ -34,7 +34,12 @@ const { handleStaffOrderMessage, isStaffOrderTrigger } = require('../features/st
 const { isLogChannelOrIgnored, logHoneypotTrigger, logModAction } = require('../features/auditLog');
 const { cacheMessage } = require('../features/messageCache');
 const { processHighlights, recordChannelActivity } = require('../features/highlights');
-const { calculateChatXp, sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../features/leveling');
+const {
+  calculateChatXp,
+  getEffectiveXpMultiplier,
+  sendLevelUpAnnouncement,
+  syncMemberLevelRoles,
+} = require('../features/leveling');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const xpCooldowns = new Map();
@@ -289,12 +294,12 @@ async function handleXp(message, now, settings) {
 
   const wibDay = new Date(now + 7 * 3600_000).getUTCDay();
   const isWeekend = wibDay === 0 || wibDay === 6;
+  const mult = getEffectiveXpMultiplier(settings, isWeekend, now);
   const deltaXp = calculateChatXp({
     content: message.content || '',
     hasAttachment: (message.attachments?.size || 0) > 0,
     hasSticker: (message.stickers?.size || 0) > 0,
-    isWeekend,
-    weekendDouble: Boolean(settings?.weekend_double_xp),
+    multiplier: mult,
   });
 
   const result = await addXp(message.guild.id, message.author.id, deltaXp);
@@ -314,7 +319,10 @@ async function handleGgRewards(message, now, settings) {
   ggCooldowns.set(key, now + GG_COOLDOWN_MS);
   pruneMap(ggCooldowns, now);
 
-  const result = await addXp(message.guild.id, message.author.id, 25, { countMessage: false });
+  const wibDay = new Date(now + 7 * 3600_000).getUTCDay();
+  const isWeekend = wibDay === 0 || wibDay === 6;
+  const mult = getEffectiveXpMultiplier(settings, isWeekend, now);
+  const result = await addXp(message.guild.id, message.author.id, Math.max(1, Math.round(25 * mult)), { countMessage: false });
   await message.react('🎉').catch(() => {});
   await announceLevelUpIfNeeded(message, result, settings);
 }

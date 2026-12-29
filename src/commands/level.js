@@ -6,6 +6,7 @@ const {
   StringSelectMenuBuilder,
 } = require('discord.js');
 const {
+  calculateDailyReward,
   claimDailyXp,
   getLeaderboard,
   getLevelRoles,
@@ -126,8 +127,11 @@ module.exports = {
         });
       }
 
+      const streakSuffix = result.streak >= 10
+        ? ' (MAX)'
+        : ` · Next: \`+${calculateDailyReward(result.streak + 1)} XP\``;
       const sections = [
-        `**+${result.rewardXp} XP** · Streak \`${result.streak}d\`\n**Lv** \`${result.level}\` · **Total** \`${result.xp.toLocaleString()} XP\``,
+        `**+${result.rewardXp} XP** · Streak \`${result.streak}d\`${streakSuffix}\n**Lv** \`${result.level}\` · **Total** \`${result.xp.toLocaleString()} XP\``,
       ];
       if (result.leveledUp) {
         const bonus = unlockedRoles.length > 0 ? `\nUnlocked: ${unlockedRoles.join(', ')}` : '';
@@ -138,7 +142,7 @@ module.exports = {
         color: COLORS.GOLD,
         header: '## Daily Claimed',
         sections,
-        footer: 'Streak bonus caps at +430 XP',
+        footer: 'Daily streak climbs every day up to Day 10 (+750 XP)',
       });
       await interaction.editReply(v2Payload({ container }));
       return;

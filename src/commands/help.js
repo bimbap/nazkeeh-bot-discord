@@ -134,7 +134,7 @@ const TEXT_COMMANDS = {
   community: [
     ['rank [@user]', 'Check XP rank card'],
     ['lb / leaderboard', 'Server XP leaderboard'],
-    ['daily', 'Claim daily XP reward'],
+    ['daily', 'Claim daily XP reward (+150–+750 XP, 10d streak)'],
     ['remind <1m-30d> <msg>', 'Schedule a personal reminder'],
     ['tag [name]', 'View a server snippet or list tags'],
     ['snipe', 'Show last deleted message (2m TTL)'],
@@ -150,7 +150,7 @@ const TEXT_COMMANDS = {
   moderation: [
     ['purge / clear <1-100>', 'Bulk delete recent messages'],
     ['nuke [#ch] [reason]', 'Wipe and recreate channel with identical permissions'],
-    ['xp <add|remove|set|reset> <@user> [amount]', 'Adjust or reset a member XP'],
+    ['xp <add|remove|set|reset|boost|daily-reset> ...', 'Adjust XP, start event boost, or reset daily'],
     ['warn <@user> <reason>', 'Issue a warning'],
     ['warns <@user>', 'List active warnings for a member'],
     ['timeout / mute <@user> <min> [reason]', 'Temporarily mute a member'],

@@ -7,6 +7,8 @@ const {
   StringSelectMenuBuilder,
 } = require('discord.js');
 const { getMarriage, getReputation, getUserLevel, getWarnings } = require('../db/repository');
+const { getActiveXpBoost } = require('../features/leveling');
+const { getCachedGuildSettings } = require('../social/cache');
 const { buildProgressBar, formatCreatedDetail, formatJoinedDetail } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -74,19 +76,28 @@ async function buildUserProfileContainer(guild, user) {
 }
 
 async function buildUserLevelContainer(guildId, user) {
-  const stats = await getUserLevel(guildId, user.id);
+  const [stats, settings] = await Promise.all([
+    getUserLevel(guildId, user.id),
+    getCachedGuildSettings(guildId).catch(() => null),
+  ]);
+  const boost = getActiveXpBoost(settings);
   const bar = buildProgressBar(stats.xpIntoLevel, stats.xpNeededForNext, 10);
   const pct = Math.min(100, Math.round((stats.xpIntoLevel / Math.max(1, stats.xpNeededForNext)) * 100));
   const rankLabel = stats.rank ? `#${stats.rank}` : '—';
+  const sections = [
+    `\`${bar}\` ${pct}%\n${stats.xpIntoLevel.toLocaleString()} / ${stats.xpNeededForNext.toLocaleString()} XP to Lv ${stats.level + 1}`,
+    `**Streak** \`${stats.dailyStreak}d\`${stats.dailyStreak >= 10 ? ' (MAX)' : ''} · **Messages** \`${stats.messagesCount.toLocaleString()}\``,
+  ];
+  if (boost.active) {
+    const expTs = Math.floor(boost.expiresAt.getTime() / 1000);
+    sections.push(`**XP Boost Event:** \`${boost.multiplier}x\`${boost.label ? ` · ${boost.label}` : ''} · ends <t:${expTs}:R>`);
+  }
 
   return buildContainer({
     color: COLORS.GOLD,
     header: `## ${user.username} — Level\n**Rank** \`${rankLabel}\` · **Lv** \`${stats.level}\` · **XP** \`${stats.xp.toLocaleString()}\``,
     thumbnailUrl: user.displayAvatarURL({ size: 256 }),
-    sections: [
-      `\`${bar}\` ${pct}%\n${stats.xpIntoLevel.toLocaleString()} / ${stats.xpNeededForNext.toLocaleString()} XP to Lv ${stats.level + 1}`,
-      `**Streak** \`${stats.dailyStreak}d\` · **Messages** \`${stats.messagesCount.toLocaleString()}\``,
-    ],
+    sections,
     footer: `ID ${user.id}`,
   });
 }

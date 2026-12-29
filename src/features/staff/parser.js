@@ -20,7 +20,7 @@ const SUPPORTED_STAFF_ACTIONS = [
   'warn', 'warn_list', 'warn_clear',
   'timeout', 'untimeout',
   'kick', 'ban', 'unban', 'softban', 'tempban',
-  'purge', 'slowmode', 'lock', 'unlock', 'nick', 'xp_adjust',
+  'purge', 'slowmode', 'lock', 'unlock', 'nick', 'xp_adjust', 'xp_boost', 'daily_reset',
   // Core Bot & Community
   'poll_create', 'announce', 'say',
   'logs_set', 'logs_toggle', 'logs_ignore', 'logs_status', 'logs_test', 'logs_case', 'logs_cases', 'logs_reason',
@@ -608,6 +608,40 @@ function parseStaffOrderLocal(rawText, message = null) {
     const reasonMatch = cmd.match(/\b(?:alasan|reason)\s+(.+)$/i);
     return { action: 'channel_nuke', channelRef, reason: reasonMatch?.[1]?.trim() || 'Channel nuke' };
   }
+  if (/\b(?:boost\s+xp|xp\s+boost|event\s+(?:boost\s+)?xp|double\s+xp)\b/i.test(cmd)) {
+    if (/\b(?:matikan|matiin|nonaktif(?:in|kan)?|stop|off|hapus|end)\b/i.test(cmd)) {
+      return { action: 'xp_boost', mode: 'stop' };
+    }
+    if (/\b(?:cek|status|info|lihat|show)\b/i.test(cmd) && !/\b(?:aktif|nyala|mulai|start|set)\b/i.test(cmd)) {
+      return { action: 'xp_boost', mode: 'status' };
+    }
+    const multMatch = cmd.match(/\b([1-5](?:[.,]\d+)?)\s*x\b/i);
+    const multiplier = multMatch ? Math.min(5, Math.max(1.5, Number.parseFloat(multMatch[1].replace(',', '.')))) : 2;
+    const durationMinutes = parseNaturalDurationMinutes(cmd, { min: 5, max: 10080 }) || 60;
+    const labelMatch = cmd.match(/\b(?:label|nama|event)\s+["']?([^"'#]+?)["']?$/i);
+    return {
+      action: 'xp_boost',
+      mode: 'start',
+      multiplier,
+      durationMinutes,
+      label: labelMatch?.[1]?.trim().slice(0, 80) || null,
+      channelId: channelIds[0] || null,
+    };
+  }
+  if (/\b(?:reset(?:in)?|ulang(?:in)?|hapus)\s+(?:streak\s+)?daily\b|\bdaily\s+reset\b/i.test(cmd)) {
+    const stripped = cmd.replace(/<@!?\d{17,20}>/g, ' ').replace(/<#\d{17,20}>/g, ' ');
+    const targetUserRef = !targetUserId && /\b(?:gua|gue|gw|aku|saya|me|self|diri\s+sendiri)\b/i.test(stripped)
+      ? 'self'
+      : null;
+    const reasonMatch = cmd.match(/\b(?:alasan|reason)\s+(.+)$/i);
+    return {
+      action: 'daily_reset',
+      targetUserId: targetUserId || null,
+      targetUserRef,
+      resetStreak: /\bstreak\b/i.test(cmd),
+      reason: reasonMatch?.[1]?.trim() || 'Moderator daily reset',
+    };
+  }
   if (/\b(?:tambah(?:in|kan)?|add|kasih|beri|kurang(?:in|i)?|potong|remove|set|ubah|reset|hapus)\s+(?:\d{1,8}\s+)?xp\b|\bxp\s+(?:add|remove|set|reset)\b/i.test(cmd)) {
     let mode = 'add';
     if (/\b(?:kurang(?:in|i)?|potong|remove)\b/i.test(cmd)) mode = 'remove';
@@ -1058,7 +1092,7 @@ async function parseStaffOrderWithAi(rawText, message) {
     '- unban: { userId, reason }',
     '- timeout / tempban: { targetUserId, durationMinutes, reason }',
     '- purge: { amount, channelId, targetUserId }',
-    '- slowmode: { seconds, channelId } | lock / unlock: { channelId, reason } | nick: { targetUserId, nickname } | xp_adjust: { mode ("add"|"remove"|"set"|"reset"), targetUserId, amount, reason }',
+    '- slowmode: { seconds, channelId } | lock / unlock: { channelId, reason } | nick: { targetUserId, nickname } | xp_adjust: { mode ("add"|"remove"|"set"|"reset"), targetUserId, amount, reason } | xp_boost: { mode ("start"|"stop"|"status"), multiplier, durationMinutes, label, channelId } | daily_reset: { targetUserId, resetStreak, reason }',
     '- poll_create: { question, options[], channelId } | announce: { title, content, channelId } | say: { content, channelId }',
     '- logs_set: { category, channelId } | logs_toggle: { category ("message"|"mod"|"member"|"voice"|"server"|"voice_media"), enabled } | logs_ignore: { channelId } | logs_status: {} | logs_test: { category } | logs_case: { caseNumber } | logs_cases: { targetUserId } | logs_reason: { caseNumber, reason }',
     '- chatter_mode: { mode ("tongkrongan"|"santai"|"campur") } | chatter_toggle / chatter_ai_toggle: { enabled }',

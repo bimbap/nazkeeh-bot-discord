@@ -22,7 +22,7 @@ const {
   resetWeeklyMessages,
 } = require('../db/repository');
 const { logModAction } = require('./auditLog');
-const { sendLevelUpAnnouncement, syncMemberLevelRoles } = require('./leveling');
+const { getEffectiveXpMultiplier, sendLevelUpAnnouncement, syncMemberLevelRoles } = require('./leveling');
 const { getWibDateKey, postQotdForGuild } = require('./qotd');
 const { getCachedGuildSettings } = require('../social/cache');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
@@ -237,7 +237,7 @@ function startVoiceXpScheduler(client) {
         const guild = client.guilds.cache.get(guildId);
         if (!guild) continue;
         const settings = await getCachedGuildSettings(guildId).catch(() => null);
-        const deltaXp = settings?.weekend_double_xp && isWeekend ? 60 : 30;
+        const deltaXp = Math.max(1, Math.round(30 * getEffectiveXpMultiplier(settings, isWeekend)));
         for (const channel of guild.channels.cache.values()) {
           if (!channel.isVoiceBased() || channel.id === guild.afkChannelId) continue;
           const ignored = await isXpChannelIgnored(guildId, channel.id).catch(() => false);
