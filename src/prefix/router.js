@@ -48,7 +48,7 @@ const { getDeletedSnipe, getEditedSnipe } = require('../features/snipe');
 const { handleGamePrefixCommand } = require('./games');
 const { handleMusicPrefixCommand } = require('./music');
 const { invalidateChatterCache } = require('../social/cache');
-const { LOG_CATEGORIES, LOG_CATEGORY_LABELS, logModAction, sendLogTest } = require('../features/auditLog');
+const { LOG_CATEGORIES, LOG_CATEGORY_LABELS, logModAction, markInternalBotDelete, sendLogTest } = require('../features/auditLog');
 const { checkModHierarchy } = require('../utils/permissions');
 const { parseDurationMs } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
@@ -621,7 +621,12 @@ async function handlePrefixCommand(message, settings) {
     }
     const deleted = await channel.bulkDelete(toDelete, true);
     const notice = await channel.send(`Deleted **${deleted.size}** message(s).`).catch(() => null);
-    if (notice) setTimeout(() => notice.delete().catch(() => {}), 5000);
+    if (notice) {
+      setTimeout(() => {
+        markInternalBotDelete(notice.id);
+        notice.delete().catch(() => {});
+      }, 5000).unref?.();
+    }
     void logModAction(guild, {
       action: 'Purge',
       moderator: `${author} (\`${author.id}\`)`,

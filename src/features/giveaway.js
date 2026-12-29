@@ -81,13 +81,15 @@ async function concludeGiveaway(client, giveaway) {
 
       if (winners.length > 0) {
         const mentions = winners.map((id) => `<@${id}>`).join(', ');
-        await channel.send(
-          `Selamat ${mentions}! Kamu menang giveaway **${updated.prize}** 🎉`
-        );
+        await channel.send({
+          content: `Selamat ${mentions}! Kamu menang giveaway **${updated.prize}** 🎉`,
+          allowedMentions: { parse: [], users: winners },
+        });
       } else {
-        await channel.send(
-          `Giveaway **${updated.prize}** selesai, tapi tidak ada peserta yang ikut.`
-        );
+        await channel.send({
+          content: `Giveaway **${updated.prize}** selesai, tapi tidak ada peserta yang ikut.`,
+          allowedMentions: { parse: [] },
+        });
       }
     }
   } catch (error) {

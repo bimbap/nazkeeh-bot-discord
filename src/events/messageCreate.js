@@ -246,14 +246,14 @@ async function handleChatter(message, now, settings) {
     });
     await message.reply({
       ...v2Payload({ container }),
-      allowedMentions: { repliedUser: false },
+      allowedMentions: { parse: [], repliedUser: false },
     }).catch(() => {});
     return;
   }
 
   await message.reply({
     content: matched.replyText,
-    allowedMentions: { repliedUser: false },
+    allowedMentions: { parse: [], repliedUser: false },
   }).catch(() => {});
 }
 
@@ -325,13 +325,10 @@ module.exports = {
 
   async execute(message) {
     if (!message.guild) return;
-    const isOwnBot = message.author?.id === message.client?.user?.id;
     if (message.author.bot) {
-      if (message.webhookId && !isOwnBot) {
-        const s = await getCachedGuildSettings(message.guild.id).catch(() => null);
-        if (!isLogChannelOrIgnored(s, message.channel.id)) {
-          cacheMessage(message);
-        }
+      const s = await getCachedGuildSettings(message.guild.id).catch(() => null);
+      if (!isLogChannelOrIgnored(s, message.channel.id)) {
+        cacheMessage(message);
       }
       return;
     }

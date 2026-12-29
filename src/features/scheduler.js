@@ -255,6 +255,14 @@ function startVoiceXpScheduler(client) {
   }
 }
 
+async function runSafeJob(label, fn) {
+  try {
+    await fn();
+  } catch (error) {
+    console.error(`[scheduler:${label}] Error:`, error.message);
+  }
+}
+
 function startCoreScheduler(client) {
   startVoiceXpScheduler(client);
   if (timer) return;
@@ -263,15 +271,13 @@ function startCoreScheduler(client) {
     if (polling) return;
     polling = true;
     try {
-      await processPendingAutoroles(client);
-      await processTempBans(client);
-      await processAutoMessages(client);
-      await processBirthdays(client);
-      await processWeeklyRecaps(client);
-      await processQotd(client);
-      await processAnniversaries(client);
-    } catch (error) {
-      console.error('[scheduler] Error:', error.message);
+      await runSafeJob('autoroles', () => processPendingAutoroles(client));
+      await runSafeJob('tempbans', () => processTempBans(client));
+      await runSafeJob('automessages', () => processAutoMessages(client));
+      await runSafeJob('birthdays', () => processBirthdays(client));
+      await runSafeJob('weeklyrecap', () => processWeeklyRecaps(client));
+      await runSafeJob('qotd', () => processQotd(client));
+      await runSafeJob('anniversaries', () => processAnniversaries(client));
     } finally {
       polling = false;
     }

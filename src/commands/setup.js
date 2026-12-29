@@ -444,6 +444,9 @@ module.exports = {
         return;
       }
     }
+    for (const role of roles) {
+      await addSelfRole(guildId, role.id, null).catch(() => {});
+    }
 
     const container = buildContainer({
       color: COLORS.BRAND,

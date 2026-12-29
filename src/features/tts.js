@@ -484,7 +484,9 @@ async function speakInVoice({ guild, voiceChannel, text, voiceKey = null, source
       musicQueue.connection.state.status !== VoiceConnectionStatus.Destroyed &&
       musicQueue.voiceChannelId === voiceChannel.id
     ) {
-      state.queue.push({ text: clean, voiceKey: chosenVoice, sourceMessage });
+      const item = { text: clean, voiceKey: chosenVoice, sourceMessage };
+      state.queue.push(item);
+      if (sourceMessage && state.speaking) queueItemReaction(item, [], '🕒');
       musicManager.pauseIdleForTts(guild.id);
       flushPendingTts(guild.id, {
         connection: musicQueue.connection,
@@ -540,7 +542,9 @@ async function speakInVoice({ guild, voiceChannel, text, voiceKey = null, source
     }
   }
 
-  state.queue.push({ text: clean, voiceKey: chosenVoice, sourceMessage });
+  const item = { text: clean, voiceKey: chosenVoice, sourceMessage };
+  state.queue.push(item);
+  if (sourceMessage && state.speaking) queueItemReaction(item, [], '🕒');
   void drainTtsQueue(state);
   return { ok: true, voiceKey: chosenVoice, voiceLabel: TTS_VOICES[chosenVoice].label, queued: state.queue.length };
 }

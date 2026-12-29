@@ -10,9 +10,8 @@ module.exports = {
 
   async execute(message) {
     if (!message?.guild) return;
-    if (message.author?.bot && !message.webhookId) return;
     const snap = await hydrateMessage(message);
-    if (snap && !message.author?.bot) {
+    if (snap && !message.author?.bot && !snap.isBot) {
       recordDeletedMessage(
         !message.content && snap.content
           ? { ...message, content: snap.content, author: message.author || { tag: snap.authorTag, displayAvatarURL: () => snap.authorAvatar } }

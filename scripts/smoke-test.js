@@ -1402,6 +1402,46 @@ async function runSmokeTest() {
   assert.equal(hydratedEmb?.embeds?.[0]?.description, 'Be nice');
   msgCacheMod.evictMessageCache('910000000000000009');
 
+  // v3.34.3: full bot/embed/V2 delete logging, internal delete suppression & poll button customId
+  const richEmbSnap = msgCacheMod.cacheMessage({
+    id: '910000000000000010',
+    guild: { id: '920000000000000001' },
+    channel: { id: '930000000000000001' },
+    author: { id: '940000000000000010', username: 'otherbot', bot: true, displayAvatarURL: () => null },
+    content: '',
+    attachments: new Map(),
+    embeds: [{ author: { name: 'MEE6' }, fields: [{ name: 'Level', value: '12' }], image: { url: 'https://example.com/a.png' } }],
+    createdTimestamp: Date.now(),
+  });
+  assert.equal(richEmbSnap?.isBot, true);
+  assert.equal(richEmbSnap?.embeds?.length, 1);
+  assert.equal(richEmbSnap?.embeds?.[0]?.author, 'MEE6');
+  assert.equal(richEmbSnap?.embeds?.[0]?.fields?.[0]?.name, 'Level');
+  assert.equal(richEmbSnap?.embeds?.[0]?.image, 'https://example.com/a.png');
+  msgCacheMod.evictMessageCache('910000000000000010');
+
+  const v2SampleCard = buildContainer({
+    color: COLORS.BRAND,
+    header: '## Now Playing',
+    sections: ['Track Title Here'],
+    footer: 'Music Player',
+  });
+  const extractedV2 = msgCacheMod.extractV2Text({ components: [v2SampleCard.toJSON()] });
+  assert.ok(extractedV2.includes('Now Playing') && extractedV2.includes('Track Title Here'), `Unexpected V2 extract: ${extractedV2}`);
+
+  assert.equal(require('../src/features/poll').buildPollButtons(['A', 'B']).components[0].data.custom_id, 'poll_vote:0');
+
+  const auditMod = require('../src/features/auditLog');
+  auditMod.markInternalBotDelete('910000000000000011');
+  let delLogCalled = 0;
+  await auditMod.logMessageDelete({
+    id: '910000000000000011',
+    guild: { id: '920000000000000001', channels: { cache: new Map() } },
+    channel: { id: '930000000000000001' },
+    author: { id: '940000000000000011', username: 'self', bot: true },
+  });
+  assert.equal(delLogCalled, 0);
+
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 

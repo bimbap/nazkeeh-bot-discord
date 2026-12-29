@@ -1,7 +1,7 @@
 'use strict';
 
 const { PermissionFlagsBits } = require('discord.js');
-const { logModAction } = require('./auditLog');
+const { logModAction, markInternalBotDelete } = require('./auditLog');
 const { COLORS } = require('../ui/v2');
 
 const INVITE_REGEX = /(?:https?:\/\/)?(?:www\.)?(?:discord\.(?:gg|io|me|li)|discordapp\.com\/invite|discord\.com\/invite)\/[a-zA-Z0-9-]+/i;
@@ -115,7 +115,12 @@ async function enforceAutomod(message, settings) {
         allowedMentions: { parse: [], users: [message.author.id] },
       })
       .catch(() => null);
-    if (notice) setTimeout(() => notice.delete().catch(() => {}), 5000);
+    if (notice) {
+      setTimeout(() => {
+        markInternalBotDelete(notice.id);
+        notice.delete().catch(() => {});
+      }, 5000).unref?.();
+    }
 
     void logModAction(message.guild, {
       action: `Auto-Mod · ${result.rule}`,
@@ -155,7 +160,12 @@ async function enforceAutomod(message, settings) {
         allowedMentions: { parse: [], users: [message.author.id] },
       })
       .catch(() => null);
-    if (notice) setTimeout(() => notice.delete().catch(() => {}), 5000);
+    if (notice) {
+      setTimeout(() => {
+        markInternalBotDelete(notice.id);
+        notice.delete().catch(() => {});
+      }, 5000).unref?.();
+    }
 
     void logModAction(message.guild, {
       action: 'Auto-Mod · Anti-Spam',

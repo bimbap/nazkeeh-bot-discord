@@ -1,6 +1,6 @@
 'use strict';
 
-const { ChannelType, SlashCommandBuilder } = require('discord.js');
+const { ChannelType, PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
 const { joinVoice } = require('../music/manager');
 const {
   MAX_TTS_CHARS,
@@ -15,6 +15,17 @@ const {
   unbindTtsTempChannel,
 } = require('../features/tts');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
+
+function canControlTts(interaction) {
+  const perms = interaction.memberPermissions;
+  if (perms?.has(PermissionFlagsBits.ManageGuild) || perms?.has(PermissionFlagsBits.ModerateMembers)) {
+    return { ok: true, botVoiceId: null };
+  }
+  const botVoiceId = interaction.guild?.members?.me?.voice?.channelId || null;
+  if (!botVoiceId) return { ok: true, botVoiceId: null };
+  const callerVoiceId = interaction.member?.voice?.channelId || null;
+  return { ok: callerVoiceId === botVoiceId, botVoiceId };
+}
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -95,6 +106,14 @@ module.exports = {
         });
         return;
       }
+      const ctrl = canControlTts(interaction);
+      if (!ctrl.ok && ctrl.botVoiceId !== targetVc.id) {
+        await interaction.reply({
+          content: `Bot is currently active in <#${ctrl.botVoiceId}>. Join that voice channel or ask staff to move it.`,
+          flags: EPHEMERAL,
+        });
+        return;
+      }
       await interaction.deferReply({ flags: EPHEMERAL });
       const res = await joinVoice(interaction.guild, targetVc, interaction.channel);
       if (!res.ok) {
@@ -107,6 +126,17 @@ module.exports = {
           : `Joined ${targetVc}. Type in VC chat for auto-TTS, or use \`/speak channel\` to move it.`,
       });
       return;
+    }
+
+    if (['voice', 'channel', 'auto', 'unbind', 'stop'].includes(sub)) {
+      const ctrl = canControlTts(interaction);
+      if (!ctrl.ok) {
+        await interaction.reply({
+          content: `Join the same voice channel as the bot (<#${ctrl.botVoiceId}>) or have staff permissions to control TTS.`,
+          flags: EPHEMERAL,
+        });
+        return;
+      }
     }
 
     if (sub === 'voice') {

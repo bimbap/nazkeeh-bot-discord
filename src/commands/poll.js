@@ -3,7 +3,7 @@
 const { SlashCommandBuilder } = require('discord.js');
 const { createPoll } = require('../db/repository');
 const { buildPollButtons, buildPollContainer } = require('../features/poll');
-const { v2Payload } = require('../ui/v2');
+const { EPHEMERAL, v2Payload } = require('../ui/v2');
 
 module.exports = {
   data: new SlashCommandBuilder()

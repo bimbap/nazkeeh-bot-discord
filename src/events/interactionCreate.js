@@ -48,24 +48,25 @@ const { COLORS, EPHEMERAL, V2_FLAG, buildContainer, v2Payload } = require('../ui
 const pendingTicketOpens = new Set();
 
 async function handleVerifyRole(interaction) {
+  await interaction.deferReply({ flags: EPHEMERAL });
   const roleId = interaction.customId.slice('verify_role:'.length);
   const role = interaction.guild.roles.cache.get(roleId);
   if (!role || role.managed || role.id === interaction.guildId) {
-    await interaction.reply({ content: 'This verification role is no longer available.', flags: EPHEMERAL });
+    await interaction.editReply({ content: 'This verification role is no longer available.' });
     return;
   }
   const botMember = interaction.guild.members.me;
   if (botMember && role.position >= botMember.roles.highest.position) {
-    await interaction.reply({ content: `Bot cannot assign ${role} (above bot role).`, flags: EPHEMERAL });
+    await interaction.editReply({ content: `Bot cannot assign ${role} (above bot role).` });
     return;
   }
   const member = await interaction.guild.members.fetch(interaction.user.id);
   if (member.roles.cache.has(role.id)) {
-    await interaction.reply({ content: `You are already verified (${role}).`, flags: EPHEMERAL });
+    await interaction.editReply({ content: `You are already verified (${role}).` });
     return;
   }
   await member.roles.add(role, 'Verification panel button');
-  await interaction.reply({ content: `Verified — granted ${role}.`, flags: EPHEMERAL });
+  await interaction.editReply({ content: `Verified — granted ${role}.` });
 }
 
 async function handleTicketOpen(interaction) {
@@ -77,11 +78,12 @@ async function handleTicketOpen(interaction) {
   pendingTicketOpens.add(lockKey);
 
   try {
+    await interaction.deferReply({ flags: EPHEMERAL });
     const existing = await getOpenTicketByUser(interaction.guildId, interaction.user.id);
     if (existing) {
       const ch = interaction.guild.channels.cache.get(existing.channel_id);
       if (ch) {
-        await interaction.reply({ content: `You already have an open ticket: ${ch}`, flags: EPHEMERAL });
+        await interaction.editReply({ content: `You already have an open ticket: ${ch}` });
         return;
       }
       await closeTicketRecord(existing.channel_id);
@@ -89,23 +91,40 @@ async function handleTicketOpen(interaction) {
 
     const botMember = interaction.guild.members.me;
     if (!botMember?.permissions.has(PermissionFlagsBits.ManageChannels)) {
-      await interaction.reply({ content: 'Bot is missing **Manage Channels** permission.', flags: EPHEMERAL });
+      await interaction.editReply({ content: 'Bot is missing **Manage Channels** permission.' });
       return;
     }
 
-    await interaction.deferReply({ flags: EPHEMERAL });
+    const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);
     const slug = interaction.user.username.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 14) || 'member';
-    const parentId = interaction.channel?.parentId || undefined;
-    const staffRoleOverwrites = interaction.guild.roles.cache
-      .filter((r) => r.permissions.has(PermissionFlagsBits.ModerateMembers) && !r.managed)
-      .map((r) => ({
-        id: r.id,
-        allow: [
-          PermissionFlagsBits.ViewChannel,
-          PermissionFlagsBits.SendMessages,
-          PermissionFlagsBits.ReadMessageHistory,
-        ],
-      }));
+    const configuredCategory = settings?.ticket_category_id
+      ? interaction.guild.channels.cache.get(settings.ticket_category_id)
+      : null;
+    const parentId =
+      configuredCategory?.type === ChannelType.GuildCategory
+        ? configuredCategory.id
+        : interaction.channel?.parentId || undefined;
+
+    const supportRole = settings?.ticket_support_role_id
+      ? interaction.guild.roles.cache.get(settings.ticket_support_role_id)
+      : null;
+    const staffRoleMap = new Map();
+    if (supportRole && !supportRole.managed) {
+      staffRoleMap.set(supportRole.id, supportRole);
+    }
+    for (const role of interaction.guild.roles.cache.values()) {
+      if (role.permissions.has(PermissionFlagsBits.ModerateMembers) && !role.managed && !staffRoleMap.has(role.id)) {
+        staffRoleMap.set(role.id, role);
+      }
+    }
+    const staffRoleOverwrites = [...staffRoleMap.values()].map((r) => ({
+      id: r.id,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory,
+      ],
+    }));
 
     const ticketChannel = await interaction.guild.channels.create({
       name: `ticket-${slug}`,
@@ -135,7 +154,7 @@ async function handleTicketOpen(interaction) {
       ],
     });
 
-    await createTicket(interaction.guildId, ticketChannel.id, interaction.user.id);
+    await createTicket(ticketChannel.id, interaction.guildId, interaction.user.id);
 
     const container = buildContainer({
       color: COLORS.BRAND,
@@ -164,8 +183,11 @@ async function handleTicketClose(interaction) {
     await interaction.reply({ content: 'This channel is not an active ticket.', flags: EPHEMERAL });
     return;
   }
-  const isOwner = record.user_id === interaction.user.id;
-  const isMod = Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers));
+  const settings = await getCachedGuildSettings(interaction.guildId).catch(() => null);
+  const supportRoleId = settings?.ticket_support_role_id || null;
+  const hasSupportRole = Boolean(supportRoleId && interaction.member?.roles?.cache?.has(supportRoleId));
+  const isOwner = record.owner_id === interaction.user.id;
+  const isMod = Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers)) || hasSupportRole;
   if (!isOwner && !isMod) {
     await interaction.reply({ content: 'Only the ticket owner or staff can close this ticket.', flags: EPHEMERAL });
     return;
@@ -174,32 +196,33 @@ async function handleTicketClose(interaction) {
   await closeTicketRecord(interaction.channelId);
   await interaction.reply({ content: 'Closing ticket in 3 seconds...' });
   await logModAction(interaction.guild, {
-    title: 'Ticket Closed',
+    action: 'Ticket Closed',
     moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
     target: `#${interaction.channel?.name || interaction.channelId}`,
-    reason: `Opened by <@${record.user_id}>`,
+    reason: `Opened by <@${record.owner_id}>`,
     color: COLORS.NEUTRAL,
   });
-  setTimeout(() => {
+  const deleteTimer = setTimeout(() => {
     interaction.channel?.delete('Support ticket closed').catch(() => {});
   }, 3000);
+  deleteTimer.unref?.();
 }
 
 async function handleRoleToggle(interaction) {
+  await interaction.deferReply({ flags: EPHEMERAL });
   const roleId = interaction.customId.slice('role_toggle:'.length);
   const allowed = await isSelfRole(interaction.guildId, roleId);
   const role = interaction.guild.roles.cache.get(roleId);
 
   if (!allowed || !role || role.managed || role.id === interaction.guildId) {
-    await interaction.reply({ content: 'This self-role is no longer available.', flags: EPHEMERAL });
+    await interaction.editReply({ content: 'This self-role is no longer available.' });
     return;
   }
 
   const botMember = interaction.guild.members.me;
   if (botMember && role.position >= botMember.roles.highest.position) {
-    await interaction.reply({
+    await interaction.editReply({
       content: `Cannot manage ${role} because it is above my highest role.`,
-      flags: EPHEMERAL,
     });
     return;
   }
@@ -207,30 +230,34 @@ async function handleRoleToggle(interaction) {
   const member = await interaction.guild.members.fetch(interaction.user.id);
   if (member.roles.cache.has(role.id)) {
     await member.roles.remove(role, 'Self-role panel toggle');
-    await interaction.reply({ content: `Removed ${role}.`, flags: EPHEMERAL });
+    await interaction.editReply({ content: `Removed ${role}.` });
   } else {
     await member.roles.add(role, 'Self-role panel toggle');
-    await interaction.reply({ content: `Added ${role}.`, flags: EPHEMERAL });
+    await interaction.editReply({ content: `Added ${role}.` });
   }
 }
 
 async function handlePollVote(interaction) {
-  const [, pollIdStr, optionStr] = interaction.customId.split(':');
-  const pollId = Number.parseInt(pollIdStr, 10);
+  const [, optionStr] = interaction.customId.split(':');
   const optionIndex = Number.parseInt(optionStr, 10);
-  const result = await togglePollVote(pollId, interaction.user.id, optionIndex);
+  if (!Number.isInteger(optionIndex) || optionIndex < 0) {
+    await interaction.reply({ content: 'Invalid poll option.', flags: EPHEMERAL });
+    return;
+  }
+  const updated = await togglePollVote(interaction.message.id, interaction.user.id, optionIndex);
 
-  if (!result) {
+  if (!updated) {
     await interaction.reply({ content: 'This poll is no longer active.', flags: EPHEMERAL });
     return;
   }
 
   await interaction.update({
     components: [
-      buildPollContainer(result.poll, result.counts),
-      buildPollButtons(result.poll.id, result.poll.options),
+      buildPollContainer(updated),
+      buildPollButtons(updated.options),
     ],
     flags: V2_FLAG,
+    allowedMentions: { parse: [] },
   });
 }
 
@@ -343,25 +370,26 @@ async function handleSelectMenu(interaction) {
   }
 
   if (id === 'self_role_pick') {
+    await interaction.deferReply({ flags: EPHEMERAL });
     const roleId = value;
     const allowed = await isSelfRole(interaction.guildId, roleId);
     const role = interaction.guild.roles.cache.get(roleId);
     if (!allowed || !role || role.managed || role.id === interaction.guildId) {
-      await interaction.reply({ content: 'This role is not available.', flags: EPHEMERAL });
+      await interaction.editReply({ content: 'This role is not available.' });
       return;
     }
     const botMember = interaction.guild.members.me;
     if (botMember && role.position >= botMember.roles.highest.position) {
-      await interaction.reply({ content: `Cannot manage ${role} (above bot role).`, flags: EPHEMERAL });
+      await interaction.editReply({ content: `Cannot manage ${role} (above bot role).` });
       return;
     }
     const member = await interaction.guild.members.fetch(interaction.user.id);
     if (member.roles.cache.has(role.id)) {
       await member.roles.remove(role, 'Self-role dropdown toggle');
-      await interaction.reply({ content: `Removed ${role}.`, flags: EPHEMERAL });
+      await interaction.editReply({ content: `Removed ${role}.` });
     } else {
       await member.roles.add(role, 'Self-role dropdown toggle');
-      await interaction.reply({ content: `Added ${role}.`, flags: EPHEMERAL });
+      await interaction.editReply({ content: `Added ${role}.` });
     }
     return;
   }
@@ -387,6 +415,12 @@ module.exports = {
     }
 
     if (interaction.isStringSelectMenu()) {
+      if (!interaction.inGuild()) {
+        await interaction
+          .reply({ content: 'This interaction can only be used inside a server.', flags: EPHEMERAL })
+          .catch(() => {});
+        return;
+      }
       await handleSelectMenu(interaction).catch((error) => {
         console.error(`[select:${interaction.customId}]`, error.message);
         const payload = { content: 'Something went wrong processing that menu.', flags: EPHEMERAL };
@@ -400,12 +434,34 @@ module.exports = {
     }
 
     if (interaction.isModalSubmit()) {
-      if (await handleMusicModal(interaction)) return;
-      if (await handleGameModal(interaction)) return;
+      if (!interaction.inGuild()) {
+        await interaction
+          .reply({ content: 'This interaction can only be used inside a server.', flags: EPHEMERAL })
+          .catch(() => {});
+        return;
+      }
+      try {
+        if (await handleMusicModal(interaction)) return;
+        if (await handleGameModal(interaction)) return;
+      } catch (error) {
+        console.error(`[modal:${interaction.customId}]`, error.message);
+        const payload = { content: 'Something went wrong submitting that form.', flags: EPHEMERAL };
+        if (interaction.deferred || interaction.replied) {
+          await interaction.followUp(payload).catch(() => {});
+        } else {
+          await interaction.reply(payload).catch(() => {});
+        }
+      }
       return;
     }
 
     if (interaction.isButton()) {
+      if (!interaction.inGuild()) {
+        await interaction
+          .reply({ content: 'This interaction can only be used inside a server.', flags: EPHEMERAL })
+          .catch(() => {});
+        return;
+      }
       const id = interaction.customId;
       try {
         if (await handleMusicButton(interaction)) return;

@@ -12,6 +12,7 @@ const {
 const { config } = require('../config');
 const { setMusicRequestChannel } = require('../db/repository');
 const { getCachedGuildSettings, invalidateChatterCache } = require('../social/cache');
+const { markInternalBotDelete } = require('../features/auditLog');
 const { MAX_PLAYLIST_TRACKS, resolvePlatformUrl } = require('./platforms');
 const {
   buildYtdlpSearchArgs,
@@ -61,6 +62,7 @@ const queues = new Map();
 
 function purgeMessage(msg) {
   if (msg && typeof msg.delete === 'function') {
+    if (msg.id) markInternalBotDelete(msg.id);
     msg.delete().catch(() => {});
   }
 }

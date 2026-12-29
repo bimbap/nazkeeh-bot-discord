@@ -38,20 +38,55 @@ function extractEmbeds(message) {
   if (!Array.isArray(message?.embeds) || message.embeds.length === 0) return [];
   return message.embeds
     .slice(0, 3)
-    .map((e) => ({
-      type: 'embed',
-      title: e?.title ? String(e.title).slice(0, 120) : null,
-      description: e?.description ? String(e.description).slice(0, 250) : null,
-      url: e?.url ? String(e.url) : null,
-    }))
-    .filter((e) => e.title || e.description);
+    .map((e) => {
+      const fields = Array.isArray(e?.fields)
+        ? e.fields
+            .slice(0, 4)
+            .map((f) => ({
+              name: f?.name ? String(f.name).slice(0, 80) : '',
+              value: f?.value ? String(f.value).slice(0, 140) : '',
+            }))
+            .filter((f) => f.name || f.value)
+        : [];
+      return {
+        type: 'embed',
+        author: e?.author?.name ? String(e.author.name).slice(0, 80) : null,
+        title: e?.title ? String(e.title).slice(0, 120) : null,
+        description: e?.description ? String(e.description).slice(0, 250) : null,
+        fields,
+        footer: e?.footer?.text ? String(e.footer.text).slice(0, 100) : null,
+        image: e?.image?.url || e?.thumbnail?.url || null,
+        url: e?.url ? String(e.url) : null,
+      };
+    })
+    .filter((e) => e.author || e.title || e.description || e.fields.length > 0 || e.footer || e.image);
+}
+
+function extractV2Text(message) {
+  const root = message?.components;
+  if (!Array.isArray(root) || root.length === 0) return '';
+  const chunks = [];
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (typeof node.content === 'string' && node.content.trim()) {
+      chunks.push(node.content.trim());
+    }
+    if (Array.isArray(node.components)) {
+      for (const child of node.components) visit(child);
+    }
+    if (node.accessory) visit(node.accessory);
+  };
+  for (const top of root) visit(top);
+  return chunks.join('\n').slice(0, 1000);
 }
 
 function splitStoredAttachments(rawItems) {
   const list = Array.isArray(rawItems) ? rawItems : [];
-  const attachments = list.filter((i) => i?.type !== 'embed');
+  const attachments = list.filter((i) => i?.type !== 'embed' && i?.type !== 'v2');
   const embeds = list.filter((i) => i?.type === 'embed');
-  return { attachments, embeds };
+  const v2Entry = list.find((i) => i?.type === 'v2' && typeof i.text === 'string');
+  const v2Text = v2Entry ? v2Entry.text : '';
+  return { attachments, embeds, v2Text };
 }
 
 function setRamEntry(snapshot) {
@@ -69,7 +104,7 @@ function setRamEntry(snapshot) {
 function rowToSnapshot(row) {
   if (!row) return null;
   const createdMs = row.created_at ? new Date(row.created_at).getTime() : null;
-  const { attachments, embeds } = splitStoredAttachments(row.attachments);
+  const { attachments, embeds, v2Text } = splitStoredAttachments(row.attachments);
   return {
     messageId: String(row.message_id),
     guildId: String(row.guild_id),
@@ -77,7 +112,9 @@ function rowToSnapshot(row) {
     authorId: row.author_id ? String(row.author_id) : null,
     authorTag: row.author_tag || 'Unknown',
     authorAvatar: row.author_avatar || null,
+    isBot: false,
     content: typeof row.content === 'string' ? row.content : '',
+    v2Text,
     attachments,
     embeds,
     createdTimestamp: Number.isFinite(createdMs) ? createdMs : null,
@@ -114,10 +151,9 @@ function scheduleDbFlush() {
 
 function cacheMessage(message) {
   if (!message?.id || !message?.guild?.id || !message?.author) return null;
-  const isOwnBot = message.author.id === message.client?.user?.id;
-  if (message.author.bot && (!message.webhookId || isOwnBot)) return null;
   const attachments = extractAttachments(message);
   const embeds = extractEmbeds(message);
+  const v2Text = extractV2Text(message);
   const snapshot = {
     messageId: String(message.id),
     guildId: String(message.guild.id),
@@ -125,15 +161,19 @@ function cacheMessage(message) {
     authorId: String(message.author.id),
     authorTag: formatAuthorTag(message.author),
     authorAvatar: message.author.displayAvatarURL?.({ size: 256 }) || null,
+    isBot: Boolean(message.author.bot),
     content: typeof message.content === 'string' ? message.content.slice(0, 2000) : '',
+    v2Text,
     attachments,
     embeds,
     createdTimestamp: message.createdTimestamp || Date.now(),
   };
+  const storedItems = [...attachments, ...embeds];
+  if (v2Text) storedItems.push({ type: 'v2', text: v2Text });
   setRamEntry(snapshot);
   pendingDbWrites.set(snapshot.messageId, {
     ...snapshot,
-    attachments: [...attachments, ...embeds],
+    attachments: storedItems,
   });
   scheduleDbFlush();
   return snapshot;
@@ -142,18 +182,21 @@ function cacheMessage(message) {
 function mergeWithLive(message, cached, fromCache) {
   const liveAttachments = extractAttachments(message);
   const liveEmbeds = extractEmbeds(message);
+  const liveV2Text = extractV2Text(message);
   const authorId = message?.author?.id || cached?.authorId || null;
   const authorTag = message?.author
     ? formatAuthorTag(message.author)
     : (cached?.authorTag || 'Unknown');
   const authorAvatar = message?.author?.displayAvatarURL?.({ size: 256 }) || cached?.authorAvatar || null;
+  const isBot = Boolean(message?.author?.bot ?? cached?.isBot);
   const hasLiveContent = typeof message?.content === 'string' && message.content.length > 0;
   const content = hasLiveContent ? message.content : (cached?.content ?? null);
+  const v2Text = liveV2Text || cached?.v2Text || '';
   const attachments = liveAttachments.length > 0 ? liveAttachments : (cached?.attachments || []);
   const embeds = liveEmbeds.length > 0 ? liveEmbeds : (cached?.embeds || []);
   const createdTimestamp = message?.createdTimestamp || cached?.createdTimestamp || null;
 
-  if (!authorId && content === null && attachments.length === 0 && embeds.length === 0) return null;
+  if (!authorId && content === null && !v2Text && attachments.length === 0 && embeds.length === 0) return null;
   return {
     messageId: String(message?.id || cached?.messageId || ''),
     guildId: String(message?.guild?.id || cached?.guildId || ''),
@@ -161,7 +204,9 @@ function mergeWithLive(message, cached, fromCache) {
     authorId,
     authorTag,
     authorAvatar,
+    isBot,
     content,
+    v2Text,
     attachments,
     embeds,
     createdTimestamp,
@@ -253,6 +298,7 @@ module.exports = {
   evictMessageCache,
   extractAttachments,
   extractEmbeds,
+  extractV2Text,
   flushPendingMessageWrites,
   getRamCacheSize,
   hydrateMessage,
