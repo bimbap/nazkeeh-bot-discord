@@ -164,6 +164,7 @@ const TEXT_COMMANDS = {
   config: [
     ['prefix [new]', 'View or update the server text prefix'],
     ['logs', 'Multi-channel server logger status & routes'],
+    ['@Bot perintah <aksi>', 'Run staff commands via natural text (e.g. giveaway, timeout, purge)'],
     ['sync', 'Refresh live slash command cache from Discord API'],
   ],
 };

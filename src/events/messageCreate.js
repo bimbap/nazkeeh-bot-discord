@@ -32,6 +32,7 @@ const { handleCountingMessage } = require('../features/counting');
 const { handleWordchainMessage } = require('../features/wordchain');
 const { handleMusicRequestMessage } = require('../features/musicRequestChannel');
 const { handleTtsChannelMessage } = require('../features/tts');
+const { handleStaffOrderMessage, isStaffOrderTrigger } = require('../features/staffCommands');
 const { logHoneypotTrigger, logModAction } = require('../features/auditLog');
 const { processHighlights, recordChannelActivity } = require('../features/highlights');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
@@ -124,6 +125,10 @@ async function handleChatter(message, now, settings) {
       ? new Date(settings.chatter_mode_switched_at).getTime()
       : 0;
     const stripped = String(message.content || '').replace(/<@!?\d+>/g, '').trim();
+    if (isDirectMention && isStaffOrderTrigger(stripped)) {
+      await handleStaffOrderMessage(message, stripped);
+      return;
+    }
     const isStaff = Boolean(
       message.member?.permissions?.has(PermissionFlagsBits.ManageGuild) ||
       message.member?.permissions?.has(PermissionFlagsBits.ModerateMembers) ||

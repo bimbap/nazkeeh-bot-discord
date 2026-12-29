@@ -692,6 +692,29 @@ async function runSmokeTest() {
   assert.equal(auditLogMod.isLogChannelOrIgnored(mockLogSettings, 'ch_ignored'), true);
   assert.equal(auditLogMod.isLogChannelOrIgnored(mockLogSettings, 'ch_general'), false);
 
+  const staffCmds = require('../src/features/staffCommands');
+  assert.equal(staffCmds.isStaffOrderTrigger('gua perintah lu buat bikin giveaway'), true);
+  assert.equal(staffCmds.isStaffOrderTrigger('perintahin dia dong'), true);
+  assert.equal(staffCmds.isStaffOrderTrigger('halo bot gimana kabarnya'), false);
+  assert.equal(staffCmds.parseNaturalDurationSeconds('45 detik'), 45);
+  assert.equal(staffCmds.parseNaturalDurationMinutes('2 jam 30 menit'), 150);
+  assert.equal(staffCmds.parseNaturalDurationMinutes('1 hari'), 1440);
+  const gwOrder = staffCmds.parseStaffOrderLocal(
+    '<@999999999999999999> gua perintah lu buat bikin giveaway OwO balance 10k di channel <#123456789012345678> dengan durasi 1 hari',
+    { client: { user: { id: '999999999999999999' } }, channel: { id: '111111111111111111' } }
+  );
+  assert.equal(gwOrder?.action, 'giveaway_start');
+  assert.equal(gwOrder?.prize, 'OwO balance 10k');
+  assert.equal(gwOrder?.channelId, '123456789012345678');
+  assert.equal(gwOrder?.durationMinutes, 1440);
+  assert.equal(gwOrder?.winners, 1);
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah purge 25')?.action, 'purge');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah timeout <@222222222222222222> 15 menit alasan spam')?.durationMinutes, 15);
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah lock <#123456789012345678>')?.action, 'lock');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah poll Mabar? | Valo | MC')?.options?.length, 2);
+  assert.equal(staffCmds.isStaffMember({ permissions: new PermissionsBitField() }), false);
+  assert.equal(staffCmds.isStaffMember({ permissions: new PermissionsBitField(PermissionsBitField.Flags.ManageGuild) }), true);
+
   assert.ok(aiChatter.getHeavyDeflectionReply('buatin kode malloc', 'tongkrongan').length > 0);
   assert.ok(aiChatter.getHeavyDeflectionReply('write code in python', 'santai').length > 0);
   aiChatter.resetUserAiQuota('g_q', 'u_q');
