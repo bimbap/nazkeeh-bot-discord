@@ -1359,6 +1359,23 @@ async function runSmokeTest() {
   assert.ok(require('../src/features/staff/handlers/moderation').executeModerationAction);
   assert.ok(require('../src/features/staff/handlers/community').executeCommunityAction);
 
+  // v3.34.1: giveaway Enter row/parser, lyrics YTM/multi-candidate helpers
+  const gwClean = staffCmds.parseStaffOrderLocal(
+    '<@999999999999999999> tolong buat giveaway disini dengan nama test berdurasi 30m',
+    { client: { user: { id: '999999999999999999' } }, channel: { id: '111111111111111111' } }
+  );
+  assert.equal(gwClean?.action, 'giveaway_start');
+  assert.equal(gwClean?.prize, 'test');
+  assert.equal(gwClean?.durationMinutes, 30);
+  const { buildGiveawayRow } = require('../src/features/giveaway');
+  assert.equal(buildGiveawayRow(false).components[0].data.disabled, false);
+  assert.equal(buildGiveawayRow(true).components[0].data.disabled, true);
+  const lyricsMod = require('../src/features/lyrics');
+  assert.equal(lyricsMod.extractYoutubeVideoId('https://www.youtube.com/watch?v=HG3wQaMxjq0'), 'HG3wQaMxjq0');
+  assert.equal(lyricsMod.extractYoutubeVideoId('https://youtu.be/HG3wQaMxjq0'), 'HG3wQaMxjq0');
+  const lyrCands = lyricsMod.buildLyricsSearchCandidates('「君の魔法」 コバソロ feat.相沢 (THE FOREVER YOUNG cover)');
+  assert.ok(lyrCands.includes('THE FOREVER YOUNG 君の魔法'), `Missing cover artist candidate: ${JSON.stringify(lyrCands)}`);
+
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 

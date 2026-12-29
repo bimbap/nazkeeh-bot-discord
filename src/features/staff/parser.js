@@ -419,10 +419,12 @@ function parseStaffOrderLocal(rawText, message = null) {
       .replace(/^.*?\bgiveaway\b\s*/i, '')
       .replace(/\b(?:di|ke|in)\s+(?:channel|ch)?\s*<#\d{17,20}>/gi, ' ')
       .replace(/<#\d{17,20}>/g, ' ')
-      .replace(/\b(?:dengan|selama|for|with)?\s*(?:durasi|waktu|duration)?\s*(?:selama|for)?\s*\d+\s*(?:minggu|week|weeks|wk|w|hari|day|days|d|jam|hour|hours|hr|hrs|h|menit|min|mins|minute|minutes|m|detik|sec|secs|second|seconds|s)\b/gi, ' ')
+      .replace(/\b(?:di\s*sini|disini|here|di\s+channel\s+ini)\b/gi, ' ')
+      .replace(/\b(?:dengan|selama|for|with)?\s*(?:berdurasi|durasi(?:nya)?|waktu|duration)\s*(?:selama|for)?\s*\d+\s*(?:minggu|week|weeks|wk|w|hari|day|days|d|jam|hour|hours|hr|hrs|h|menit|min|mins|minute|minutes|m|detik|sec|secs|second|seconds|s)\b/gi, ' ')
+      .replace(/\b(?:dengan|selama|for|with)?\s*\d+\s*(?:minggu|week|weeks|wk|w|hari|day|days|d|jam|hour|hours|hr|hrs|h|menit|min|mins|minute|minutes|m|detik|sec|secs|second|seconds|s)\b/gi, ' ')
       .replace(/\b(?:untuk|dengan|for|with)?\s*\d{1,2}\s*(?:pemenang|winner|winners)\b/gi, ' ')
-      .replace(/\b(?:hadiah|prize)\s*[:=-]?\s*/gi, ' ')
-      .replace(/\b(?:selama|dengan|durasi|duration)\s*$/gi, ' ')
+      .replace(/\b(?:dengan\s+nama|bernama|namanya|nama|judul(?:nya)?|hadiah|berhadiah|prize)\s*[:=-]?\s*/gi, ' ')
+      .replace(/\b(?:selama|dengan|berdurasi|durasi|duration)\s*$/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     if (!prize) return null;

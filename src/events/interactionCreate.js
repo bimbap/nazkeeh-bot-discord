@@ -243,8 +243,8 @@ async function handleGiveawayJoin(interaction) {
 
   await interaction.update({
     components: [
-      buildGiveawayContainer(result.giveaway, result.entries.length),
-      buildGiveawayRow(result.entries.length, false),
+      buildGiveawayContainer(result.giveaway),
+      buildGiveawayRow(false),
     ],
     flags: V2_FLAG,
   });

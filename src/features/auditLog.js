@@ -150,6 +150,10 @@ function fmtRelative(tsMs) {
   return `<t:${Math.floor(tsMs / 1000)}:R>`;
 }
 
+function logFooter(label, tsMs = Date.now()) {
+  return `${label} · <t:${Math.floor(tsMs / 1000)}:f>`;
+}
+
 function fmtUserLine(user) {
   if (!user) return 'Unknown';
   const handle = user.tag && user.tag !== `${user.username}#0` ? user.tag : `@${user.username}`;
@@ -235,7 +239,7 @@ async function logModAction(
       header,
       thumbnailUrl: targetUser?.displayAvatarURL?.({ size: 256 }),
       sections: quoteLines.length > 0 ? [quoteLines.join('\n')] : [],
-      footer: footerParts.join(' · '),
+      footer: logFooter(footerParts.join(' · ')),
     });
 
     await sendLogPayload(logChannel, container);
@@ -269,7 +273,7 @@ async function logHoneypotTrigger(guild, { member, channel, action }) {
         `<@${member.id}> was **${pastAction}** for triggering the honeypot in ${channel || 'unknown channel'}.`,
         `> **User ID:** \`${member.id}\`\n> **Created:** ${createdTs}\n> **Joined:** ${joinedTs}`,
       ],
-      footer: 'Honeypot Guard · Moderation Log',
+      footer: logFooter('Honeypot Guard · Moderation Log'),
     });
 
     await sendLogPayload(logChannel, container);
@@ -309,7 +313,7 @@ async function logMessageEdit(oldMessage, newMessage, oldSnap = null) {
       header: '## Message Edited',
       thumbnailUrl: avatarUrl,
       sections: [meta, `**Before**\n${before}`, `**After**\n${after}`, idBlock],
-      footer: 'Message Log',
+      footer: logFooter('Message Log'),
     });
 
     await sendLogPayload(logChannel, container);
@@ -396,7 +400,7 @@ async function logMessageDelete(message, snap = null) {
       thumbnailUrl: avatarUrl,
       mediaUrl,
       sections,
-      footer: 'Message Log',
+      footer: logFooter('Message Log'),
     });
 
     await sendLogPayload(logChannel, container);
@@ -440,7 +444,7 @@ async function logMessageBulkDelete(messages, channel, hydratedMap = null) {
       color: COLORS.DANGER,
       header: '## Bulk Messages Deleted',
       sections,
-      footer: 'Message Log',
+      footer: logFooter('Message Log'),
     });
 
     await sendLogPayload(logChannel, container);
@@ -470,7 +474,7 @@ async function logMemberJoin(member) {
           `> **Members:** \`${member.guild.memberCount}\``,
         ].join('\n'),
       ],
-      footer: 'Member Log',
+      footer: logFooter('Member Log'),
     });
 
     await sendLogPayload(logChannel, container);
@@ -514,7 +518,7 @@ async function logMemberLeave(member) {
       header: kickAudit ? '## User Kicked' : '## User Left',
       thumbnailUrl: member.user?.displayAvatarURL({ size: 256 }),
       sections: [meta.join('\n')],
-      footer: 'Member Log',
+      footer: logFooter('Member Log'),
     });
 
     await sendLogPayload(logChannel, container);
@@ -553,7 +557,7 @@ async function logMemberUpdate(oldMember, newMember) {
           header: `## ${applied ? 'Mute' : 'Unmute'}${caseNo ? ` \`#${caseNo}\`` : ''}`,
           thumbnailUrl: newMember.user?.displayAvatarURL({ size: 256 }),
           sections: [lines.join('\n')],
-          footer: 'Moderation Log',
+          footer: logFooter('Moderation Log'),
         });
         await sendLogPayload(modChannel, container);
       }
@@ -571,7 +575,7 @@ async function logMemberUpdate(oldMember, newMember) {
         sections: [
           `> **User:** ${fmtUserLine(newMember.user)}\n> **Before:** \`${oldMember?.nickname || newMember.user.username}\`\n> **After:** \`${newMember?.nickname || newMember.user.username}\``,
         ],
-        footer: 'Member Log',
+        footer: logFooter('Member Log'),
       });
       await sendLogPayload(memberLogChannel, container);
     }
@@ -594,7 +598,7 @@ async function logMemberUpdate(oldMember, newMember) {
           header: '## Roles Updated',
           thumbnailUrl: newMember.user?.displayAvatarURL({ size: 256 }),
           sections: [lines.join('\n')],
-          footer: 'Member Log',
+          footer: logFooter('Member Log'),
         });
         await sendLogPayload(memberLogChannel, container);
       }
@@ -627,7 +631,7 @@ async function logVoiceEvent(oldState, newState) {
           `> **User:** ${fmtUserLine(member.user)}\n> **Channel:** <#${newCh.id}> · Users: ${fmtUserCount(newCh)}`,
           `\`\`\`ini\nUser    = ${member.id}\nChannel = ${newCh.id}\n\`\`\``,
         ],
-        footer: 'Voice Log',
+        footer: logFooter('Voice Log'),
       });
       await sendLogPayload(logChannel, container);
       return;
@@ -649,7 +653,7 @@ async function logVoiceEvent(oldState, newState) {
           meta.join('\n'),
           `\`\`\`ini\nUser    = ${member.id}\nChannel = ${oldCh.id}\n\`\`\``,
         ],
-        footer: 'Voice Log',
+        footer: logFooter('Voice Log'),
       });
       await sendLogPayload(logChannel, container);
       return;
@@ -673,7 +677,7 @@ async function logVoiceEvent(oldState, newState) {
           meta.join('\n'),
           `\`\`\`ini\nUser = ${member.id}\nOld  = ${oldCh.id}\nNew  = ${newCh.id}\n\`\`\``,
         ],
-        footer: 'Voice Log',
+        footer: logFooter('Voice Log'),
       });
       await sendLogPayload(logChannel, container);
       return;
@@ -707,7 +711,7 @@ async function logVoiceEvent(oldState, newState) {
         header: '## Voice State Updated',
         thumbnailUrl: member.user?.displayAvatarURL({ size: 256 }),
         sections: [meta.join('\n')],
-        footer: 'Voice Log',
+        footer: logFooter('Voice Log'),
       });
       await sendLogPayload(logChannel, container);
     }
@@ -754,7 +758,7 @@ async function logBanChange(ban, isBan = true) {
       header: `## ${isBan ? 'Ban' : 'Unban'}${caseNo ? ` \`#${caseNo}\`` : ''}`,
       thumbnailUrl: user.displayAvatarURL?.({ size: 256 }),
       sections: [lines.join('\n')],
-      footer: 'Moderation Log',
+      footer: logFooter('Moderation Log'),
     });
 
     await sendLogPayload(logChannel, container);
@@ -810,7 +814,7 @@ async function logChannelEvent(type, channel, oldChannel = null) {
       color,
       header: `## ${title}`,
       sections: [lines.join('\n'), `\`\`\`ini\nChannel = ${channel.id}\n\`\`\``],
-      footer: 'Server Log',
+      footer: logFooter('Server Log'),
     });
 
     await sendLogPayload(logChannel, container);
@@ -857,7 +861,7 @@ async function logRoleEvent(type, role, oldRole = null) {
       color,
       header: `## ${title}`,
       sections: [lines.join('\n'), `\`\`\`ini\nRole = ${role.id}\n\`\`\``],
-      footer: 'Server Log',
+      footer: logFooter('Server Log'),
     });
 
     await sendLogPayload(logChannel, container);
@@ -887,7 +891,7 @@ async function logInviteEvent(type, invite) {
       color: type === 'create' ? COLORS.SUCCESS : COLORS.NEUTRAL,
       header: type === 'create' ? '## Invite Created' : '## Invite Deleted',
       sections: [lines.join('\n')],
-      footer: 'Server Log',
+      footer: logFooter('Server Log'),
     });
 
     await sendLogPayload(logChannel, container);
@@ -955,7 +959,7 @@ async function logGuildUpdate(oldGuild, newGuild) {
       header: '## Server Updated',
       thumbnailUrl: newGuild.iconURL?.({ size: 256 }),
       sections: [lines.join('\n')],
-      footer: 'Server Log',
+      footer: logFooter('Server Log'),
     });
     await sendLogPayload(logChannel, container);
   } catch (error) {
@@ -978,7 +982,7 @@ async function logThreadEvent(type, thread) {
       color: type === 'create' ? COLORS.SUCCESS : COLORS.DANGER,
       header: type === 'create' ? '## Thread Created' : '## Thread Deleted',
       sections: [lines.join('\n'), `\`\`\`ini\nThread = ${thread.id}\n\`\`\``],
-      footer: 'Server Log',
+      footer: logFooter('Server Log'),
     });
     await sendLogPayload(logChannel, container);
   } catch (error) {
@@ -1003,7 +1007,7 @@ async function logEmojiEvent(type, emoji) {
       header: type === 'create' ? '## Emoji Created' : '## Emoji Deleted',
       thumbnailUrl: type === 'create' ? emoji.imageURL?.({ size: 128 }) : undefined,
       sections: [lines.join('\n'), `\`\`\`ini\nEmoji = ${emoji.id}\n\`\`\``],
-      footer: 'Server Log',
+      footer: logFooter('Server Log'),
     });
     await sendLogPayload(logChannel, container);
   } catch (error) {

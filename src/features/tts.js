@@ -391,6 +391,19 @@ function playBufferThroughFfmpeg(state, mp3Buffer, { maleShift = false } = {}) {
   });
 }
 
+async function swapReaction(message, removeEmojis = [], addEmoji = null) {
+  if (!message?.reactions) return;
+  const botId = message.client?.user?.id;
+  for (const emoji of removeEmojis) {
+    if (botId) {
+      await message.reactions.cache?.get(emoji)?.users?.remove(botId).catch(() => {});
+    }
+  }
+  if (addEmoji) {
+    await message.react(addEmoji).catch(() => {});
+  }
+}
+
 async function drainTtsQueue(state) {
   if (state.speaking) return;
   state.speaking = true;
@@ -399,14 +412,23 @@ async function drainTtsQueue(state) {
   try {
     while (state.queue.length > 0 && state.connection && state.player) {
       const item = state.queue.shift();
+      if (item.sourceMessage) {
+        void swapReaction(item.sourceMessage, ['🕒'], '🗣️');
+      }
       try {
         const buffer = await synthesizeTtsBuffer(item.text, item.voiceKey);
         if (!state.connection || !state.player) break;
         const voice = TTS_VOICES[item.voiceKey] || TTS_VOICES[DEFAULT_VOICE_KEY];
         console.log(`[tts:${state.guildId}] Speaking (${buffer.length}B, ${item.voiceKey})`);
         await playBufferThroughFfmpeg(state, buffer, { maleShift: Boolean(voice.maleShift) });
+        if (item.sourceMessage) {
+          void swapReaction(item.sourceMessage, ['🕒', '🗣️'], '✅');
+        }
       } catch (err) {
         console.warn(`[tts:${state.guildId}] Synthesis/playback error:`, err?.message || err);
+        if (item.sourceMessage) {
+          void swapReaction(item.sourceMessage, ['🕒', '🗣️'], '❌');
+        }
       }
     }
   } finally {
@@ -425,7 +447,7 @@ async function drainTtsQueue(state) {
   }
 }
 
-async function speakInVoice({ guild, voiceChannel, text, voiceKey = null }) {
+async function speakInVoice({ guild, voiceChannel, text, voiceKey = null, sourceMessage = null }) {
   const clean = sanitizeTtsText(text);
   if (!clean) return { ok: false, error: 'Enter some readable text for TTS.' };
 
@@ -441,7 +463,7 @@ async function speakInVoice({ guild, voiceChannel, text, voiceKey = null }) {
     const musicManager = require('../music/manager');
     const musicQueue = musicManager.getQueue(guild.id);
     if (musicQueue?.current) {
-      state.queue.push({ text: clean, voiceKey: chosenVoice });
+      state.queue.push({ text: clean, voiceKey: chosenVoice, sourceMessage });
       return {
         ok: true,
         deferred: true,
@@ -458,7 +480,7 @@ async function speakInVoice({ guild, voiceChannel, text, voiceKey = null }) {
       musicQueue.connection.state.status !== VoiceConnectionStatus.Destroyed &&
       musicQueue.voiceChannelId === voiceChannel.id
     ) {
-      state.queue.push({ text: clean, voiceKey: chosenVoice });
+      state.queue.push({ text: clean, voiceKey: chosenVoice, sourceMessage });
       musicManager.pauseIdleForTts(guild.id);
       flushPendingTts(guild.id, {
         connection: musicQueue.connection,
@@ -514,7 +536,7 @@ async function speakInVoice({ guild, voiceChannel, text, voiceKey = null }) {
     }
   }
 
-  state.queue.push({ text: clean, voiceKey: chosenVoice });
+  state.queue.push({ text: clean, voiceKey: chosenVoice, sourceMessage });
   void drainTtsQueue(state);
   return { ok: true, voiceKey: chosenVoice, voiceLabel: TTS_VOICES[chosenVoice].label, queued: state.queue.length };
 }
@@ -548,6 +570,7 @@ async function handleTtsChannelMessage(message, settings) {
     voiceChannel: vc,
     text: raw,
     voiceKey: state?.voiceKey || DEFAULT_VOICE_KEY,
+    sourceMessage: message,
   });
   if (res.ok) {
     await message.react(res.deferred ? '🕒' : '🗣️').catch(() => {});

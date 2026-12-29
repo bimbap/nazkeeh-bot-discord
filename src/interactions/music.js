@@ -705,7 +705,7 @@ async function handleMusicSelect(interaction) {
     }
     if (value === 'show_lyrics') {
       await interaction.deferReply({ flags: EPHEMERAL });
-      const result = await fetchLyrics(queue.current.title, queue.current.durationSec || 0);
+      const result = await fetchLyrics(queue.current.title, queue.current.durationSec || 0, { trackUrl: queue.current.url || null });
       if (!result) {
         await interaction.editReply({ content: `No lyrics found for **${queue.current.title}**.` });
         return true;

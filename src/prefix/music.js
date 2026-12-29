@@ -285,7 +285,7 @@ async function handleMusicPrefixCommand({ message, guild, channel, author, comma
       await message.reply('Join a voice channel first.').catch(() => {});
       return true;
     }
-    const res = await speakInVoice({ guild, voiceChannel, text: rawArgs });
+    const res = await speakInVoice({ guild, voiceChannel, text: rawArgs, sourceMessage: message });
     if (!res.ok) {
       await message.reply(res.error).catch(() => {});
       return true;
@@ -310,7 +310,11 @@ async function handleMusicPrefixCommand({ message, guild, channel, author, comma
       return true;
     }
     await channel.sendTyping().catch(() => {});
-    const result = await fetchLyrics(searchTitle, rawArgs ? 0 : (queue?.current?.durationSec || 0));
+    const result = await fetchLyrics(
+      searchTitle,
+      rawArgs ? 0 : (queue?.current?.durationSec || 0),
+      { trackUrl: rawArgs ? null : (queue?.current?.url || null) }
+    );
     if (!result) {
       await message.reply(`No lyrics found for **${searchTitle}**.`).catch(() => {});
       return true;

@@ -463,7 +463,11 @@ module.exports = {
         return;
       }
       await interaction.deferReply({ flags: EPHEMERAL });
-      const result = await fetchLyrics(searchTitle, queryInput ? 0 : (queue?.current?.durationSec || 0));
+      const result = await fetchLyrics(
+        searchTitle,
+        queryInput ? 0 : (queue?.current?.durationSec || 0),
+        { trackUrl: queryInput ? null : (queue?.current?.url || null) }
+      );
       if (!result) {
         await interaction.editReply({ content: `No lyrics found for **${searchTitle}**.` });
         return;
