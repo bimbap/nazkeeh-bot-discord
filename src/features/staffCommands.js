@@ -4,10 +4,13 @@ const { config } = require('../config');
 const { COLORS } = require('../ui/v2');
 const {
   SUPPORTED_STAFF_ACTIONS,
+  hasStaffActionHint,
+  isAiActionPlausible,
   isExplicitStaffTrigger,
   isSoftStaffTrigger,
   isStaffMember,
   isStaffOrderTrigger,
+  levenshtein,
   normalizeSearchName,
   parseColorHex,
   parseNaturalDurationMinutes,
@@ -37,7 +40,8 @@ async function handleStaffOrderMessage(message, stripped = null) {
   }
 
   let parsed = parseStaffOrderLocal(message.content, message);
-  if (!parsed && config.geminiApiKey) {
+  const canCallAi = explicit || hasStaffActionHint(stripped || message.content);
+  if (!parsed && config.geminiApiKey && canCallAi) {
     await message.channel.sendTyping().catch(() => {});
     parsed = await parseStaffOrderWithAi(message.content, message);
   }
@@ -71,8 +75,11 @@ module.exports = {
   isExplicitStaffTrigger,
   isSoftStaffTrigger,
   isStaffOrderTrigger,
+  hasStaffActionHint,
+  isAiActionPlausible,
   isStaffMember,
   normalizeSearchName,
+  levenshtein,
   parseColorHex,
   parseNaturalDurationSeconds,
   parseNaturalDurationMinutes,

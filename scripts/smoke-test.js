@@ -821,6 +821,40 @@ async function runSmokeTest() {
   assert.equal(musicVcOrder?.action, 'music_play');
   assert.equal(musicVcOrder?.query, 'https://www.youtube.com/watch?v=PkiIPzG37vQ');
   assert.equal(musicVcOrder?.voiceChannelRef, 'event');
+  // v3.32.0: category detection fix, typo-tolerant match, AI guardrails, games/fun/snipe/music queue
+  const catFix1 = staffCmds.parseStaffOrderLocal(
+    '<@999999999999999999> gua perintah lu buat channel lagi dengan nama 🖨️୨-log-nazkeeh-୧ di category Community staff dengan akses yang sama kaya <#600000000000000001>',
+    { client: { user: { id: '999999999999999999' } } }
+  );
+  assert.equal(catFix1?.action, 'channel_create');
+  assert.equal(catFix1?.channelType, 0, 'Must create GuildText (0), never GuildCategory (4)');
+  const catFix2 = staffCmds.parseStaffOrderLocal(
+    '<@999999999999999999> gua perintah lu buat channel lagi dengan nama 🖨️୨-log-nazkeeh-୧ di category ︶︶︶ · ⚜️ Comunity Staff · ︶︶︶ dengan akses channel yang sama kaya <#600000000000000001>',
+    { client: { user: { id: '999999999999999999' } } }
+  );
+  assert.equal(catFix2?.action, 'channel_create');
+  assert.equal(catFix2?.channelType, 0);
+  assert.equal(catFix2?.clonePermissionsFromRef, '<#600000000000000001>');
+  assert.equal(
+    staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah buat kategori Staff Area')?.channelType,
+    4
+  );
+  const mockDecoratedCat = { id: '600000000000000009', name: '︶︶︶ · ⚜️ Comunity Staff · ︶︶︶', type: 4 };
+  const mockTypoGuild = { channels: { cache: new Map([[mockDecoratedCat.id, mockDecoratedCat]]) } };
+  assert.equal(staffCmds.resolveGuildChannel(mockTypoGuild, 'Community staff', [4])?.id, mockDecoratedCat.id);
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong kasih gua trivia')?.action, 'game_play');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong kasih gua game trivia deh')?.game, 'trivia');
+  assert.equal(staffCmds.isAiActionPlausible('chatter_ai_toggle', 'tolong kasih gua trivia'), false);
+  assert.equal(staffCmds.isAiActionPlausible('help', 'tolong kasih gua game trivia deh'), false);
+  assert.equal(staffCmds.hasStaffActionHint('tolong jelasin apa itu DNS'), false);
+  assert.equal(staffCmds.hasStaffActionHint('tolong tarik gua ke event'), true);
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah shuffle lagu')?.action, 'music_shuffle');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah loop queue')?.mode, 'queue');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah snipe')?.action, 'snipe');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah flip koin')?.action, 'fun_flip');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah clone channel <#600000000000000001>')?.action, 'channel_clone');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah mute semua di <#500000000000000001>')?.action, 'voice_mute_all');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah server info')?.action, 'server_info');
   assert.equal(staffCmds.isStaffMember({ permissions: new PermissionsBitField() }), false);
   assert.equal(staffCmds.isStaffMember({ permissions: new PermissionsBitField(PermissionsBitField.Flags.ManageGuild) }), true);
 
