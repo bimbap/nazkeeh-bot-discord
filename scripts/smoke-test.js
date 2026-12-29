@@ -1577,8 +1577,8 @@ async function runSmokeTest() {
   assert.ok(!suggestSrc.includes('/modules suggest-set'), 'stale /modules suggest-set hint');
   assert.ok(!routerSrcV3371.includes('/mod warn-list'), 'stale /mod warn-list hint');
 
-  // v3.37.2: Tiered chat XP, unique tag caption & bundled PlusJakartaSans-Bold font
-  assert.ok(fs.existsSync(levelUpCardMod.DEFAULT_FONT_PATH), 'PlusJakartaSans-Bold.ttf must be bundled');
+  // v3.37.2-v3.37.3: Tiered chat XP, unique tag caption & bundled Outfit-ExtraBold font
+  assert.ok(fs.existsSync(levelUpCardMod.DEFAULT_FONT_PATH), 'Outfit-ExtraBold.ttf must be bundled');
   const rngMid = () => 0.5;
   assert.equal(levelingMod.calculateChatXp({ content: 'p', rng: rngMid }), 13);
   assert.equal(levelingMod.calculateChatXp({ content: '', hasAttachment: true, rng: rngMid }), 33);

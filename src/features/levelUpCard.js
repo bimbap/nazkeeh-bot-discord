@@ -6,7 +6,7 @@ const zlib = require('node:zlib');
 const { spawn } = require('node:child_process');
 const { resolveFfmpegBinary } = require('../music/stream');
 
-const DEFAULT_FONT_PATH = path.resolve(__dirname, '..', '..', 'assets', 'fonts', 'PlusJakartaSans-Bold.ttf');
+const DEFAULT_FONT_PATH = path.resolve(__dirname, '..', '..', 'assets', 'fonts', 'Outfit-ExtraBold.ttf');
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 const CARD_W = 360;
