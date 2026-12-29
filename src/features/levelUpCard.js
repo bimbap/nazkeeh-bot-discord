@@ -1,8 +1,13 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
 const zlib = require('node:zlib');
 const { spawn } = require('node:child_process');
 const { resolveFfmpegBinary } = require('../music/stream');
+
+const DEFAULT_FONT_PATH = path.resolve(__dirname, '..', '..', 'assets', 'fonts', 'PlusJakartaSans-Bold.ttf');
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 const CARD_W = 360;
 const CARD_H = 124;
@@ -358,7 +363,74 @@ async function fetchAvatarRgba(avatarUrl) {
   }
 }
 
-async function renderLevelUpCard({ avatarUrl = null, level = 1, accentHex = '#F0B232' } = {}) {
+function escapeFfmpegFilterPath(filePath) {
+  return String(filePath || '')
+    .replace(/\\/g, '/')
+    .replace(/:/g, '\\:')
+    .replace(/'/g, "\\'");
+}
+
+function escapeFfmpegDrawtext(text) {
+  return String(text || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/:/g, '\\:')
+    .replace(/'/g, "\\'");
+}
+
+function renderTextWithFfmpeg(rgba, label, fontPath = DEFAULT_FONT_PATH, timeoutMs = 5000) {
+  return new Promise((resolve) => {
+    if (!fontPath || !fs.existsSync(fontPath)) return resolve(null);
+    const ffmpegBin = resolveFfmpegBinary();
+    const fontSize = label.length >= 11 ? 26 : label.length >= 9 ? 30 : 34;
+    const escapedFont = escapeFfmpegFilterPath(fontPath);
+    const escapedText = escapeFfmpegDrawtext(label);
+    const vf = `drawtext=fontfile='${escapedFont}':text='${escapedText}':fontcolor=0xF2F3F5:fontsize=${fontSize}:x=234-tw/2:y=62-th/2:shadowcolor=0x000000@0.35:shadowx=0:shadowy=2`;
+
+    const proc = spawn(
+      ffmpegBin,
+      [
+        '-loglevel', 'error',
+        '-f', 'rawvideo',
+        '-pix_fmt', 'rgba',
+        '-s', `${CARD_W}x${CARD_H}`,
+        '-i', 'pipe:0',
+        '-vf', vf,
+        '-frames:v', '1',
+        '-f', 'image2pipe',
+        '-vcodec', 'png',
+        'pipe:1',
+      ],
+      { stdio: ['pipe', 'pipe', 'ignore'] }
+    );
+
+    const chunks = [];
+    let settled = false;
+    const finish = (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(res);
+    };
+    const timer = setTimeout(() => {
+      try { proc.kill('SIGKILL'); } catch { /* ignore */ }
+      finish(null);
+    }, timeoutMs);
+    timer.unref?.();
+
+    proc.stdout.on('data', (chunk) => chunks.push(chunk));
+    proc.stdin.on('error', () => {});
+    proc.on('error', () => finish(null));
+    proc.on('close', (code) => {
+      if (code !== 0) return finish(null);
+      const out = Buffer.concat(chunks);
+      if (out.length < 24 || !out.subarray(0, 8).equals(PNG_SIGNATURE)) return finish(null);
+      finish(out);
+    });
+    proc.stdin.end(Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength));
+  });
+}
+
+async function renderLevelUpCard({ avatarUrl = null, level = 1, accentHex = '#F0B232', fontPath = DEFAULT_FONT_PATH } = {}) {
   const safeLevel = Math.max(0, Math.floor(Number(level) || 0));
   const accent = parseHexRgb(accentHex);
   const rgba = new Uint8Array(CARD_W * CARD_H * 4);
@@ -418,6 +490,10 @@ async function renderLevelUpCard({ avatarUrl = null, level = 1, accentHex = '#F0
 
   // 4. Crisp centered "level <N>" typography inside right card panel
   const label = `level ${safeLevel}`;
+  const ffmpegPng = await renderTextWithFfmpeg(rgba, label, fontPath);
+  if (ffmpegPng) return ffmpegPng;
+
+  // Fallback: built-in SDF stroke font if ffmpeg drawtext or font file is unavailable
   const glyphH = label.length >= 11 ? 28 : label.length >= 9 ? 32 : 36;
   drawSdfText(rgba, CARD_W, CARD_H, label, 234, 62, glyphH, 0.145, TEXT_COLOR);
 
@@ -427,6 +503,7 @@ async function renderLevelUpCard({ avatarUrl = null, level = 1, accentHex = '#F0
 module.exports = {
   CARD_H,
   CARD_W,
+  DEFAULT_FONT_PATH,
   MAKI_RING_PALETTE,
   encodeRgbaToPng,
   parseHexRgb,

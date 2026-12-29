@@ -6,6 +6,45 @@ const { getCachedGuildSettings } = require('../social/cache');
 const { generateLevelUpMessage } = require('../social/persona');
 const { pickLevelRingHex, renderLevelUpCard } = require('./levelUpCard');
 
+function calculateChatXp({
+  content = '',
+  hasAttachment = false,
+  hasSticker = false,
+  isWeekend = false,
+  weekendDouble = false,
+  rng = Math.random,
+} = {}) {
+  const stripped = String(content || '')
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/<a?:\w+:\d+>/g, ' ')
+    .replace(/<[@#][!&]?\d+>/g, ' ');
+  const collapsed = stripped
+    .replace(/(.)\1{2,}/gu, '$1$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const cleanLen = collapsed.length;
+  const words = collapsed ? collapsed.split(' ').filter((w) => w.length >= 2) : [];
+  const uniqueWords = new Set(words.map((w) => w.toLowerCase())).size;
+
+  let xp;
+  if (cleanLen < 5 && !hasAttachment && !hasSticker) {
+    // Tier 1: short pings ("p", "ok", single emoji)
+    xp = 10 + Math.floor(rng() * 6); // 10-15 XP
+  } else {
+    // Tier 2: normal chat message or attachment/sticker
+    xp = 25 + Math.floor(rng() * 16); // 25-40 XP
+    // Tier 3: thoughtful longer message with diverse words (anti-spam gated)
+    if ((cleanLen >= 60 || uniqueWords >= 10) && uniqueWords >= 6) {
+      const bonus = Math.min(15, 5 + Math.floor(((uniqueWords - 6) / 12) * 10));
+      xp += bonus; // 30-55 XP total
+    }
+  }
+
+  if (weekendDouble && isWeekend) xp *= 2;
+  return xp;
+}
+
 function canManageRole(guild, role) {
   if (!role || role.managed || role.id === guild.id) return false;
   const botMember = guild.members?.me;
@@ -99,13 +138,14 @@ async function sendLevelUpAnnouncement({
     }).catch(() => null)
     : null;
 
-  if (cardBuf) {
-    const roleSuffix = unlockedRoles.length > 0 ? ` Unlocked ${unlockedRoles.join(', ')}` : '';
-    const isDedicated = Boolean(fallbackChannel && targetChannel.id !== fallbackChannel.id);
-    const content = isDedicated
-      ? `<@${user.id}> just advanced to level **${level}**!${roleSuffix}`
-      : `**${user.username}** just advanced to level **${level}**!${roleSuffix}`;
+  const content = generateLevelUpMessage(
+    `<@${user.id}>`,
+    level,
+    unlockedRoles,
+    targetChannel.id
+  );
 
+  if (cardBuf) {
     await targetChannel.send({
       content,
       files: [new AttachmentBuilder(cardBuf, { name: 'level-up.png' })],
@@ -114,20 +154,15 @@ async function sendLevelUpAnnouncement({
     return { sent: true, channelId: targetChannel.id };
   }
 
-  const announcement = generateLevelUpMessage(
-    `<@${user.id}>`,
-    level,
-    unlockedRoles,
-    targetChannel.id
-  );
   await targetChannel.send({
-    content: announcement,
+    content,
     allowedMentions: { parse: [], users: [user.id] },
   }).catch(() => {});
   return { sent: true, channelId: targetChannel.id };
 }
 
 module.exports = {
+  calculateChatXp,
   syncMemberLevelRoles,
   sendLevelUpAnnouncement,
 };

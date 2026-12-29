@@ -34,7 +34,7 @@ const { handleStaffOrderMessage, isStaffOrderTrigger } = require('../features/st
 const { isLogChannelOrIgnored, logHoneypotTrigger, logModAction } = require('../features/auditLog');
 const { cacheMessage } = require('../features/messageCache');
 const { processHighlights, recordChannelActivity } = require('../features/highlights');
-const { sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../features/leveling');
+const { calculateChatXp, sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../features/leveling');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const xpCooldowns = new Map();
@@ -289,8 +289,13 @@ async function handleXp(message, now, settings) {
 
   const wibDay = new Date(now + 7 * 3600_000).getUTCDay();
   const isWeekend = wibDay === 0 || wibDay === 6;
-  let deltaXp = Math.floor(Math.random() * 16) + 25; // 25-40 XP per eligible message
-  if (settings?.weekend_double_xp && isWeekend) deltaXp *= 2;
+  const deltaXp = calculateChatXp({
+    content: message.content || '',
+    hasAttachment: (message.attachments?.size || 0) > 0,
+    hasSticker: (message.stickers?.size || 0) > 0,
+    isWeekend,
+    weekendDouble: Boolean(settings?.weekend_double_xp),
+  });
 
   const result = await addXp(message.guild.id, message.author.id, deltaXp);
   await announceLevelUpIfNeeded(message, result, settings);

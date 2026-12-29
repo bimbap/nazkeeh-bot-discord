@@ -1577,6 +1577,33 @@ async function runSmokeTest() {
   assert.ok(!suggestSrc.includes('/modules suggest-set'), 'stale /modules suggest-set hint');
   assert.ok(!routerSrcV3371.includes('/mod warn-list'), 'stale /mod warn-list hint');
 
+  // v3.37.2: Tiered chat XP, unique tag caption & bundled PlusJakartaSans-Bold font
+  assert.ok(fs.existsSync(levelUpCardMod.DEFAULT_FONT_PATH), 'PlusJakartaSans-Bold.ttf must be bundled');
+  const rngMid = () => 0.5;
+  assert.equal(levelingMod.calculateChatXp({ content: 'p', rng: rngMid }), 13);
+  assert.equal(levelingMod.calculateChatXp({ content: '', hasAttachment: true, rng: rngMid }), 33);
+  assert.equal(levelingMod.calculateChatXp({ content: 'halo semua apa kabar', rng: rngMid }), 33);
+  const thoughtfulXp = levelingMod.calculateChatXp({
+    content: 'hari ini kita bahas rencana update bot discord supaya makin keren dan responsif buat semua member',
+    rng: rngMid,
+  });
+  assert.ok(thoughtfulXp >= 38 && thoughtfulXp <= 55, `expected thoughtful bonus XP, got ${thoughtfulXp}`);
+  const spamXp = levelingMod.calculateChatXp({
+    content: 'a'.repeat(80),
+    rng: rngMid,
+  });
+  assert.equal(spamXp, 13, 'repeated-char spam must collapse to short tier');
+  const weekendXp = levelingMod.calculateChatXp({
+    content: 'halo semua apa kabar',
+    isWeekend: true,
+    weekendDouble: true,
+    rng: rngMid,
+  });
+  assert.equal(weekendXp, 66);
+  const levelingSrcV3372 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'features', 'leveling.js'), 'utf8');
+  assert.ok(levelingSrcV3372.includes('generateLevelUpMessage'), 'leveling must use unique generateLevelUpMessage');
+  assert.ok(!levelingSrcV3372.includes('just advanced to level'), 'must not hardcode username caption');
+
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 
