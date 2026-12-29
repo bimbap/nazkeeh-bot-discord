@@ -1496,6 +1496,7 @@ const ALLOWED_GUILD_COLUMNS = new Set([
   'suggest_channel_id',
   'counting_channel_id',
   'birthday_channel_id',
+  'level_up_channel_id',
   'voice_xp_enabled',
   'ai_chatter_enabled',
   'chatter_mode',
@@ -1524,6 +1525,50 @@ async function setSuggestChannel(guildId, channelId) {
 
 async function setCountingChannel(guildId, channelId) {
   return upsertGuildColumn(guildId, 'counting_channel_id', channelId);
+}
+
+async function setLevelUpChannel(guildId, channelId) {
+  return upsertGuildColumn(guildId, 'level_up_channel_id', channelId || null);
+}
+
+const GUILD_CHANNEL_ID_COLUMNS = [
+  'welcome_channel_id',
+  'goodbye_channel_id',
+  'audit_log_channel_id',
+  'log_message_channel_id',
+  'log_mod_channel_id',
+  'log_member_channel_id',
+  'log_voice_channel_id',
+  'log_server_channel_id',
+  'starboard_channel_id',
+  'suggest_channel_id',
+  'counting_channel_id',
+  'wordchain_channel_id',
+  'honeypot_channel_id',
+  'booster_channel_id',
+  'birthday_channel_id',
+  'weekly_channel_id',
+  'music_channel_id',
+  'report_channel_id',
+  'confess_channel_id',
+  'qotd_channel_id',
+  'anniversary_channel_id',
+  'level_up_channel_id',
+];
+
+async function replaceGuildChannelReferences(guildId, oldChannelId, newChannelId) {
+  if (!guildId || !oldChannelId || !newChannelId) return false;
+  const assignments = GUILD_CHANNEL_ID_COLUMNS.map(
+    (col) => `${col} = CASE WHEN ${col} = $2 THEN $3 ELSE ${col} END`
+  ).join(',\n       ');
+  await query(
+    `UPDATE discord_bot.guild_settings
+     SET ${assignments},
+         updated_at = NOW()
+     WHERE guild_id = $1`,
+    [guildId, String(oldChannelId), String(newChannelId)]
+  );
+  return true;
 }
 
 async function setWarnEscalation(guildId, timeoutThreshold, timeoutMinutes, kickThreshold) {
@@ -2330,6 +2375,8 @@ module.exports = {
   getRecentModCases,
   updateModCaseReason,
   setLogVoiceMediaEnabled,
+  setLevelUpChannel,
+  replaceGuildChannelReferences,
   upsertMessageSnapshot,
   upsertMessageSnapshotsBatch,
   getMessageSnapshot,

@@ -10,6 +10,7 @@ const { addWarning, clearWarnings, createTempBan, getWarningCount, getWarnings }
 const { logModAction } = require('../features/auditLog');
 const { getCachedGuildSettings } = require('../social/cache');
 const { checkModHierarchy } = require('../utils/permissions');
+const { buildNukeConfirmPayload, validateNukeTarget } = require('../features/channelNuke');
 const { parseDurationMs } = require('../utils/format');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -232,6 +233,18 @@ module.exports = {
         .setDescription('Copy a custom emoji from another server.')
         .addStringOption((opt) => opt.setName('emoji').setDescription('Custom emoji.').setRequired(true))
         .addStringOption((opt) => opt.setName('name').setDescription('Optional name.'))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('nuke')
+        .setDescription('Wipe all chat history by recreating a channel with identical permissions.')
+        .addChannelOption((opt) =>
+          opt
+            .setName('channel')
+            .setDescription('Channel to nuke (default: current channel).')
+            .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum)
+        )
+        .addStringOption((opt) => opt.setName('reason').setDescription('Optional reason.'))
     )
     .addSubcommand((sub) =>
       sub
@@ -1024,6 +1037,26 @@ module.exports = {
       const name = (customName || parsed.name || 'emoji').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 32);
       const created = await interaction.guild.emojis.create({ attachment: url, name });
       await interaction.reply({ content: `Added emoji ${created} (\`:${created.name}:\`).` });
+      return;
+    }
+
+    if (sub === 'nuke') {
+      const targetChannel = interaction.options.getChannel('channel') || interaction.channel;
+      const reason = interaction.options.getString('reason') || 'Channel nuke';
+      const check = validateNukeTarget(interaction.guild, targetChannel, interaction.member);
+      if (!check.ok) {
+        await interaction.reply({ content: check.error, flags: EPHEMERAL });
+        return;
+      }
+      await interaction.reply(
+        buildNukeConfirmPayload({
+          guild: interaction.guild,
+          channel: targetChannel,
+          ownerId: interaction.user.id,
+          reason,
+          ephemeral: true,
+        })
+      );
       return;
     }
 

@@ -160,8 +160,12 @@ async function runSmokeTest() {
   assert.equal(musicSubs.get('move').options[0].required, true);
 
   const moduleSubs = new Map((cmdMap.get('modules').options || []).map((o) => [o.name, o]));
-  assert.equal(moduleSubs.size, 24, '/modules must expose 24 subcommands');
+  assert.equal(moduleSubs.size, 25, '/modules must expose 25 subcommands');
   assert.ok(moduleSubs.has('music-channel-set') && moduleSubs.has('music-channel-disable'));
+  assert.ok(moduleSubs.has('levelup-channel'));
+  const modSubs = new Map((cmdMap.get('mod').options || []).map((o) => [o.name, o]));
+  assert.equal(modSubs.size, 25, '/mod must expose 25 subcommands');
+  assert.ok(modSubs.has('nuke'));
   assert.ok(moduleSubs.has('report-channel') && moduleSubs.has('confess') && moduleSubs.has('qotd') && moduleSubs.has('wordchain') && moduleSubs.has('anniversary') && moduleSubs.has('xp-bonuses'));
 
   const gameSubs = new Map((cmdMap.get('game').options || []).map((o) => [o.name, o]));
@@ -294,8 +298,8 @@ async function runSmokeTest() {
   });
   const modRows = modHelp.components.slice(1).map((r) => r.toJSON());
   assert.equal(modRows.length, 3, 'Command detail view must have Category select, Command select, and Control buttons');
-  assert.equal(modRows[2].components.length, 5, '/mod (24 subs) must show Slash, Text, Prev, 1/3, Next');
-  assert.equal(modRows[2].components[3].label, '1/3');
+  assert.equal(modRows[2].components.length, 5, '/mod (25 subs) must show Slash, Text, Prev, 1/4, Next');
+  assert.equal(modRows[2].components[3].label, '1/4');
   const textHelp = buildHelpPayload(mockClient, {
     mode: 'text',
     category: 'music',
@@ -1496,6 +1500,18 @@ async function runSmokeTest() {
   assert.equal(apOn?.action, 'music_autoplay');
   assert.equal(apOn?.enabled, true);
   assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong lirik')?.action, 'music_lyrics');
+
+  // v3.36.0: Maki-style level-up PNG card, channel_nuke & levelup_channel_set parsers
+  const levelUpCardMod = require('../src/features/levelUpCard');
+  const lvlPng = await levelUpCardMod.renderLevelUpCard({ avatarUrl: null, level: 75, accentHex: '#EB459E' });
+  assert.ok(Buffer.isBuffer(lvlPng) && lvlPng.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])));
+  assert.equal(lvlPng.readUInt32BE(16), 360);
+  assert.equal(lvlPng.readUInt32BE(20), 124);
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong nuke channel ini')?.action, 'channel_nuke');
+  const luSet = staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong set level up channel <#123456789012345678>');
+  assert.equal(luSet?.action, 'levelup_channel_set');
+  assert.equal(luSet?.enabled, true);
+  assert.equal(luSet?.channelId, '123456789012345678');
 
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }

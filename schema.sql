@@ -588,3 +588,6 @@ CREATE INDEX IF NOT EXISTS idx_discord_message_cache_guild_created
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS log_voice_media_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS level_up_channel_id VARCHAR(32);

@@ -13,7 +13,7 @@ const SUPPORTED_STAFF_ACTIONS = [
   // Voice Moderation
   'voice_move', 'voice_kick', 'voice_mute', 'voice_unmute', 'voice_deafen', 'voice_undeafen', 'voice_mute_all', 'voice_unmute_all',
   // Channel Management
-  'channel_create', 'channel_edit', 'channel_delete', 'channel_clone', 'category_clone',
+  'channel_create', 'channel_edit', 'channel_delete', 'channel_clone', 'channel_nuke', 'category_clone', 'levelup_channel_set',
   // Role Management & Alignment
   'role_create', 'role_edit', 'role_align', 'role_delete', 'role_add', 'role_remove',
   // Full Moderation
@@ -208,7 +208,7 @@ function findFuzzyMatch(pool, query, getName) {
 function hasStaffActionHint(text) {
   const str = String(text || '');
   if (/<#\d{17,20}>|<@!?\d{17,20}>|<@&\d{17,20}>/.test(str)) return true;
-  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|duplikat|salin|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|nyalain|hidupin|aktifin|matiin|nonaktifin|voice\s*media|stream|kamera|camera|chatter|prefix|tag|remind|ingetin|musik|music|lagu|cari|cariin|search|setel|putar|play|replay|restart|sebelumnya|tadi|prev|previous|back|lanjutin|autoplay|lirik|lyrics|skip|next|pause|resume|jeda|stop|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
+  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|nuke|duplikat|salin|level[\s-]*up|levelup|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|nyalain|hidupin|aktifin|matiin|nonaktifin|voice\s*media|stream|kamera|camera|chatter|prefix|tag|remind|ingetin|musik|music|lagu|cari|cariin|search|setel|putar|play|replay|restart|sebelumnya|tadi|prev|previous|back|lanjutin|autoplay|lirik|lyrics|skip|next|pause|resume|jeda|stop|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
 }
 
 function isAiActionPlausible(action, rawText) {
@@ -602,6 +602,16 @@ function parseStaffOrderLocal(rawText, message = null) {
       .trim()
       .slice(0, 95) || null;
     if (categoryRef) return { action: 'category_clone', categoryRef, newName };
+  }
+  if (/\bnuke\b|\bbersih(?:in|kan)\s+total\s+(?:channel|ch)\b/i.test(cmd)) {
+    const channelRef = channelIds[0] || message?.channel?.id;
+    const reasonMatch = cmd.match(/\b(?:alasan|reason)\s+(.+)$/i);
+    return { action: 'channel_nuke', channelRef, reason: reasonMatch?.[1]?.trim() || 'Channel nuke' };
+  }
+  if (/\b(?:level[\s-]*up|lvl[\s-]*up)\b/i.test(cmd)) {
+    const disable = /\b(?:matikan|matiin|nonaktif(?:in|kan)?|disable|reset|off)\b/i.test(cmd);
+    if (disable) return { action: 'levelup_channel_set', enabled: false, channelId: null };
+    return { action: 'levelup_channel_set', enabled: true, channelId: channelIds[0] || message?.channel?.id };
   }
   if (/\b(?:clone|duplikat|salin)\s+(?:channel|ch|vc)\b/i.test(cmd)) {
     const m = cmd.match(/\b(?:clone|duplikat|salin)\s+(?:channel|ch|vc)\s+(.+?)(?:\s+(?:jadi|nama|namanya)\s+(.+))?$/i);
@@ -1011,7 +1021,7 @@ async function parseStaffOrderWithAi(rawText, message) {
     '- voice_kick / voice_mute / voice_unmute / voice_deafen / voice_undeafen: { targetUserId, targetUserIds[], reason }',
     '- channel_create: { name, channelType ("text"|"voice"|"category"|"announcement"|"forum"|"stage"), parentRef, clonePermissionsFromRef }',
     '- channel_edit: { channelRef, newName, topic, slowmodeSec, userLimit, parentRef, clonePermissionsFromRef }',
-    '- channel_clone: { channelRef, newName }',
+    '- channel_clone: { channelRef, newName } | channel_nuke: { channelRef, reason } | levelup_channel_set: { channelId, enabled }',
     '- category_clone: { categoryRef, newName }',
     '- channel_delete: { channelRef }',
     '- role_create: { name, color, hoist, mentionable }',

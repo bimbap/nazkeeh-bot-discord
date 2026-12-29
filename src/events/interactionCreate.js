@@ -43,6 +43,7 @@ const { buildLeaderboardContainer, buildLeaderboardMenu } = require('../commands
 const { handleGameButton, handleGameModal } = require('../interactions/games');
 const { handleMusicButton, handleMusicModal, handleMusicSelect } = require('../interactions/music');
 const { handleStaffOrderButton } = require('../features/staffCommands');
+const { handleNukeButton } = require('../features/channelNuke');
 const { COLORS, EPHEMERAL, V2_FLAG, buildContainer, v2Payload } = require('../ui/v2');
 
 const pendingTicketOpens = new Set();
@@ -475,6 +476,7 @@ module.exports = {
         if (await handleMusicButton(interaction)) return;
         if (await handleGameButton(interaction)) return;
         if (await handleStaffOrderButton(interaction)) return;
+        if (await handleNukeButton(interaction)) return;
         if (id.startsWith('role_toggle:')) await handleRoleToggle(interaction);
         else if (id.startsWith('verify_role:')) await handleVerifyRole(interaction);
         else if (id === 'ticket_open') await handleTicketOpen(interaction);

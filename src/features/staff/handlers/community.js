@@ -17,6 +17,7 @@ const {
   setChatterEnabled,
   setChatterMode,
   setCommandPrefix,
+  setLevelUpChannel,
   setLogCategoryChannel,
   setLogCategoryEnabled,
   setLogVoiceMediaEnabled,
@@ -295,6 +296,21 @@ async function executeCommunityAction({
     }
     const ok = await deleteTag(guild.id, parsed.name);
     return { handled: true, result: respond(ok ? 'Tag Deleted' : 'Tag Not Found', ok ? `Tag \`${parsed.name}\` dihapus.` : 'Tag nggak ditemukan.', ok ? COLORS.SUCCESS : COLORS.WARNING) };
+  }
+
+  if (action === 'levelup_channel_set') {
+    const deny = requirePerm(PermissionFlagsBits.ManageGuild, 'Manage Server');
+    if (deny) return { handled: true, result: respond('Permission Denied', deny, COLORS.DANGER) };
+    if (parsed.enabled === false) {
+      await setLevelUpChannel(guild.id, null);
+      invalidateChatterCache(guild.id);
+      return { handled: true, result: respond('Level-Up Channel Reset', 'Kartu level-up kembali dikirim di channel chat biasa.') };
+    }
+    const ch = await resolveTargetTextChannel(guild, parsed.channelId, message.channel, message);
+    if (!ch) return { handled: true, result: respond('Channel Not Found', 'Sebut channel tujuan level-up ya.', COLORS.WARNING) };
+    await setLevelUpChannel(guild.id, ch.id);
+    invalidateChatterCache(guild.id);
+    return { handled: true, result: respond('Level-Up Channel Set', `Kartu level-up diarahkan ke <#${ch.id}>.`) };
   }
 
   if (action === 'reminder_create') {

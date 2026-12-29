@@ -50,6 +50,7 @@ const { handleMusicPrefixCommand } = require('./music');
 const { invalidateChatterCache } = require('../social/cache');
 const { LOG_CATEGORIES, LOG_CATEGORY_LABELS, logModAction, markInternalBotDelete, sendLogTest } = require('../features/auditLog');
 const { checkModHierarchy } = require('../utils/permissions');
+const { buildNukeConfirmPayload, validateNukeTarget } = require('../features/channelNuke');
 const { parseDurationMs } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -846,6 +847,27 @@ async function handlePrefixCommand(message, settings) {
       detail: `${seconds}s`,
       color: COLORS.WARNING,
     });
+    return true;
+  }
+
+  if (command === 'nuke') {
+    const targetCh = message.mentions.channels.first() || channel;
+    const reasonArgs = message.mentions.channels.size > 0 ? args.slice(1).join(' ') : rawArgs;
+    const reason = reasonArgs.trim() || 'Channel nuke';
+    const check = validateNukeTarget(guild, targetCh, message.member);
+    if (!check.ok) {
+      await message.reply(check.error).catch(() => {});
+      return true;
+    }
+    await message.reply(
+      buildNukeConfirmPayload({
+        guild,
+        channel: targetCh,
+        ownerId: author.id,
+        reason,
+        ephemeral: false,
+      })
+    ).catch(() => {});
     return true;
   }
 

@@ -2,6 +2,7 @@
 
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const { COLORS } = require('../../../ui/v2');
+const { buildNukeConfirmPayload, validateNukeTarget } = require('../../channelNuke');
 const { parseColorHex, resolveGuildChannel, resolveGuildRole } = require('../parser');
 const {
   listCategoryNames,
@@ -22,6 +23,24 @@ async function executeChannelRoleAction({
   requireBotPerm,
   respond,
 }) {
+  if (action === 'channel_nuke') {
+    const targetCh = resolveGuildChannel(guild, parsed.channelRef || message.channel.id, null, { message });
+    const check = validateNukeTarget(guild, targetCh, actor);
+    if (!check.ok) return { handled: true, result: respond('Nuke Blocked', check.error, COLORS.DANGER) };
+    return {
+      handled: true,
+      result: message.reply(
+        buildNukeConfirmPayload({
+          guild,
+          channel: targetCh,
+          ownerId: message.author.id,
+          reason: parsed.reason || 'Channel nuke',
+          ephemeral: false,
+        })
+      ),
+    };
+  }
+
   if (action === 'category_clone') {
     const deny = requirePerm(PermissionFlagsBits.ManageChannels, 'Manage Channels')
       || requireBotPerm(PermissionFlagsBits.ManageChannels, 'Manage Channels');
