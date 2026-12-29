@@ -16,7 +16,7 @@ const { logModAction } = require('../../auditLog');
 const { getActiveXpBoost, sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../../leveling');
 const { getCachedGuildSettings, invalidateChatterCache } = require('../../../social/cache');
 const { checkModHierarchy } = require('../../../utils/permissions');
-const { COLORS } = require('../../../ui/v2');
+const { COLORS, buildContainer, v2Payload } = require('../../../ui/v2');
 const { resolveGuildChannel, resolveGuildMember } = require('../parser');
 const {
   formatMinutesLabel,
@@ -70,6 +70,21 @@ async function executeModerationAction({
     await setXpBoost(guild.id, { multiplier: mult, expiresAt, label });
     invalidateChatterCache(guild.id);
     const expTs = Math.floor(expiresAt.getTime() / 1000);
+    const eventBody = `**Multiplier:** \`${mult}x\`${label ? `\n**Event:** ${label}` : ''}\n**Ends:** <t:${expTs}:F> (<t:${expTs}:R>)`;
+    let announcedLine = '';
+    if (parsed.channelId) {
+      const announceCh = await resolveTargetTextChannel(guild, parsed.channelId, null, message);
+      if (announceCh && announceCh.id !== message.channel.id && announceCh.isTextBased()) {
+        const announceContainer = buildContainer({
+          color: COLORS.GOLD,
+          header: '## XP Boost Event Active',
+          sections: [eventBody],
+          footer: `Started by ${message.author.tag}`,
+        });
+        await announceCh.send({ ...v2Payload({ container: announceContainer }), allowedMentions: { parse: [] } }).catch(() => {});
+        announcedLine = `\n**Announced:** <#${announceCh.id}>`;
+      }
+    }
     void logModAction(guild, {
       action: 'XP Boost Start',
       moderator: `${message.author}`,
@@ -80,7 +95,7 @@ async function executeModerationAction({
     });
     return {
       handled: true,
-      result: respond('XP Boost Event Active', `**Multiplier:** \`${mult}x\`${label ? `\n**Event:** ${label}` : ''}\n**Ends:** <t:${expTs}:F> (<t:${expTs}:R>)`, COLORS.GOLD),
+      result: respond('XP Boost Event Active', `${eventBody}${announcedLine}`, COLORS.GOLD),
     };
   }
 

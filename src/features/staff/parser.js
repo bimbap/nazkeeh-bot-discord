@@ -208,7 +208,7 @@ function findFuzzyMatch(pool, query, getName) {
 function hasStaffActionHint(text) {
   const str = String(text || '');
   if (/<#\d{17,20}>|<@!?\d{17,20}>|<@&\d{17,20}>/.test(str)) return true;
-  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|nuke|duplikat|salin|level[\s-]*up|levelup|xp|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|nyalain|hidupin|aktifin|matiin|matikan|nonaktifin|voice\s*media|stream|kamera|camera|chatter|prefix|tag|remind|ingetin|musik|music|lagu|cari|cariin|search|setel|putar|play|replay|restart|sebelumnya|tadi|prev|previous|back|lanjutin|autoplay|lirik|lyrics|skip|next|pause|resume|jeda|stop|berhenti|keluar|cabut|minggat|leave|dc|disconnect|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
+  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|nuke|duplikat|salin|level[\s-]*up|levelup|xp|boost|daily|streak(?:nya|s)?|reset(?:in)?|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|nyalain|hidupin|aktifin|matiin|matikan|nonaktifin|voice\s*media|stream|kamera|camera|chatter|prefix|tag|remind|ingetin|musik|music|lagu|cari|cariin|search|setel|putar|play|replay|restart|sebelumnya|tadi|prev|previous|back|lanjutin|autoplay|lirik|lyrics|skip|next|pause|resume|jeda|stop|berhenti|keluar|cabut|minggat|leave|dc|disconnect|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
 }
 
 function isAiActionPlausible(action, rawText) {
@@ -223,6 +223,9 @@ function isAiActionPlausible(action, rawText) {
   if (['logs_case', 'logs_cases', 'logs_reason'].includes(action)) return /\b(?:case|cases|kasus)\b/i.test(t);
   if (['ban', 'tempban', 'softban', 'unban'].includes(action)) return /\b(?:ban|tempban|softban|unban)\b/i.test(t);
   if (['channel_delete', 'role_delete'].includes(action)) return /\b(?:hapus|delete|buang)\b/i.test(t);
+  if (action === 'xp_boost') return /\b(?:boost|double|event|multiplier|\d+x|xp)\b/i.test(t);
+  if (action === 'daily_reset') return /\b(?:daily|streak)\b/i.test(t);
+  if (action === 'xp_adjust') return /\b(?:xp|level|lvl)\b/i.test(t);
   if (action === 'help') return /\b(?:help|list|bantuan|menu|daftar|apa\s+aja|bisa\s+apa|commands?)\b/i.test(t);
   return true;
 }
@@ -638,7 +641,7 @@ function parseStaffOrderLocal(rawText, message = null) {
       action: 'daily_reset',
       targetUserId: targetUserId || null,
       targetUserRef,
-      resetStreak: /\bstreak\b/i.test(cmd),
+      resetStreak: /\bstreak(?:nya|s)?\b/i.test(cmd),
       reason: reasonMatch?.[1]?.trim() || 'Moderator daily reset',
     };
   }

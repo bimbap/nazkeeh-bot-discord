@@ -1656,6 +1656,17 @@ async function runSmokeTest() {
   assert.equal(dr2?.action, 'daily_reset');
   assert.equal(dr2?.resetStreak, true);
 
+  // v3.38.1: Round 9 QA hardening assertions
+  assert.equal(staffCmds.hasStaffActionHint('tolong resetin daily gua'), true);
+  assert.equal(
+    staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong reset daily <@123456789012345678> sekalian streaknya')?.resetStreak,
+    true
+  );
+  assert.equal(staffCmds.isAiActionPlausible('xp_boost', 'halo apa kabar'), false);
+  assert.equal(staffCmds.isAiActionPlausible('daily_reset', 'reset daily dong'), true);
+  const modHandlerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'features', 'staff', 'handlers', 'moderation.js'), 'utf8');
+  assert.ok(modHandlerSrc.includes('parsed.channelId'), 'xp_boost handler must support parsed.channelId announcement');
+
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 

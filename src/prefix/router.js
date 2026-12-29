@@ -954,7 +954,13 @@ async function handlePrefixCommand(message, settings) {
         await message.reply(`Usage: \`${prefix}xp boost <1.5-5> <5m-7d> [label]\` or \`${prefix}xp boost stop\``).catch(() => {});
         return true;
       }
-      const label = args.slice(3).join(' ').trim().slice(0, 80) || null;
+      const announceCh = message.mentions.channels.first() || null;
+      const label = args
+        .slice(3)
+        .filter((tok) => !/^<#\d{17,20}>$/.test(tok))
+        .join(' ')
+        .trim()
+        .slice(0, 80) || null;
       const expiresAt = new Date(Date.now() + durationMs);
       await setXpBoost(guild.id, { multiplier: mult, expiresAt, label });
       invalidateChatterCache(guild.id);
@@ -966,6 +972,9 @@ async function handlePrefixCommand(message, settings) {
         footer: `Started by ${author.tag}`,
       });
       await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
+      if (announceCh && announceCh.isTextBased() && announceCh.id !== channel.id) {
+        await announceCh.send({ ...v2Payload({ container }), allowedMentions: { parse: [] } }).catch(() => {});
+      }
       void logModAction(guild, {
         action: 'XP Boost Start',
         moderator: `${author} (\`${author.id}\`)`,
