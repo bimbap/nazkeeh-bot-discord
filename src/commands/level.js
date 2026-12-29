@@ -13,7 +13,8 @@ const {
   getUserLevel,
   getXpIgnoredChannels,
 } = require('../db/repository');
-const { sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../features/leveling');
+const { getActiveXpBoost, sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../features/leveling');
+const { getCachedGuildSettings } = require('../social/cache');
 const { buildUserLevelContainer } = require('./user');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -32,16 +33,22 @@ function buildLeaderboardMenu() {
 }
 
 async function buildLeaderboardContainer(guild, userId, limit = 10) {
-  const [rows, selfStats] = await Promise.all([
+  const [rows, selfStats, settings] = await Promise.all([
     getLeaderboard(guild.id, limit),
     getUserLevel(guild.id, userId),
+    getCachedGuildSettings(guild.id).catch(() => null),
   ]);
+  const boost = getActiveXpBoost(settings);
+  const boostBanner = boost.active
+    ? `**XP Boost Event:** \`${boost.multiplier}x\`${boost.label ? ` · ${boost.label}` : ''} · ends <t:${Math.floor(boost.expiresAt.getTime() / 1000)}:R>`
+    : null;
 
   if (rows.length === 0) {
+    const sections = boostBanner ? [boostBanner, 'No XP recorded yet.'] : ['No XP recorded yet.'];
     return buildContainer({
       color: COLORS.GOLD,
       header: `## Leaderboard — ${guild.name}`,
-      sections: ['No XP recorded yet.'],
+      sections,
     });
   }
 
@@ -49,12 +56,13 @@ async function buildLeaderboardContainer(guild, userId, limit = 10) {
     (entry) => `\`#${String(entry.rank).padStart(2, '0')}\` <@${entry.userId}> · Lv \`${entry.level}\` · \`${entry.xp.toLocaleString()}\``
   );
   const selfRank = selfStats.rank ? `#${selfStats.rank}` : '—';
+  const sections = boostBanner ? [boostBanner, lines.join('\n')] : [lines.join('\n')];
 
   return buildContainer({
     color: COLORS.GOLD,
     header: `## Leaderboard — Top ${rows.length}`,
     thumbnailUrl: guild.iconURL({ size: 256 }),
-    sections: [lines.join('\n')],
+    sections,
     footer: `You: ${selfRank} · Lv ${selfStats.level} · ${selfStats.xp.toLocaleString()} XP`,
   });
 }

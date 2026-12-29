@@ -159,7 +159,12 @@ async function executeCommunityAction({
     if (!gw.ended) return { handled: true, result: respond('Not Ended Yet', 'Akhiri giveaway dulu sebelum reroll.', COLORS.WARNING) };
     const winners = pickUniqueWinners(gw.entries, gw.winner_count);
     if (winners.length === 0) return { handled: true, result: respond('No Entries', 'Tidak ada peserta untuk di-reroll.', COLORS.WARNING) };
-    return { handled: true, result: message.reply({ content: `🔁 Reroll **${gw.prize}**! Pemenang baru: ${winners.map((id) => `<@${id}>`).join(', ')} 🎉` }) };
+    const winnerMentions = winners.map((id) => `<@${id}>`).join(', ');
+    await message.channel.send({
+      content: `🔁 Reroll **${gw.prize}**! Pemenang baru: ${winnerMentions} 🎉`,
+      allowedMentions: { parse: [], users: winners },
+    }).catch(() => {});
+    return { handled: true, result: respond('Giveaway Rerolled', `**Prize:** ${gw.prize}\n**New Winner(s):** ${winnerMentions}`, COLORS.SUCCESS) };
   }
 
   if (action === 'poll_create') {

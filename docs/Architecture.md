@@ -16,7 +16,7 @@ Discord Gateway (WSS) + Voice (UDP / DAVE E2EE)
    ├── src/social/*           Hybrid Gemini AI persona, bilingual ID/EN context index + legacy archive, 30s guild cache
    ├── src/features/*         Audit logger, message cache, staff command engine, auto-mod, highlights, snipe, games, scheduler
    ├── src/ui/*               Components V2 builders & theme tokens
-   └── src/db/*               pg.Pool (max: 3, SSL-safe) + repository + logsRepository
+   └── src/db/*               pg.Pool (max: 3, SSL-safe) + repository + xpRepository + logsRepository
                    │
                    ▼
    PostgreSQL 17 (isolated schema: discord_bot.*)
@@ -48,7 +48,8 @@ A single `30s` polling mutex drives delayed auto-roles (`pending_autoroles`), te
 - **Module Layout (v3.26.0):**
   - `src/music/`: `manager.js` (queue state & lifecycle), `search.js` (yt-dlp/Deezer/Apple lookup, scoring, playlist parsing), `stream.js` (process-group spawning, Raw PCM pipeline, calibrated volume), `platforms.js` (Spotify/Apple/Deezer/JOOX URL resolvers), `lavalink.js` (opt-in Lavalink client).
   - `src/interactions/`: `music.js` (player buttons/selects/modals & lyrics), `games.js` (all 9 mini-games buttons/modals).
-  - `src/features/levelUpCard.js`: zero-dependency `360×124` transparent PNG level-up card renderer (`node:zlib` + existing `ffmpeg` binary, role-colored / varied Maki palette ring, SDF bold `level <N>` text).
+  - `src/features/levelUpCard.js`: zero-dependency `360×124` transparent PNG level-up card renderer (`node:zlib` + bundled `assets/fonts/Outfit-ExtraBold.ttf` via `ffmpeg drawtext` w/ SDF fallback, role-colored / varied Maki palette ring).
+  - `src/features/leveling.js` + `src/db/xpRepository.js`: unified tiered chat XP (`calculateChatXp`), active boost multiplier stacking (`getActiveXpBoost` / `getEffectiveXpMultiplier`), auto role grant/revoke (`syncMemberLevelRoles`), unique rotating `<@id>` tag captions (`sendLevelUpAnnouncement`), and single-source-of-truth mod services (`executeModXpChange`, `executeXpBoostChange`, `executeDailyReset`). Daily scheduled `xp_boost` expiry cleanup runs inside `scheduler.js` (`expireStaleXpBoosts`).
   - `src/features/channelNuke.js`: safe channel nuke with 30s confirm, protected-channel guards (Rules/Updates/System), exact clone, and automatic config reset via `clearGuildChannelReferences()` (also wired on manual `Events.ChannelDelete`).
   - `src/features/staff/`: `parser.js` (deterministic ID/EN parser, multi-step `parseStaffPlanLocal()`, fuzzy/typo entity resolution, AI guardrails), `executors.js` (thin plan/confirm orchestrator), `handlers/{shared,channelRole,moderation,community}.js` (modular domain handlers).
   - `src/features/auditLog.js` + `src/features/messageCache.js` + `src/db/logsRepository.js`: batched `2s` LRU+Postgres message cache (`message_cache`, 7d prune) covering humans, webhooks, external bots, and self Components V2 cards; classic embed (`author`/`title`/`description`/`fields`/`footer`/`image`) & V2 text extraction with internal self-delete suppression (`markInternalBotDelete`); delta-tracked Audit Log attribution (`entry.id + extra.count`), `timeout`/`untimeout` case deduplication, opt-in `log_voice_media_enabled`, and persistent `mod_cases` (`case`/`cases`/`reason`).

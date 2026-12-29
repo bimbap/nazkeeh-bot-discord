@@ -8,18 +8,17 @@ const {
 } = require('discord.js');
 const {
   addWarning,
-  adjustUserXp,
   clearWarnings,
-  clearXpBoost,
   createTempBan,
   getWarningCount,
   getWarnings,
-  resetUserDaily,
-  setUserXp,
-  setXpBoost,
 } = require('../db/repository');
 const { logModAction } = require('../features/auditLog');
-const { sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../features/leveling');
+const {
+  executeDailyReset,
+  executeModXpChange,
+  executeXpBoostChange,
+} = require('../features/leveling');
 const { getCachedGuildSettings, invalidateChatterCache } = require('../social/cache');
 const { checkModHierarchy } = require('../utils/permissions');
 const { buildNukeConfirmPayload, validateNukeTarget } = require('../features/channelNuke');
@@ -399,50 +398,41 @@ module.exports = {
         }
         const label = interaction.options.getString('label')?.trim() || null;
         const announceCh = interaction.options.getChannel('announce');
-        const expiresAt = new Date(Date.now() + durationMs);
-        await setXpBoost(interaction.guildId, { multiplier, expiresAt, label });
-        invalidateChatterCache(interaction.guildId);
-        const expTs = Math.floor(expiresAt.getTime() / 1000);
-        const eventLine = `**Multiplier:** \`${multiplier}x\`${label ? `\n**Event:** ${label}` : ''}\n**Ends:** <t:${expTs}:F> (<t:${expTs}:R>)`;
+        const out = await executeXpBoostChange({
+          guild: interaction.guild,
+          mode: 'start',
+          multiplier,
+          durationMs,
+          label,
+          announceChannel: announceCh,
+          sourceChannelId: interaction.channelId,
+          actorTag: interaction.user.tag,
+          actorDisplay: `${interaction.user} (\`${interaction.user.id}\`)`,
+        });
         const container = buildContainer({
-          color: COLORS.GOLD,
-          header: '## XP Boost Event Active',
-          sections: [eventLine],
+          color: out.color,
+          header: `## ${out.actionLabel}`,
+          sections: [out.body],
           footer: `Started by ${interaction.user.tag}`,
         });
         await interaction.reply(v2Payload({ container }));
-        if (announceCh && announceCh.isTextBased()) {
-          await announceCh.send({ ...v2Payload({ container }), allowedMentions: { parse: [] } }).catch(() => {});
-        }
-        void logModAction(interaction.guild, {
-          action: 'XP Boost Start',
-          moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
-          target: 'Server-wide',
-          detail: `${multiplier}x · ends <t:${expTs}:R>${label ? ` (${label})` : ''}`,
-          reason: label || 'Event XP boost',
-          color: COLORS.GOLD,
-        });
         return;
       }
 
       if (sub === 'boost-stop') {
-        await clearXpBoost(interaction.guildId);
-        invalidateChatterCache(interaction.guildId);
+        const out = await executeXpBoostChange({
+          guild: interaction.guild,
+          mode: 'stop',
+          actorTag: interaction.user.tag,
+          actorDisplay: `${interaction.user} (\`${interaction.user.id}\`)`,
+        });
         const container = buildContainer({
-          color: COLORS.WARNING,
-          header: '## XP Boost Event Stopped',
-          sections: ['Server XP multiplier has been reset back to normal (`1x`).'],
+          color: out.color,
+          header: `## ${out.actionLabel}`,
+          sections: [out.body],
           footer: `Stopped by ${interaction.user.tag}`,
         });
         await interaction.reply(v2Payload({ container }));
-        void logModAction(interaction.guild, {
-          action: 'XP Boost Stop',
-          moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
-          target: 'Server-wide',
-          detail: 'Reset to 1x',
-          reason: 'Moderator stopped XP boost event',
-          color: COLORS.WARNING,
-        });
         return;
       }
 
@@ -454,27 +444,20 @@ module.exports = {
         }
         const resetStreak = interaction.options.getBoolean('reset_streak') || false;
         const reason = interaction.options.getString('reason') || 'Moderator daily reset';
-        const res = await resetUserDaily(interaction.guildId, target.id, { resetStreak });
-        const streakLine = resetStreak
-          ? `\`${res.prevStreak}d\` → \`0d\` (streak reset)`
-          : `\`${res.prevStreak}d\` preserved`;
+        const out = await executeDailyReset({
+          guild: interaction.guild,
+          targetUser: target,
+          resetStreak,
+          reason,
+          actorDisplay: `${interaction.user} (\`${interaction.user.id}\`)`,
+        });
         const container = buildContainer({
           color: COLORS.BRAND,
           header: '## Daily Reset',
-          sections: [
-            `**Member:** ${target} (\`${target.id}\`)\n**Cooldown:** Cleared (can claim now)\n**Streak:** ${streakLine}\n**Reason:** ${reason}`,
-          ],
+          sections: [out.body],
           footer: `By ${interaction.user.tag}`,
         });
         await interaction.reply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
-        void logModAction(interaction.guild, {
-          action: 'Daily Reset',
-          moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
-          target: `${target.tag} (\`${target.id}\`)`,
-          detail: resetStreak ? `Cooldown cleared & streak ${res.prevStreak}d → 0d` : `Cooldown cleared (streak ${res.prevStreak}d kept)`,
-          reason,
-          color: COLORS.BRAND,
-        });
         return;
       }
 
@@ -485,72 +468,23 @@ module.exports = {
       }
       const reason = interaction.options.getString('reason') || 'Moderator XP adjustment';
       const amount = sub === 'reset' ? 0 : interaction.options.getInteger('amount', true);
-
-      let res;
-      let actionLabel = 'XP Updated';
-      let color = COLORS.BRAND;
-      if (sub === 'add') {
-        res = await adjustUserXp(interaction.guildId, target.id, amount);
-        actionLabel = 'XP Add';
-        color = COLORS.SUCCESS;
-      } else if (sub === 'remove') {
-        res = await adjustUserXp(interaction.guildId, target.id, -amount);
-        actionLabel = 'XP Remove';
-        color = COLORS.WARNING;
-      } else if (sub === 'set') {
-        res = await setUserXp(interaction.guildId, target.id, amount);
-        actionLabel = 'XP Set';
-      } else {
-        res = await setUserXp(interaction.guildId, target.id, 0);
-        actionLabel = 'XP Reset';
-        color = COLORS.DANGER;
-      }
-
-      const member = await interaction.guild.members.fetch(target.id).catch(() => null);
-      const { added: unlockedRoles, removed: removedRoles } = member
-        ? await syncMemberLevelRoles(interaction.guild, member, res.level, {
-          revokeAbove: sub !== 'add' || res.level < res.prevLevel,
-          reason: `XP adjusted by ${interaction.user.tag}`,
-        })
-        : { added: [], removed: [] };
-
-      if (res.level > res.prevLevel) {
-        await sendLevelUpAnnouncement({
-          guild: interaction.guild,
-          user: target,
-          member,
-          level: res.level,
-          fallbackChannel: interaction.channel,
-          unlockedRoles,
-        });
-      }
-
-      const sign = res.delta >= 0 ? `+${res.delta.toLocaleString()}` : res.delta.toLocaleString();
-      const roleLine = [
-        unlockedRoles.length > 0 ? `\n**Roles Unlocked:** ${unlockedRoles.join(', ')}` : '',
-        removedRoles.length > 0 ? `\n**Roles Removed:** ${removedRoles.join(', ')}` : '',
-      ].join('');
-      const roleDetailParts = [];
-      if (unlockedRoles.length > 0) roleDetailParts.push(`+${unlockedRoles.length} role`);
-      if (removedRoles.length > 0) roleDetailParts.push(`-${removedRoles.length} role`);
-      const roleDetail = roleDetailParts.length > 0 ? ` · ${roleDetailParts.join(', ')}` : '';
+      const out = await executeModXpChange({
+        guild: interaction.guild,
+        targetUser: target,
+        mode: sub,
+        amount,
+        reason,
+        actorTag: interaction.user.tag,
+        actorDisplay: `${interaction.user} (\`${interaction.user.id}\`)`,
+        fallbackChannel: interaction.channel,
+      });
       const container = buildContainer({
-        color,
-        header: `## ${actionLabel}`,
-        sections: [
-          `**Member:** ${target} (\`${target.id}\`)\n**XP:** \`${res.prevXp.toLocaleString()}\` → \`${res.xp.toLocaleString()}\` (\`${sign}\`)\n**Level:** \`${res.prevLevel}\` → \`${res.level}\`${roleLine}\n**Reason:** ${reason}`,
-        ],
+        color: out.color,
+        header: `## ${out.actionLabel}`,
+        sections: [out.body],
         footer: `By ${interaction.user.tag}`,
       });
       await interaction.reply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
-      void logModAction(interaction.guild, {
-        action: actionLabel,
-        moderator: `${interaction.user} (\`${interaction.user.id}\`)`,
-        target: `${target.tag} (\`${target.id}\`)`,
-        detail: `${res.prevXp.toLocaleString()} → ${res.xp.toLocaleString()} XP (Lv ${res.prevLevel} → ${res.level})${roleDetail}`,
-        reason,
-        color,
-      });
       return;
     }
 

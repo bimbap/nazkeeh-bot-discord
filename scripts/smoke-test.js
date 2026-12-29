@@ -1664,8 +1664,40 @@ async function runSmokeTest() {
   );
   assert.equal(staffCmds.isAiActionPlausible('xp_boost', 'halo apa kabar'), false);
   assert.equal(staffCmds.isAiActionPlausible('daily_reset', 'reset daily dong'), true);
+
+  // v3.39.0: Consolidated /setup, xpRepository split, shared XP services, R10-1/R10-3 fixes
+  const setupCmdJson = require('../src/commands/setup').data.toJSON();
+  const setupSubs = new Set((setupCmdJson.options || []).map((o) => o.name));
+  assert.equal(setupSubs.size, 18, `/setup must expose 18 consolidated subcommands, got ${setupSubs.size}`);
+  for (const name of ['welcome', 'goodbye', 'auditlog', 'autorole', 'tempvc', 'starboard']) {
+    assert.ok(setupSubs.has(name), `/setup missing unified ${name}`);
+    assert.ok(!setupSubs.has(`${name}-set`), `legacy /setup ${name}-set should be merged`);
+    assert.ok(!setupSubs.has(`${name}-disable`), `legacy /setup ${name}-disable should be merged`);
+  }
+
+  const xpRepoV3390 = require('../src/db/xpRepository');
+  for (const fn of ['xpForLevel', 'DAILY_STREAK_REWARDS', 'adjustUserXp', 'setXpBoost', 'expireStaleXpBoosts', 'resetUserDaily']) {
+    assert.equal(repoModV3380[fn], xpRepoV3390[fn], `repository.js must re-export xpRepository.${fn}`);
+  }
+  for (const fn of ['executeModXpChange', 'executeXpBoostChange', 'executeDailyReset']) {
+    assert.equal(typeof levelingMod[fn], 'function', `leveling.js must export ${fn}`);
+  }
+
+  const modSrcV3390 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'mod.js'), 'utf8');
+  const routerSrcV3390 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'prefix', 'router.js'), 'utf8');
   const modHandlerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'features', 'staff', 'handlers', 'moderation.js'), 'utf8');
-  assert.ok(modHandlerSrc.includes('parsed.channelId'), 'xp_boost handler must support parsed.channelId announcement');
+  const commHandlerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'features', 'staff', 'handlers', 'community.js'), 'utf8');
+  const levelCmdSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'level.js'), 'utf8');
+  const schedSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'features', 'scheduler.js'), 'utf8');
+
+  for (const [label, src] of [['mod.js', modSrcV3390], ['router.js', routerSrcV3390], ['handlers/moderation.js', modHandlerSrc]]) {
+    assert.ok(src.includes('executeModXpChange'), `${label} must use executeModXpChange`);
+    assert.ok(src.includes('executeXpBoostChange'), `${label} must use executeXpBoostChange`);
+    assert.ok(src.includes('executeDailyReset'), `${label} must use executeDailyReset`);
+  }
+  assert.ok(commHandlerSrc.includes('users: winners'), 'giveaway_reroll must restrict allowedMentions to winners');
+  assert.ok(levelCmdSrc.includes('getActiveXpBoost'), '/level leaderboard must show active XP boost banner');
+  assert.ok(schedSrc.includes('expireStaleXpBoosts'), 'scheduler must clean up expired XP boosts');
 
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }

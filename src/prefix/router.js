@@ -4,10 +4,8 @@ const { PermissionFlagsBits } = require('discord.js');
 const { config } = require('../config');
 const {
   addWarning,
-  adjustUserXp,
   calculateDailyReward,
   claimDailyXp,
-  clearXpBoost,
   createReminder,
   createTempBan,
   getModCase,
@@ -17,18 +15,22 @@ const {
   getTag,
   getTags,
   getWarningCount,
-  resetUserDaily,
   setAfk,
   setCommandPrefix,
   setLogCategoryChannel,
   setLogCategoryEnabled,
   setLogVoiceMediaEnabled,
-  setUserXp,
-  setXpBoost,
   updateModCaseReason,
 } = require('../db/repository');
 const { buildSelfRoleSelect } = require('../commands/roles');
-const { getActiveXpBoost, sendLevelUpAnnouncement, syncMemberLevelRoles } = require('../features/leveling');
+const {
+  executeDailyReset,
+  executeModXpChange,
+  executeXpBoostChange,
+  getActiveXpBoost,
+  sendLevelUpAnnouncement,
+  syncMemberLevelRoles,
+} = require('../features/leveling');
 const { buildBotContainer, buildBotMenu } = require('../commands/bot');
 const {
   buildCaseDetailContainer,
@@ -891,24 +893,20 @@ async function handlePrefixCommand(message, settings) {
     }
     const resetStreak = (args[1] || '').toLowerCase() === 'streak';
     const reason = args.slice(resetStreak ? 2 : 1).join(' ').trim() || 'Moderator daily reset';
-    const res = await resetUserDaily(guild.id, target.id, { resetStreak });
+    const out = await executeDailyReset({
+      guild,
+      targetUser: target,
+      resetStreak,
+      reason,
+      actorDisplay: `${author} (\`${author.id}\`)`,
+    });
     const container = buildContainer({
       color: COLORS.BRAND,
       header: '## Daily Reset',
-      sections: [
-        `**Member:** ${target} (\`${target.id}\`)\n**Cooldown:** Cleared (can claim now)\n**Streak:** ${resetStreak ? `\`${res.prevStreak}d\` → \`0d\`` : `\`${res.prevStreak}d\` preserved`}\n**Reason:** ${reason}`,
-      ],
+      sections: [out.body],
       footer: `By ${author.tag}`,
     });
     await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
-    void logModAction(guild, {
-      action: 'Daily Reset',
-      moderator: `${author} (\`${author.id}\`)`,
-      target: `${target.tag} (\`${target.id}\`)`,
-      detail: resetStreak ? `Cooldown cleared & streak ${res.prevStreak}d → 0d` : `Cooldown cleared (streak ${res.prevStreak}d kept)`,
-      reason,
-      color: COLORS.BRAND,
-    });
     return true;
   }
 
@@ -935,17 +933,13 @@ async function handlePrefixCommand(message, settings) {
         return true;
       }
       if (subArg === 'stop' || subArg === 'off') {
-        await clearXpBoost(guild.id);
-        invalidateChatterCache(guild.id);
-        await message.reply({ content: 'XP boost event stopped (`1x`).', allowedMentions: { repliedUser: false } }).catch(() => {});
-        void logModAction(guild, {
-          action: 'XP Boost Stop',
-          moderator: `${author} (\`${author.id}\`)`,
-          target: 'Server-wide',
-          detail: 'Reset to 1x',
-          reason: 'Moderator stopped XP boost event',
-          color: COLORS.WARNING,
+        await executeXpBoostChange({
+          guild,
+          mode: 'stop',
+          actorTag: author.tag,
+          actorDisplay: `${author} (\`${author.id}\`)`,
         });
+        await message.reply({ content: 'XP boost event stopped (`1x`).', allowedMentions: { repliedUser: false } }).catch(() => {});
         return true;
       }
       const mult = Number.parseFloat(subArg.replace(/x$/i, ''));
@@ -961,28 +955,24 @@ async function handlePrefixCommand(message, settings) {
         .join(' ')
         .trim()
         .slice(0, 80) || null;
-      const expiresAt = new Date(Date.now() + durationMs);
-      await setXpBoost(guild.id, { multiplier: mult, expiresAt, label });
-      invalidateChatterCache(guild.id);
-      const expTs = Math.floor(expiresAt.getTime() / 1000);
+      const out = await executeXpBoostChange({
+        guild,
+        mode: 'start',
+        multiplier: mult,
+        durationMs,
+        label,
+        announceChannel: announceCh,
+        sourceChannelId: channel.id,
+        actorTag: author.tag,
+        actorDisplay: `${author} (\`${author.id}\`)`,
+      });
       const container = buildContainer({
-        color: COLORS.GOLD,
-        header: '## XP Boost Event Active',
-        sections: [`**Multiplier:** \`${mult}x\`${label ? `\n**Event:** ${label}` : ''}\n**Ends:** <t:${expTs}:F> (<t:${expTs}:R>)`],
+        color: out.color,
+        header: `## ${out.actionLabel}`,
+        sections: [out.body],
         footer: `Started by ${author.tag}`,
       });
       await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
-      if (announceCh && announceCh.isTextBased() && announceCh.id !== channel.id) {
-        await announceCh.send({ ...v2Payload({ container }), allowedMentions: { parse: [] } }).catch(() => {});
-      }
-      void logModAction(guild, {
-        action: 'XP Boost Start',
-        moderator: `${author} (\`${author.id}\`)`,
-        target: 'Server-wide',
-        detail: `${mult}x · ends <t:${expTs}:R>${label ? ` (${label})` : ''}`,
-        reason: label || 'Event XP boost',
-        color: COLORS.GOLD,
-      });
       return true;
     }
     if (rawMode === 'daily-reset' || rawMode === 'resetdaily') {
@@ -997,24 +987,20 @@ async function handlePrefixCommand(message, settings) {
       }
       const resetStreak = (args[2] || '').toLowerCase() === 'streak';
       const reason = args.slice(resetStreak ? 3 : 2).join(' ').trim() || 'Moderator daily reset';
-      const res = await resetUserDaily(guild.id, target.id, { resetStreak });
+      const out = await executeDailyReset({
+        guild,
+        targetUser: target,
+        resetStreak,
+        reason,
+        actorDisplay: `${author} (\`${author.id}\`)`,
+      });
       const container = buildContainer({
         color: COLORS.BRAND,
         header: '## Daily Reset',
-        sections: [
-          `**Member:** ${target} (\`${target.id}\`)\n**Cooldown:** Cleared (can claim now)\n**Streak:** ${resetStreak ? `\`${res.prevStreak}d\` → \`0d\`` : `\`${res.prevStreak}d\` preserved`}\n**Reason:** ${reason}`,
-        ],
+        sections: [out.body],
         footer: `By ${author.tag}`,
       });
       await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
-      void logModAction(guild, {
-        action: 'Daily Reset',
-        moderator: `${author} (\`${author.id}\`)`,
-        target: `${target.tag} (\`${target.id}\`)`,
-        detail: resetStreak ? `Cooldown cleared & streak ${res.prevStreak}d → 0d` : `Cooldown cleared (streak ${res.prevStreak}d kept)`,
-        reason,
-        color: COLORS.BRAND,
-      });
       return true;
     }
     const modeMap = { add: 'add', '+': 'add', remove: 'remove', sub: 'remove', '-': 'remove', set: 'set', reset: 'reset' };
@@ -1034,58 +1020,23 @@ async function handlePrefixCommand(message, settings) {
       return true;
     }
     const reason = args.slice(mode === 'reset' ? 2 : 3).join(' ').trim() || 'Moderator XP adjustment';
-    const res =
-      mode === 'add' ? await adjustUserXp(guild.id, target.id, amount)
-        : mode === 'remove' ? await adjustUserXp(guild.id, target.id, -amount)
-          : await setUserXp(guild.id, target.id, mode === 'reset' ? 0 : amount);
-
-    const member = await guild.members.fetch(target.id).catch(() => null);
-    const { added: unlockedRoles, removed: removedRoles } = member
-      ? await syncMemberLevelRoles(guild, member, res.level, {
-        revokeAbove: mode !== 'add' || res.level < res.prevLevel,
-        reason: `XP adjusted by ${author.tag}`,
-      })
-      : { added: [], removed: [] };
-
-    if (res.level > res.prevLevel) {
-      await sendLevelUpAnnouncement({
-        guild,
-        user: target,
-        member,
-        level: res.level,
-        fallbackChannel: channel,
-        unlockedRoles,
-      });
-    }
-
-    const actionLabel = mode === 'add' ? 'XP Add' : mode === 'remove' ? 'XP Remove' : mode === 'set' ? 'XP Set' : 'XP Reset';
-    const color = mode === 'add' ? COLORS.SUCCESS : mode === 'remove' ? COLORS.WARNING : mode === 'reset' ? COLORS.DANGER : COLORS.BRAND;
-    const sign = res.delta >= 0 ? `+${res.delta.toLocaleString()}` : res.delta.toLocaleString();
-    const roleLine = [
-      unlockedRoles.length > 0 ? `\n**Roles Unlocked:** ${unlockedRoles.join(', ')}` : '',
-      removedRoles.length > 0 ? `\n**Roles Removed:** ${removedRoles.join(', ')}` : '',
-    ].join('');
-    const roleDetailParts = [];
-    if (unlockedRoles.length > 0) roleDetailParts.push(`+${unlockedRoles.length} role`);
-    if (removedRoles.length > 0) roleDetailParts.push(`-${removedRoles.length} role`);
-    const roleDetail = roleDetailParts.length > 0 ? ` · ${roleDetailParts.join(', ')}` : '';
+    const out = await executeModXpChange({
+      guild,
+      targetUser: target,
+      mode,
+      amount,
+      reason,
+      actorTag: author.tag,
+      actorDisplay: `${author} (\`${author.id}\`)`,
+      fallbackChannel: channel,
+    });
     const container = buildContainer({
-      color,
-      header: `## ${actionLabel}`,
-      sections: [
-        `**Member:** ${target} (\`${target.id}\`)\n**XP:** \`${res.prevXp.toLocaleString()}\` → \`${res.xp.toLocaleString()}\` (\`${sign}\`)\n**Level:** \`${res.prevLevel}\` → \`${res.level}\`${roleLine}\n**Reason:** ${reason}`,
-      ],
+      color: out.color,
+      header: `## ${out.actionLabel}`,
+      sections: [out.body],
       footer: `By ${author.tag}`,
     });
     await message.reply({ ...v2Payload({ container }), allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
-    void logModAction(guild, {
-      action: actionLabel,
-      moderator: `${author} (\`${author.id}\`)`,
-      target: `${target.tag} (\`${target.id}\`)`,
-      detail: `${res.prevXp.toLocaleString()} → ${res.xp.toLocaleString()} XP (Lv ${res.prevLevel} → ${res.level})${roleDetail}`,
-      reason,
-      color,
-    });
     return true;
   }
 

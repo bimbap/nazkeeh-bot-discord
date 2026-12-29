@@ -40,7 +40,7 @@ Visible only to members with the required Discord permissions.
 | `/autorole` | `Manage Server` | `status`, `add` *(multi, delay, humans-only)*, `remove`, `persist-toggle`, `persist-clear` |
 | `/automessage` | `Manage Server` | `add`, `list`, `remove` *(repeating scheduled messages)* |
 | `/modules` | `Manage Server` | **18 subcommands:** `status`, `suggest`, `counting`, `warn-escalation-set`, `honeypot`, `booster`, `birthday`, `weekly`, `weekly-run`, `voicexp-toggle`, `music-channel`, `report-channel`, `confess`, `qotd`, `wordchain`, `anniversary`, `xp-bonuses`, `levelup-channel` |
-| `/setup` | `Manage Server` | `status`, `prefix-set`, `music-volume-set`, `welcome-set/disable`, `goodbye-set/disable`, `auditlog-set/disable`, `autorole-set/disable`, `tempvc-set/disable`, `starboard-set/disable`, `selfrole-add/remove`, `level-reward-add/remove`, `xp-ignore/unignore`, `rolepanel`, `verify-panel`, `ticket-panel` |
+| `/setup` | `Manage Server` | **18 subcommands:** `status`, `prefix-set`, `music-volume-set`, `welcome`, `goodbye`, `auditlog`, `autorole`, `tempvc`, `starboard` *(unified `enabled` toggles)*, `selfrole-add/remove`, `level-reward-add/remove`, `xp-ignore/unignore`, `rolepanel`, `verify-panel`, `ticket-panel` |
 | `/chatter` | `Manage Server` | `toggle`, `ambient-toggle`, `ai-toggle`, `mode`, `add`, `remove`, `list`, `tag-set`, `tag-delete` |
 | `/giveaway` | `Manage Server` | `start`, `end`, `reroll` |
 | `/logs` | `Manage Server` | `status`, `set`, `clear`, `toggle` *(incl. `voice_media`)*, `ignore`, `unignore`, `test`, `case`, `cases`, `reason` |

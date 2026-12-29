@@ -60,50 +60,50 @@ module.exports = {
     )
     .addSubcommand((sub) =>
       sub
-        .setName('welcome-set')
-        .setDescription('Set welcome channel and optional message.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .setName('welcome')
+        .setDescription('Enable or disable welcome messages.')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable or disable welcome messages.').setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel (required when enabling).').addChannelTypes(ChannelType.GuildText))
         .addStringOption((opt) => opt.setName('message').setDescription('Supports {user}, {server}, {memberCount}.'))
     )
-    .addSubcommand((sub) => sub.setName('welcome-disable').setDescription('Disable welcome messages.'))
     .addSubcommand((sub) =>
       sub
-        .setName('goodbye-set')
-        .setDescription('Set goodbye channel and optional message.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .setName('goodbye')
+        .setDescription('Enable or disable goodbye messages.')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable or disable goodbye messages.').setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel (required when enabling).').addChannelTypes(ChannelType.GuildText))
         .addStringOption((opt) => opt.setName('message').setDescription('Supports {user}, {server}, {memberCount}.'))
     )
-    .addSubcommand((sub) => sub.setName('goodbye-disable').setDescription('Disable goodbye messages.'))
     .addSubcommand((sub) =>
       sub
-        .setName('auditlog-set')
-        .setDescription('Set audit log channel.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .setName('auditlog')
+        .setDescription('Enable or disable audit log channel.')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable or disable audit logging.').setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel (required when enabling).').addChannelTypes(ChannelType.GuildText))
     )
-    .addSubcommand((sub) => sub.setName('auditlog-disable').setDescription('Disable audit logging.'))
     .addSubcommand((sub) =>
       sub
-        .setName('autorole-set')
-        .setDescription('Auto-assign a role when new members join.')
-        .addRoleOption((opt) => opt.setName('role').setDescription('Role to assign.').setRequired(true))
+        .setName('autorole')
+        .setDescription('Enable or disable join auto-role.')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable or disable join auto-role.').setRequired(true))
+        .addRoleOption((opt) => opt.setName('role').setDescription('Role to assign (required when enabling).'))
     )
-    .addSubcommand((sub) => sub.setName('autorole-disable').setDescription('Disable join auto-role.'))
     .addSubcommand((sub) =>
       sub
-        .setName('tempvc-set')
-        .setDescription('Set Join-to-Create voice trigger channel.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Voice trigger channel.').addChannelTypes(ChannelType.GuildVoice).setRequired(true))
+        .setName('tempvc')
+        .setDescription('Enable or disable Join-to-Create Temp VC.')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable or disable Temp VC.').setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Voice trigger channel (required when enabling).').addChannelTypes(ChannelType.GuildVoice))
         .addChannelOption((opt) => opt.setName('category').setDescription('Optional category.').addChannelTypes(ChannelType.GuildCategory))
     )
-    .addSubcommand((sub) => sub.setName('tempvc-disable').setDescription('Disable Temp VC.'))
     .addSubcommand((sub) =>
       sub
-        .setName('starboard-set')
-        .setDescription('Enable starboard for messages reaching star reactions.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Starboard channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .setName('starboard')
+        .setDescription('Enable or disable starboard for starred messages.')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable or disable starboard.').setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Starboard channel (required when enabling).').addChannelTypes(ChannelType.GuildText))
         .addIntegerOption((opt) => opt.setName('threshold').setDescription('Stars needed (1-25, default 3).').setMinValue(1).setMaxValue(25))
     )
-    .addSubcommand((sub) => sub.setName('starboard-disable').setDescription('Disable starboard.'))
     .addSubcommand((sub) =>
       sub
         .setName('selfrole-add')
@@ -230,52 +230,66 @@ module.exports = {
       return;
     }
 
-    if (sub === 'welcome-set') {
-      const ch = interaction.options.getChannel('channel', true);
+    if (sub === 'welcome') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      if (!enabled) {
+        await disableWelcomeChannel(guildId);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: 'Welcome disabled.', flags: EPHEMERAL });
+        return;
+      }
+      const ch = interaction.options.getChannel('channel');
+      if (!ch) { await interaction.reply({ content: 'Provide a `channel` when enabling welcome messages.', flags: EPHEMERAL }); return; }
       const msg = interaction.options.getString('message');
       await setWelcomeChannel(guildId, ch.id, msg);
       invalidateChatterCache(guildId);
       await interaction.reply({ content: `Welcome set to ${ch}.`, flags: EPHEMERAL });
       return;
     }
-    if (sub === 'welcome-disable') {
-      await disableWelcomeChannel(guildId);
-      invalidateChatterCache(guildId);
-      await interaction.reply({ content: 'Welcome disabled.', flags: EPHEMERAL });
-      return;
-    }
 
-    if (sub === 'goodbye-set') {
-      const ch = interaction.options.getChannel('channel', true);
+    if (sub === 'goodbye') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      if (!enabled) {
+        await disableGoodbyeChannel(guildId);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: 'Goodbye disabled.', flags: EPHEMERAL });
+        return;
+      }
+      const ch = interaction.options.getChannel('channel');
+      if (!ch) { await interaction.reply({ content: 'Provide a `channel` when enabling goodbye messages.', flags: EPHEMERAL }); return; }
       const msg = interaction.options.getString('message');
       await setGoodbyeChannel(guildId, ch.id, msg);
       invalidateChatterCache(guildId);
       await interaction.reply({ content: `Goodbye set to ${ch}.`, flags: EPHEMERAL });
       return;
     }
-    if (sub === 'goodbye-disable') {
-      await disableGoodbyeChannel(guildId);
-      invalidateChatterCache(guildId);
-      await interaction.reply({ content: 'Goodbye disabled.', flags: EPHEMERAL });
-      return;
-    }
 
-    if (sub === 'auditlog-set') {
-      const ch = interaction.options.getChannel('channel', true);
+    if (sub === 'auditlog') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      if (!enabled) {
+        await disableAuditLogChannel(guildId);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: 'Audit log disabled.', flags: EPHEMERAL });
+        return;
+      }
+      const ch = interaction.options.getChannel('channel');
+      if (!ch) { await interaction.reply({ content: 'Provide a `channel` when enabling audit logging.', flags: EPHEMERAL }); return; }
       await setAuditLogChannel(guildId, ch.id);
       invalidateChatterCache(guildId);
       await interaction.reply({ content: `Audit log set to ${ch}.`, flags: EPHEMERAL });
       return;
     }
-    if (sub === 'auditlog-disable') {
-      await disableAuditLogChannel(guildId);
-      invalidateChatterCache(guildId);
-      await interaction.reply({ content: 'Audit log disabled.', flags: EPHEMERAL });
-      return;
-    }
 
-    if (sub === 'autorole-set') {
-      const role = interaction.options.getRole('role', true);
+    if (sub === 'autorole') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      if (!enabled) {
+        await disableAutoRole(guildId);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: 'Auto-role disabled.', flags: EPHEMERAL });
+        return;
+      }
+      const role = interaction.options.getRole('role');
+      if (!role) { await interaction.reply({ content: 'Provide a `role` when enabling auto-role.', flags: EPHEMERAL }); return; }
       if (roleBlocked(role, guildId, botMember)) {
         await interaction.reply({ content: `Cannot assign ${role}.`, flags: EPHEMERAL });
         return;
@@ -285,40 +299,38 @@ module.exports = {
       await interaction.reply({ content: `Auto-role set to ${role}.`, flags: EPHEMERAL });
       return;
     }
-    if (sub === 'autorole-disable') {
-      await disableAutoRole(guildId);
-      invalidateChatterCache(guildId);
-      await interaction.reply({ content: 'Auto-role disabled.', flags: EPHEMERAL });
-      return;
-    }
 
-    if (sub === 'tempvc-set') {
-      const ch = interaction.options.getChannel('channel', true);
+    if (sub === 'tempvc') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      if (!enabled) {
+        await disableTempVc(guildId);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: 'Temp VC disabled.', flags: EPHEMERAL });
+        return;
+      }
+      const ch = interaction.options.getChannel('channel');
+      if (!ch) { await interaction.reply({ content: 'Provide a voice `channel` when enabling Temp VC.', flags: EPHEMERAL }); return; }
       const cat = interaction.options.getChannel('category');
       await setTempVcConfig(guildId, ch.id, cat ? cat.id : null);
       invalidateChatterCache(guildId);
       await interaction.reply({ content: `Temp VC trigger set to ${ch}.`, flags: EPHEMERAL });
       return;
     }
-    if (sub === 'tempvc-disable') {
-      await disableTempVc(guildId);
-      invalidateChatterCache(guildId);
-      await interaction.reply({ content: 'Temp VC disabled.', flags: EPHEMERAL });
-      return;
-    }
 
-    if (sub === 'starboard-set') {
-      const ch = interaction.options.getChannel('channel', true);
+    if (sub === 'starboard') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      if (!enabled) {
+        await disableStarboard(guildId);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: 'Starboard disabled.', flags: EPHEMERAL });
+        return;
+      }
+      const ch = interaction.options.getChannel('channel');
+      if (!ch) { await interaction.reply({ content: 'Provide a `channel` when enabling starboard.', flags: EPHEMERAL }); return; }
       const threshold = interaction.options.getInteger('threshold') || 3;
       await setStarboardConfig(guildId, ch.id, threshold);
       invalidateChatterCache(guildId);
       await interaction.reply({ content: `Starboard set to ${ch} (★ \`${threshold}\`).`, flags: EPHEMERAL });
-      return;
-    }
-    if (sub === 'starboard-disable') {
-      await disableStarboard(guildId);
-      invalidateChatterCache(guildId);
-      await interaction.reply({ content: 'Starboard disabled.', flags: EPHEMERAL });
       return;
     }
 

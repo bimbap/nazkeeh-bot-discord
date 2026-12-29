@@ -1,10 +1,19 @@
 'use strict';
 
 const { AttachmentBuilder, PermissionFlagsBits } = require('discord.js');
-const { getLevelRoles } = require('../db/repository');
-const { getCachedGuildSettings } = require('../social/cache');
+const {
+  adjustUserXp,
+  clearXpBoost,
+  getLevelRoles,
+  resetUserDaily,
+  setUserXp,
+  setXpBoost,
+} = require('../db/repository');
+const { logModAction } = require('./auditLog');
+const { getCachedGuildSettings, invalidateChatterCache } = require('../social/cache');
 const { generateLevelUpMessage } = require('../social/persona');
 const { pickLevelRingHex, renderLevelUpCard } = require('./levelUpCard');
+const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 function getActiveXpBoost(settings, now = Date.now()) {
   const multiplier = Number(settings?.xp_boost_multiplier) || 1;
@@ -190,10 +199,206 @@ async function sendLevelUpAnnouncement({
   return { sent: true, channelId: targetChannel.id };
 }
 
+async function executeModXpChange({
+  guild,
+  targetUser,
+  mode,
+  amount = 0,
+  reason = 'Moderator XP adjustment',
+  actorTag = 'Staff',
+  actorDisplay = 'Staff',
+  fallbackChannel = null,
+}) {
+  const safeMode = ['add', 'remove', 'set', 'reset'].includes(mode) ? mode : 'add';
+  const safeAmount = safeMode === 'reset' ? 0 : Math.floor(Number(amount) || 0);
+  const safeReason = String(reason || 'Moderator XP adjustment').slice(0, 300);
+
+  let res;
+  let actionLabel = 'XP Updated';
+  let color = COLORS.BRAND;
+  if (safeMode === 'add') {
+    res = await adjustUserXp(guild.id, targetUser.id, safeAmount);
+    actionLabel = 'XP Add';
+    color = COLORS.SUCCESS;
+  } else if (safeMode === 'remove') {
+    res = await adjustUserXp(guild.id, targetUser.id, -safeAmount);
+    actionLabel = 'XP Remove';
+    color = COLORS.WARNING;
+  } else if (safeMode === 'set') {
+    res = await setUserXp(guild.id, targetUser.id, safeAmount);
+    actionLabel = 'XP Set';
+  } else {
+    res = await setUserXp(guild.id, targetUser.id, 0);
+    actionLabel = 'XP Reset';
+    color = COLORS.DANGER;
+  }
+
+  const member = await guild.members.fetch(targetUser.id).catch(() => null);
+  const { added: unlockedRoles, removed: removedRoles } = member
+    ? await syncMemberLevelRoles(guild, member, res.level, {
+      revokeAbove: safeMode !== 'add' || res.level < res.prevLevel,
+      reason: `XP adjusted by ${actorTag}`,
+    })
+    : { added: [], removed: [] };
+
+  if (res.level > res.prevLevel) {
+    await sendLevelUpAnnouncement({
+      guild,
+      user: targetUser,
+      member,
+      level: res.level,
+      fallbackChannel,
+      unlockedRoles,
+    });
+  }
+
+  const sign = res.delta >= 0 ? `+${res.delta.toLocaleString()}` : res.delta.toLocaleString();
+  const roleLine = [
+    unlockedRoles.length > 0 ? `\n**Roles Unlocked:** ${unlockedRoles.join(', ')}` : '',
+    removedRoles.length > 0 ? `\n**Roles Removed:** ${removedRoles.join(', ')}` : '',
+  ].join('');
+  const roleDetailParts = [];
+  if (unlockedRoles.length > 0) roleDetailParts.push(`+${unlockedRoles.length} role`);
+  if (removedRoles.length > 0) roleDetailParts.push(`-${removedRoles.length} role`);
+  const roleDetail = roleDetailParts.length > 0 ? ` · ${roleDetailParts.join(', ')}` : '';
+  const detail = `${res.prevXp.toLocaleString()} → ${res.xp.toLocaleString()} XP (Lv ${res.prevLevel} → ${res.level})${roleDetail}`;
+  const body = `**Member:** <@${targetUser.id}> (\`${targetUser.id}\`)\n**XP:** \`${res.prevXp.toLocaleString()}\` → \`${res.xp.toLocaleString()}\` (\`${sign}\`)\n**Level:** \`${res.prevLevel}\` → \`${res.level}\`${roleLine}\n**Reason:** ${safeReason}`;
+
+  void logModAction(guild, {
+    action: actionLabel,
+    moderator: actorDisplay,
+    target: `${targetUser.tag} (\`${targetUser.id}\`)`,
+    targetUser,
+    detail,
+    reason: safeReason,
+    color,
+  });
+
+  return {
+    res,
+    unlockedRoles,
+    removedRoles,
+    actionLabel,
+    color,
+    sign,
+    roleLine,
+    detail,
+    body,
+  };
+}
+
+async function executeXpBoostChange({
+  guild,
+  mode,
+  multiplier = 2,
+  durationMs = 3600_000,
+  label = null,
+  announceChannel = null,
+  sourceChannelId = null,
+  actorTag = 'Staff',
+  actorDisplay = 'Staff',
+}) {
+  if (mode === 'stop') {
+    await clearXpBoost(guild.id);
+    invalidateChatterCache(guild.id);
+    void logModAction(guild, {
+      action: 'XP Boost Stop',
+      moderator: actorDisplay,
+      target: 'Server-wide',
+      detail: 'Reset to 1x',
+      reason: 'Moderator stopped XP boost event',
+      color: COLORS.WARNING,
+    });
+    return {
+      mode: 'stop',
+      actionLabel: 'XP Boost Event Stopped',
+      color: COLORS.WARNING,
+      body: 'Server XP multiplier has been reset back to normal (`1x`).',
+      announcedChannelId: null,
+      expiresAt: null,
+    };
+  }
+
+  const safeMult = Math.min(5, Math.max(1.5, Number(multiplier) || 2));
+  const safeLabel = label ? String(label).trim().slice(0, 80) : null;
+  const expiresAt = new Date(Date.now() + durationMs);
+  await setXpBoost(guild.id, { multiplier: safeMult, expiresAt, label: safeLabel });
+  invalidateChatterCache(guild.id);
+
+  const expTs = Math.floor(expiresAt.getTime() / 1000);
+  const eventBody = `**Multiplier:** \`${safeMult}x\`${safeLabel ? `\n**Event:** ${safeLabel}` : ''}\n**Ends:** <t:${expTs}:F> (<t:${expTs}:R>)`;
+  let announcedChannelId = null;
+
+  if (announceChannel && announceChannel.isTextBased?.() && announceChannel.id !== sourceChannelId) {
+    const announceContainer = buildContainer({
+      color: COLORS.GOLD,
+      header: '## XP Boost Event Active',
+      sections: [eventBody],
+      footer: `Started by ${actorTag}`,
+    });
+    await announceChannel
+      .send({ ...v2Payload({ container: announceContainer }), allowedMentions: { parse: [] } })
+      .catch(() => {});
+    announcedChannelId = announceChannel.id;
+  }
+
+  void logModAction(guild, {
+    action: 'XP Boost Start',
+    moderator: actorDisplay,
+    target: 'Server-wide',
+    detail: `${safeMult}x · ends <t:${expTs}:R>${safeLabel ? ` (${safeLabel})` : ''}`,
+    reason: safeLabel || 'Event XP boost',
+    color: COLORS.GOLD,
+  });
+
+  return {
+    mode: 'start',
+    actionLabel: 'XP Boost Event Active',
+    color: COLORS.GOLD,
+    body: announcedChannelId ? `${eventBody}\n**Announced:** <#${announcedChannelId}>` : eventBody,
+    announcedChannelId,
+    expiresAt,
+  };
+}
+
+async function executeDailyReset({
+  guild,
+  targetUser,
+  resetStreak = false,
+  reason = 'Moderator daily reset',
+  actorDisplay = 'Staff',
+}) {
+  const safeResetStreak = Boolean(resetStreak);
+  const safeReason = String(reason || 'Moderator daily reset').slice(0, 300);
+  const res = await resetUserDaily(guild.id, targetUser.id, { resetStreak: safeResetStreak });
+  const streakLine = safeResetStreak
+    ? `\`${res.prevStreak}d\` → \`0d\` (streak reset)`
+    : `\`${res.prevStreak}d\` preserved`;
+  const detail = safeResetStreak
+    ? `Cooldown cleared & streak ${res.prevStreak}d → 0d`
+    : `Cooldown cleared (streak ${res.prevStreak}d kept)`;
+  const body = `**Member:** <@${targetUser.id}> (\`${targetUser.id}\`)\n**Cooldown:** Cleared (can claim now)\n**Streak:** ${streakLine}\n**Reason:** ${safeReason}`;
+
+  void logModAction(guild, {
+    action: 'Daily Reset',
+    moderator: actorDisplay,
+    target: `${targetUser.tag} (\`${targetUser.id}\`)`,
+    targetUser,
+    detail,
+    reason: safeReason,
+    color: COLORS.BRAND,
+  });
+
+  return { res, streakLine, detail, body };
+}
+
 module.exports = {
   calculateChatXp,
   getActiveXpBoost,
   getEffectiveXpMultiplier,
   syncMemberLevelRoles,
   sendLevelUpAnnouncement,
+  executeModXpChange,
+  executeXpBoostChange,
+  executeDailyReset,
 };

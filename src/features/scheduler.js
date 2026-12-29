@@ -4,6 +4,7 @@ const {
   addVoiceXp,
   advanceAutoMessage,
   deletePendingAutorole,
+  expireStaleXpBoosts,
   getAnniversaryGuildsDue,
   getDueAutoMessages,
   getDueBirthdays,
@@ -24,7 +25,7 @@ const {
 const { logModAction } = require('./auditLog');
 const { getEffectiveXpMultiplier, sendLevelUpAnnouncement, syncMemberLevelRoles } = require('./leveling');
 const { getWibDateKey, postQotdForGuild } = require('./qotd');
-const { getCachedGuildSettings } = require('../social/cache');
+const { getCachedGuildSettings, invalidateChatterCache } = require('../social/cache');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const CHECK_INTERVAL_MS = 30_000;
@@ -278,6 +279,23 @@ function startVoiceXpScheduler(client) {
   }
 }
 
+async function processExpiredXpBoosts(client) {
+  const expired = await expireStaleXpBoosts();
+  for (const row of expired) {
+    invalidateChatterCache(row.guild_id);
+    const guild = client.guilds.cache.get(row.guild_id);
+    if (!guild) continue;
+    void logModAction(guild, {
+      action: 'XP Boost Expired',
+      moderator: 'System',
+      target: 'Server-wide',
+      detail: `Boost ended${row.xp_boost_label ? ` (${row.xp_boost_label})` : ''} · back to 1x`,
+      reason: 'Scheduled expiration',
+      color: COLORS.WARNING,
+    });
+  }
+}
+
 async function runSafeJob(label, fn) {
   try {
     await fn();
@@ -301,6 +319,7 @@ function startCoreScheduler(client) {
       await runSafeJob('weeklyrecap', () => processWeeklyRecaps(client));
       await runSafeJob('qotd', () => processQotd(client));
       await runSafeJob('anniversaries', () => processAnniversaries(client));
+      await runSafeJob('xpboosts', () => processExpiredXpBoosts(client));
     } finally {
       polling = false;
     }
