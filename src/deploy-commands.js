@@ -22,7 +22,7 @@ async function deploy() {
 
   console.log(`Registering ${commands.length} global slash command(s)...`);
   await rest.put(Routes.applicationCommands(config.clientId), { body: commands });
-  console.log('Global slash commands registered (unlocks the Supports Commands </> badge; propagation up to 1 hour).');
+  console.log('Global slash commands registered.');
 
   if (forceGlobal && config.guildId) {
     console.log(`Clearing guild-scoped commands in ${config.guildId} to prevent duplicate entries...`);
