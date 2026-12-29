@@ -130,13 +130,15 @@ async function runSmokeTest() {
 
   // Native subcommand schema assertions (prevents stray sibling options leaking into zero-arg actions)
   const musicSubs = new Map((cmdMap.get('music').options || []).map((o) => [o.name, o]));
-  assert.equal(musicSubs.size, 15, '/music must expose 15 subcommands');
+  assert.equal(musicSubs.size, 17, '/music must expose 17 subcommands');
   for (const sub of musicSubs.values()) {
     assert.equal(sub.type, 1, `/music ${sub.name} must be a subcommand`);
   }
-  for (const zeroOpt of ['leave', 'pause', 'skip', 'stop', 'queue', 'nowplaying', 'shuffle']) {
+  for (const zeroOpt of ['leave', 'pause', 'skip', 'replay', 'stop', 'queue', 'nowplaying', 'shuffle']) {
     assert.equal((musicSubs.get(zeroOpt).options || []).length, 0, `/music ${zeroOpt} must have 0 options`);
   }
+  assert.equal(musicSubs.get('previous').options[0].name, 'index');
+  assert.ok(!musicSubs.get('previous').options[0].required);
   assert.ok((musicSubs.get('join').options[0].channel_types || []).includes(2), '/music join channel must accept voice channel (2)');
   assert.equal(musicSubs.get('play').options.length, 2);
   assert.equal(musicSubs.get('play').options[0].name, 'query');
@@ -1476,6 +1478,24 @@ async function runSmokeTest() {
   const bumped = await auditMod.fetchFreshAuditEntry(mockGuildBase(2, 120_000), 72, { targetId: '940000000000000088', expectedChannelId: '930000000000000088' });
   assert.equal(bumped?.id, 'a1');
   assert.equal(await auditMod.fetchFreshAuditEntry(mockGuildBase(2, 120_000), 72, { targetId: '940000000000000088', expectedChannelId: '930000000000000088' }), null);
+
+  // v3.35.0: Replay/Previous, parser intents, escapeLinkLabel, quick select & Queue Finished button
+  const musicUiMod = require('../src/features/musicUi');
+  assert.equal(musicUiMod.escapeLinkLabel('[LAGU MALAYSIA] Test'), '(LAGU MALAYSIA) Test');
+  const qVals = musicUiMod.buildMusicQuickSelect(false).toJSON().components[0].options.map((o) => o.value);
+  assert.ok(qVals.includes('replay_current') && qVals.includes('play_previous'), 'Quick select must include replay & previous');
+  const finBtns = musicUiMod.buildQueueFinishedPayload({
+    queue: { history: [{ title: 'Song', webpageUrl: 'https://youtu.be/x', durationSec: 120 }] },
+    guild: null,
+  }).components[1].components.map((c) => c.data.custom_id);
+  assert.ok(finBtns.includes('music_replay_last'), 'Queue Finished must include Replay Last button');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong putar lagi musiknya')?.action, 'music_replay');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong setel ulang lagu sebelumnya')?.action, 'music_previous');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong lanjutin lagunya')?.action, 'music_replay');
+  const apOn = staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong nyalain autoplay');
+  assert.equal(apOn?.action, 'music_autoplay');
+  assert.equal(apOn?.enabled, true);
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong lirik')?.action, 'music_lyrics');
 
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }

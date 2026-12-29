@@ -1,6 +1,7 @@
 'use strict';
 
 const { buildLiveNowPlayingPayload } = require('./musicUi');
+const { markInternalBotDelete } = require('./auditLog');
 const {
   enqueue,
   getQueue,
@@ -14,6 +15,7 @@ function sendTempNotice(channel, content, ttlMs = 5_000) {
     .send({ content, allowedMentions: { parse: [] } })
     .then((msg) => {
       const timer = setTimeout(() => {
+        markInternalBotDelete(msg.id);
         msg.delete().catch(() => {});
       }, ttlMs);
       timer.unref?.();

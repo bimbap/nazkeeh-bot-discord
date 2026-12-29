@@ -28,7 +28,9 @@ const {
   joinVoice,
   leaveVoice,
   moveTrackToTop,
+  playPrevious,
   removeTrack,
+  replayCurrent,
   searchTracks,
   setLoop,
   setNowPlayingMessage,
@@ -151,9 +153,26 @@ async function handleMusicPrefixCommand({ message, guild, channel, author, comma
     return true;
   }
 
-  if (['pause', 'skip', 's', 'stop', 'shuffle', 'vol', 'volume', 'loop', 'autoplay', 'ap', 'move', 'top', 'remove', 'rm'].includes(command)) {
+  if (['pause', 'skip', 's', 'stop', 'shuffle', 'vol', 'volume', 'loop', 'autoplay', 'ap', 'move', 'top', 'remove', 'rm', 'replay', 'restart', 'again', 'prev', 'previous', 'back'].includes(command)) {
     if (!canControlMusic(message)) {
       await message.reply('Join the same voice channel as the bot to control playback.').catch(() => {});
+      return true;
+    }
+    if (command === 'replay' || command === 'restart' || command === 'again') {
+      const res = await replayCurrent(guild, message.member?.voice?.channel, channel, author.tag);
+      await message.reply(
+        res.ok
+          ? (res.mode === 'current' ? `Replaying **${res.track.title}** from \`0:00\`.` : `Replaying last track: **${res.track.title}**.`)
+          : res.error
+      ).catch(() => {});
+      return true;
+    }
+    if (command === 'prev' || command === 'previous' || command === 'back') {
+      const idx = Math.max(1, Number.parseInt(args[0], 10) || 1);
+      const res = await playPrevious(guild, message.member?.voice?.channel, channel, author.tag, idx);
+      await message.reply(
+        res.ok ? `Playing previous track (\`#${idx}\`): **${res.track.title}**.` : res.error
+      ).catch(() => {});
       return true;
     }
     if (command === 'pause') {
@@ -236,6 +255,16 @@ async function handleMusicPrefixCommand({ message, guild, channel, author, comma
       await message.reply(`Usage: \`${prefix}tts <text>\`, \`${prefix}tts join\`, \`${prefix}tts channel [#ch|auto]\`, \`${prefix}tts unbind\`, or \`${prefix}tts stop\``).catch(() => {});
       return true;
     }
+    const isStaffTts = Boolean(
+      message.member?.permissions?.has(PermissionFlagsBits.ManageGuild) ||
+      message.member?.permissions?.has(PermissionFlagsBits.ModerateMembers)
+    );
+    const botVcId = guild.members.me?.voice?.channelId || null;
+    const callerVcId = message.member?.voice?.channelId || null;
+    if (botVcId && callerVcId !== botVcId && !isStaffTts) {
+      await message.reply(`Join <#${botVcId}> or have staff permissions to control TTS.`).catch(() => {});
+      return true;
+    }
     if (first === 'join') {
       const targetVc = message.member?.voice?.channel;
       if (!targetVc) {
@@ -311,7 +340,7 @@ async function handleMusicPrefixCommand({ message, guild, channel, author, comma
     const result = await fetchLyrics(
       searchTitle,
       rawArgs ? 0 : (queue?.current?.durationSec || 0),
-      { trackUrl: rawArgs ? null : (queue?.current?.url || null) }
+      { trackUrl: rawArgs ? null : (queue?.current?.webpageUrl || null) }
     );
     if (!result) {
       await message.reply(`No lyrics found for **${searchTitle}**.`).catch(() => {});

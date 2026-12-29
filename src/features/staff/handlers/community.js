@@ -62,6 +62,8 @@ const {
   isDirectUrl,
   joinVoice,
   leaveVoice,
+  playPrevious,
+  replayCurrent,
   searchTracks,
   setLoop,
   setNowPlayingMessage,
@@ -70,6 +72,7 @@ const {
   skip,
   stop,
   syncNowPlayingMessage,
+  toggleAutoplay,
   togglePause,
 } = require('../../../music/manager');
 const {
@@ -78,8 +81,13 @@ const {
   buildMusicSearchContainer,
   createSearchSession,
 } = require('../../musicUi');
+const {
+  buildLyricsPayload,
+  createLyricsSession,
+  fetchLyrics,
+} = require('../../lyrics');
 const { speakInVoice } = require('../../tts');
-const { COLORS, buildContainer, v2Payload } = require('../../../ui/v2');
+const { COLORS, V2_FLAG, buildContainer, v2Payload } = require('../../../ui/v2');
 const { resolveGuildChannel, resolveGuildMember } = require('../parser');
 const {
   formatMinutesLabel,
@@ -126,12 +134,13 @@ async function executeCommunityAction({
     const channel = await resolveTargetTextChannel(guild, parsed.channelId, message.channel, message);
     if (!prize || !channel) return { handled: true, result: respond('Giveaway Failed', 'Hadiah atau channel tujuan nggak valid.', COLORS.DANGER) };
     const endsAt = new Date(Date.now() + minutes * 60_000);
-    const sent = await channel.send(
-      v2Payload({
+    const sent = await channel.send({
+      ...v2Payload({
         container: buildGiveawayContainer({ prize, winner_count: winners, host_id: message.author.id, ends_at: endsAt, ended: false, entries: [], winners: [] }),
         actionRows: [buildGiveawayRow(false)],
-      })
-    );
+      }),
+      allowedMentions: { parse: [] },
+    });
     await createGiveaway({ messageId: sent.id, guildId: guild.id, channelId: channel.id, prize, winnerCount: winners, hostId: message.author.id, endsAt });
     return { handled: true, result: respond('Giveaway Started', `**Prize:** ${prize}\n**Channel:** <#${channel.id}>\n**Duration:** \`${formatMinutesLabel(minutes)}\` · **Winners:** \`${winners}\`\n**Message ID:** \`${sent.id}\``) };
   }
@@ -171,7 +180,10 @@ async function executeCommunityAction({
     const title = String(parsed.title || 'Announcement').trim().slice(0, 120);
     const content = String(parsed.content || '').trim().slice(0, 2000);
     if (!channel || !content) return { handled: true, result: respond('Announce Failed', 'Isi atau channel nggak valid.', COLORS.WARNING) };
-    await channel.send(v2Payload({ container: buildContainer({ color: COLORS.GOLD, header: `## ${title}`, sections: [content], footer: `By ${message.author.tag}` }) }));
+    await channel.send({
+      ...v2Payload({ container: buildContainer({ color: COLORS.GOLD, header: `## ${title}`, sections: [content], footer: `By ${message.author.tag}` }) }),
+      allowedMentions: { parse: [] },
+    });
     return { handled: true, result: respond('Announcement Sent', `Terkirim ke <#${channel.id}>.`) };
   }
 
@@ -391,6 +403,64 @@ async function executeCommunityAction({
     const res = await speakInVoice({ guild, voiceChannel: targetVc, text: String(parsed.text || '').trim(), sourceMessage: message });
     if (!res?.ok) return { handled: true, result: respond('TTS Failed', res?.error || 'Gagal memutar TTS.', COLORS.WARNING) };
     return { handled: true, result: respond('TTS Spoken', res.deferred ? `Diantrekan setelah musik selesai (queue \`#${res.queued}\`).` : `Membacakan di <#${targetVc.id}>.`) };
+  }
+
+  if (['music_leave', 'music_stop', 'music_skip', 'music_pause', 'music_volume', 'music_shuffle', 'music_loop', 'music_autoplay', 'music_replay', 'music_previous'].includes(action)) {
+    const botVcId = guild.members?.me?.voice?.channelId || null;
+    const callerVcId = actor?.voice?.channelId || null;
+    const canBypass = Boolean(
+      actor?.permissions?.has(PermissionFlagsBits.ManageGuild) ||
+      actor?.permissions?.has(PermissionFlagsBits.MoveMembers)
+    );
+    if (botVcId && callerVcId !== botVcId && !canBypass) {
+      return { handled: true, result: respond('Voice Control Blocked', `Masuk ke <#${botVcId}> dulu buat kontrol musik ya.`, COLORS.WARNING) };
+    }
+  }
+
+  if (action === 'music_lyrics') {
+    const queue = getQueue(guild.id);
+    const searchTitle = parsed.query || queue?.current?.title;
+    if (!searchTitle) return { handled: true, result: respond('Lyrics', 'Nggak ada lagu aktif. Sebut judul lagunya ya.', COLORS.WARNING) };
+    await message.channel.sendTyping().catch(() => {});
+    const result = await fetchLyrics(
+      searchTitle,
+      parsed.query ? 0 : (queue?.current?.durationSec || 0),
+      { trackUrl: parsed.query ? null : (queue?.current?.webpageUrl || null) }
+    );
+    if (!result) return { handled: true, result: respond('Lyrics Not Found', `Lirik untuk **${searchTitle}** nggak ditemukan.`, COLORS.WARNING) };
+    const session = createLyricsSession({ ownerId: message.author.id, ...result });
+    const sent = await message.reply({
+      ...buildLyricsPayload(session),
+      ephemeral: undefined,
+      flags: V2_FLAG,
+      allowedMentions: { parse: [], repliedUser: false },
+    }).catch(() => null);
+    return { handled: true, result: sent };
+  }
+  if (action === 'music_replay') {
+    const queue = getQueue(guild.id);
+    if (queue?.player?.state?.status === 'paused') {
+      togglePause(guild.id);
+      return { handled: true, result: respond('Music Resumed', 'Playback dilanjutkan.') };
+    }
+    const res = await replayCurrent(guild, actor?.voice?.channel, message.channel, message.author.tag);
+    if (!res.ok) return { handled: true, result: respond('Replay Failed', res.error, COLORS.WARNING) };
+    return {
+      handled: true,
+      result: respond('Replaying', res.mode === 'current' ? `Memutar ulang **${res.track.title}** dari \`0:00\`.` : `Memutar ulang lagu terakhir: **${res.track.title}**.`),
+    };
+  }
+  if (action === 'music_previous') {
+    const idx = Math.min(10, Math.max(1, Math.floor(Number(parsed.index) || 1)));
+    const res = await playPrevious(guild, actor?.voice?.channel, message.channel, message.author.tag, idx);
+    if (!res.ok) return { handled: true, result: respond('Previous Failed', res.error, COLORS.WARNING) };
+    return { handled: true, result: respond('Playing Previous', `Memutar lagu sebelumnya (\`#${idx}\`): **${res.track.title}**.`) };
+  }
+  if (action === 'music_autoplay') {
+    const explicit = typeof parsed.enabled === 'boolean' ? parsed.enabled : null;
+    const next = toggleAutoplay(guild.id, explicit);
+    if (next === null) return { handled: true, result: respond('Autoplay Failed', 'Nggak ada musik aktif.', COLORS.WARNING) };
+    return { handled: true, result: respond('Autoplay Updated', `Autoplay diset ke \`${next ? 'ON' : 'OFF'}\`.`) };
   }
 
   if (action === 'music_leave' || action === 'music_stop') {

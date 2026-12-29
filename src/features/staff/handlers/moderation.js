@@ -153,8 +153,10 @@ async function executeModerationAction({
         if (!targetMember.voice?.channelId) { blocked.push(`<@${targetMember.id}> (not in VC)`); continue; }
         await targetMember.voice.setChannel(null, parsed.reason || `Voice kick by ${message.author.tag}`);
       } else if (action === 'voice_mute' || action === 'voice_unmute') {
+        if (!targetMember.voice?.channelId) { blocked.push(`<@${targetMember.id}> (not in VC)`); continue; }
         await targetMember.voice.setMute(action === 'voice_mute', parsed.reason || `By ${message.author.tag}`);
       } else {
+        if (!targetMember.voice?.channelId) { blocked.push(`<@${targetMember.id}> (not in VC)`); continue; }
         await targetMember.voice.setDeaf(action === 'voice_deafen', parsed.reason || `By ${message.author.tag}`);
       }
       okList.push(`<@${targetMember.id}>`);

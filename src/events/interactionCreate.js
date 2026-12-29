@@ -394,11 +394,19 @@ async function handleSelectMenu(interaction) {
     return;
   }
 
-  if (id.startsWith('level_lb:')) {
-    const page = Number.parseInt(value, 10) || 1;
-    const { container, totalPages } = await buildLeaderboardContainer(interaction.guild, page);
-    const actionRows = totalPages > 1 ? [buildLeaderboardMenu(page, totalPages)] : [];
-    await interaction.update(v2Payload({ container, actionRows }));
+  if (id === 'lb_view') {
+    if (value === 'self_rank') {
+      const container = await buildUserLevelContainer(interaction.guildId, interaction.user);
+      await interaction.reply(v2Payload({ container, ephemeral: true }));
+      return;
+    }
+    const limitMap = { top_5: 5, top_10: 10, top_20: 20 };
+    const limit = limitMap[value] || 10;
+    const container = await buildLeaderboardContainer(interaction.guild, interaction.user.id, limit);
+    await interaction.update({
+      ...v2Payload({ container, actionRows: [buildLeaderboardMenu()] }),
+      allowedMentions: { parse: [] },
+    });
   }
 }
 

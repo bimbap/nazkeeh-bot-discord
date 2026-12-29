@@ -33,7 +33,9 @@ const {
   getQueue,
   isDirectUrl,
   moveTrackToTop,
+  playPrevious,
   removeTrack,
+  replayCurrent,
   searchTracks,
   setLoop,
   setNowPlayingMessage,
@@ -548,6 +550,31 @@ async function handleMusicButton(interaction) {
     await handleMusicAddSongButton(interaction);
     return true;
   }
+  if (id === 'music_replay_last') {
+    const voiceChannel = interaction.member?.voice?.channel;
+    const botVoiceId = interaction.guild?.members?.me?.voice?.channelId;
+    if (!voiceChannel) {
+      await interaction.reply({ content: 'Join a voice channel first.', flags: EPHEMERAL });
+      return true;
+    }
+    if (botVoiceId && voiceChannel.id !== botVoiceId && !canControlMusic(interaction)) {
+      await interaction.reply({ content: `Join <#${botVoiceId}> to replay the last track.`, flags: EPHEMERAL });
+      return true;
+    }
+    await interaction.deferUpdate();
+    const res = await replayCurrent(interaction.guild, voiceChannel, interaction.channel, interaction.user.tag);
+    if (!res.ok) {
+      await interaction.followUp({ content: res.error, flags: EPHEMERAL });
+      return true;
+    }
+    const queue = getQueue(interaction.guildId);
+    if (queue) {
+      setNowPlayingMessage(interaction.guildId, interaction.message);
+      const paused = queue.player?.state?.status === 'paused';
+      await interaction.editReply(buildLiveNowPlayingPayload({ queue, guild: interaction.guild, paused })).catch(() => {});
+    }
+    return true;
+  }
   if (id.startsWith('music_')) {
     await handleMusicControlButton(interaction);
     return true;
@@ -705,13 +732,28 @@ async function handleMusicSelect(interaction) {
     }
     if (value === 'show_lyrics') {
       await interaction.deferReply({ flags: EPHEMERAL });
-      const result = await fetchLyrics(queue.current.title, queue.current.durationSec || 0, { trackUrl: queue.current.url || null });
+      const result = await fetchLyrics(queue.current.title, queue.current.durationSec || 0, { trackUrl: queue.current.webpageUrl || null });
       if (!result) {
         await interaction.editReply({ content: `No lyrics found for **${queue.current.title}**.` });
         return true;
       }
       const session = createLyricsSession({ ownerId: interaction.user.id, ...result });
       await interaction.editReply(buildLyricsPayload(session));
+      return true;
+    }
+    if (value === 'replay_current' || value === 'play_previous') {
+      await interaction.deferUpdate();
+      setNowPlayingMessage(interaction.guildId, interaction.message);
+      const voiceChannel = interaction.member?.voice?.channel;
+      const res = value === 'replay_current'
+        ? await replayCurrent(interaction.guild, voiceChannel, interaction.channel, interaction.user.tag)
+        : await playPrevious(interaction.guild, voiceChannel, interaction.channel, interaction.user.tag, 1);
+      if (!res.ok) {
+        await interaction.followUp({ content: res.error, flags: EPHEMERAL });
+        return true;
+      }
+      const paused = queue.player?.state?.status === 'paused';
+      await interaction.editReply(buildLiveNowPlayingPayload({ queue, guild: interaction.guild, paused })).catch(() => {});
       return true;
     }
     setNowPlayingMessage(interaction.guildId, interaction.message);

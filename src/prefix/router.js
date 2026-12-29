@@ -672,7 +672,7 @@ async function handlePrefixCommand(message, settings) {
       header: `## Warning #${record.id}`,
       sections: [`**Member** ${target} (\`${target.id}\`)\n**Mod** ${author} · **Total** \`${warnTotal}\`${escalationNote}`, `**Reason** ${record.reason}`],
     });
-    await channel.send(v2Payload({ container })).catch(() => {});
+    await channel.send({ ...v2Payload({ container }), allowedMentions: { parse: [] } }).catch(() => {});
     void logModAction(guild, {
       action: `Warn #${record.id}`,
       moderator: `${author} (\`${author.id}\`)`,
@@ -862,7 +862,7 @@ async function handlePrefixCommand(message, settings) {
       header: isLock ? '## Channel Locked' : '## Channel Unlocked',
       sections: [`**Channel** ${channel} · **Mod** ${author}\n**Reason** ${reason}`],
     });
-    await channel.send(v2Payload({ container })).catch(() => {});
+    await channel.send({ ...v2Payload({ container }), allowedMentions: { parse: [] } }).catch(() => {});
     void logModAction(guild, {
       action: isLock ? 'Channel Lock' : 'Channel Unlock',
       moderator: `${author} (\`${author.id}\`)`,

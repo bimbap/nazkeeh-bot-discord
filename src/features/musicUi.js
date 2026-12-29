@@ -88,6 +88,14 @@ function truncateText(value, max) {
   return `${text.slice(0, Math.max(0, max - 1))}…`;
 }
 
+function escapeLinkLabel(value) {
+  return String(value || '')
+    .replace(/\s+/g, ' ')
+    .replace(/\[/g, '(')
+    .replace(/\]/g, ')')
+    .trim();
+}
+
 function formatSourceLabel(source) {
   return source ? source.charAt(0).toUpperCase() + source.slice(1) : 'Audio';
 }
@@ -105,7 +113,7 @@ function buildMusicTrackContainer({ result, queue, voiceChannelName, requesterNa
 
   return buildContainer({
     color: paused ? COLORS.WARNING : result.startedImmediately ? COLORS.MUSIC : COLORS.BRAND,
-    header: `## ${title}\n[${result.track.title}](${result.track.webpageUrl})`,
+    header: `## ${title}\n[${escapeLinkLabel(result.track.title)}](${result.track.webpageUrl})`,
     thumbnailUrl: result.track.thumbnail,
     sections: [
       `\`${formatDuration(result.track.durationSec)}\` · ${formatSourceLabel(result.track.source)} · Vol \`${queue?.volume ?? 100}%\` · Loop \`${(queue?.loopMode || 'off').toUpperCase()}\``,
@@ -159,7 +167,7 @@ function formatRecentHistorySection(history, maxItems = 3, heading = 'Recently P
   if (!Array.isArray(history) || history.length === 0) return null;
   const shown = history.slice(0, maxItems);
   const lines = shown.map(
-    (t, i) => `\`${String(i + 1).padStart(2, '0')}\` [${truncateText(t.title, 54)}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``
+    (t, i) => `\`${String(i + 1).padStart(2, '0')}\` [${escapeLinkLabel(truncateText(t.title, 54))}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``
   );
   const extra = history.length > maxItems ? `\n+${history.length - maxItems} more` : '';
   return `**${heading} (${history.length})**\n${lines.join('\n')}${extra}`;
@@ -234,7 +242,7 @@ function buildLiveNowPlayingPayload({
     const totalSec = upcomingTracks.reduce((sum, t) => sum + (Number(t.durationSec) || 0), 0);
     const lines = upcomingTracks
       .slice(0, 10)
-      .map((t, i) => `\`${String(i + 1).padStart(2, '0')}\` [${truncateText(t.title, 54)}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``);
+      .map((t, i) => `\`${String(i + 1).padStart(2, '0')}\` [${escapeLinkLabel(truncateText(t.title, 54))}](${t.webpageUrl}) · \`${formatDuration(t.durationSec)}\``);
     const extra = upcomingTracks.length > 10 ? `\n+${upcomingTracks.length - 10} more` : '';
     queueSection = `**Up Next (${upcomingTracks.length} · ${formatDuration(totalSec)})**\n${lines.join('\n')}${extra}`;
   }
@@ -245,7 +253,7 @@ function buildLiveNowPlayingPayload({
 
   const container = buildContainer({
     color: paused ? COLORS.WARNING : COLORS.MUSIC,
-    header: `## ${paused ? 'Paused' : 'Now Playing'}\n[${active.title}](${active.webpageUrl})`,
+    header: `## ${paused ? 'Paused' : 'Now Playing'}\n[${escapeLinkLabel(active.title)}](${active.webpageUrl})`,
     thumbnailUrl: active.thumbnail,
     sections,
     footer: `${vcName} · Requested by ${active.requestedBy || 'Member'}`,
@@ -283,6 +291,14 @@ function buildQueueFinishedPayload({ queue, guild }) {
       .setLabel('+ Add Song')
       .setStyle(ButtonStyle.Success)
   );
+  if (Array.isArray(queue?.history) && queue.history.length > 0) {
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId('music_replay_last')
+        .setLabel('Replay Last')
+        .setStyle(ButtonStyle.Primary)
+    );
+  }
   return v2Payload({ container, actionRows: [row] });
 }
 
@@ -346,7 +362,7 @@ function buildMusicSearchContainer(query, tracks, page = 0, platform = 'youtube'
   const pg = paginateTracks(tracks, page);
   const lines = pg.items.map((track, idx) => {
     const num = String(pg.start + idx + 1).padStart(2, '0');
-    const title = truncateText(track.title, 58);
+    const title = escapeLinkLabel(truncateText(track.title, 58));
     const uploader = track.uploader ? ` · ${truncateText(track.uploader, 26)}` : '';
     return `\`${num}\` [${title}](${track.webpageUrl}) · \`${formatDuration(track.durationSec)}\`${uploader}`;
   });
@@ -475,6 +491,8 @@ function buildMusicQuickSelect(autoplayEnabled = false) {
       { label: 'Loop: Track', value: 'loop_track' },
       { label: 'Loop: Queue', value: 'loop_queue' },
       { label: autoplayEnabled ? 'Autoplay: Turn Off' : 'Autoplay: Turn On', value: 'autoplay_toggle' },
+      { label: 'Replay Current Track', value: 'replay_current' },
+      { label: 'Play Previous Track', value: 'play_previous' },
       { label: 'Show Lyrics', value: 'show_lyrics' },
     ]);
 
@@ -499,6 +517,7 @@ module.exports = {
   buildRequestChannelIdlePayload,
   createSearchSession,
   deleteSearchSession,
+  escapeLinkLabel,
   formatSourceLabel,
   getSearchSession,
   updateSearchSession,

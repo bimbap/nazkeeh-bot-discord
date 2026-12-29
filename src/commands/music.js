@@ -8,7 +8,9 @@ const {
   joinVoice,
   leaveVoice,
   moveTrackToTop,
+  playPrevious,
   removeTrack,
+  replayCurrent,
   searchTracks,
   setLoop,
   setNowPlayingMessage,
@@ -162,6 +164,23 @@ module.exports = {
             .setRequired(true)
             .setMinValue(2)
             .setMaxValue(500)
+        )
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('replay')
+        .setDescription('Replay the current track from the start (or the last track if idle).')
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('previous')
+        .setDescription('Play a recently played track from session history.')
+        .addIntegerOption((opt) =>
+          opt
+            .setName('index')
+            .setDescription('History position (1 = most recent, max 10).')
+            .setMinValue(1)
+            .setMaxValue(10)
         )
     )
     .addSubcommand((sub) =>
@@ -451,6 +470,56 @@ module.exports = {
       return;
     }
 
+    if (sub === 'replay') {
+      const access = canControlMusicSlash(interaction);
+      if (!access.ok) {
+        await interaction.reply({ content: `Join <#${access.botVoiceId}> to control playback.`, flags: EPHEMERAL });
+        return;
+      }
+      await interaction.deferReply();
+      const res = await replayCurrent(
+        interaction.guild,
+        interaction.member?.voice?.channel,
+        interaction.channel,
+        interaction.user.tag
+      );
+      if (!res.ok) {
+        await interaction.editReply({ content: res.error });
+        return;
+      }
+      await interaction.editReply({
+        content: res.mode === 'current'
+          ? `Replaying **${res.track.title}** from \`0:00\`.`
+          : `Replaying last track: **${res.track.title}**.`,
+      });
+      return;
+    }
+
+    if (sub === 'previous') {
+      const access = canControlMusicSlash(interaction);
+      if (!access.ok) {
+        await interaction.reply({ content: `Join <#${access.botVoiceId}> to control playback.`, flags: EPHEMERAL });
+        return;
+      }
+      const index = interaction.options.getInteger('index') || 1;
+      await interaction.deferReply();
+      const res = await playPrevious(
+        interaction.guild,
+        interaction.member?.voice?.channel,
+        interaction.channel,
+        interaction.user.tag,
+        index
+      );
+      if (!res.ok) {
+        await interaction.editReply({ content: res.error });
+        return;
+      }
+      await interaction.editReply({
+        content: `Playing previous track (\`#${index}\`): **${res.track.title}**.`,
+      });
+      return;
+    }
+
     if (sub === 'lyrics') {
       const queryInput = interaction.options.getString('query');
       const queue = getQueue(interaction.guildId);
@@ -466,7 +535,7 @@ module.exports = {
       const result = await fetchLyrics(
         searchTitle,
         queryInput ? 0 : (queue?.current?.durationSec || 0),
-        { trackUrl: queryInput ? null : (queue?.current?.url || null) }
+        { trackUrl: queryInput ? null : (queue?.current?.webpageUrl || null) }
       );
       if (!result) {
         await interaction.editReply({ content: `No lyrics found for **${searchTitle}**.` });

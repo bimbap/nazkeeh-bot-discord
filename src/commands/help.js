@@ -113,6 +113,8 @@ const TEXT_COMMANDS = {
     ['search <query>', 'Search tracks and pick from up to 25 results'],
     ['pause', 'Pause or resume playback'],
     ['skip / s', 'Skip the current track'],
+    ['replay / restart / again', 'Replay current track from 0:00 (or last track if idle)'],
+    ['prev / previous / back [1-10]', 'Play a previous track from session history'],
     ['stop', 'Stop playback and disconnect'],
     ['queue / q', 'View upcoming tracks'],
     ['np', 'Show currently playing track'],

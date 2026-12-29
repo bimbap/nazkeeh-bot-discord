@@ -58,7 +58,43 @@ const {
 } = require('../social/persona');
 
 const PROGRESS_TICK_MS = 6_000;
+const HISTORY_TTL_MS = 30 * 60_000;
+const MAX_HISTORY_GUILDS = 200;
 const queues = new Map();
+const lastHistoryByGuild = new Map();
+
+function saveGuildHistory(guildId, history) {
+  if (!guildId || !Array.isArray(history) || history.length === 0) return;
+  const now = Date.now();
+  if (lastHistoryByGuild.size >= MAX_HISTORY_GUILDS) {
+    for (const [gid, entry] of lastHistoryByGuild.entries()) {
+      if (entry.expiresAt <= now) lastHistoryByGuild.delete(gid);
+    }
+    while (lastHistoryByGuild.size >= MAX_HISTORY_GUILDS) {
+      const oldest = lastHistoryByGuild.keys().next().value;
+      if (!oldest) break;
+      lastHistoryByGuild.delete(oldest);
+    }
+  }
+  lastHistoryByGuild.set(guildId, {
+    tracks: history.slice(0, 10).map((t) => ({ ...t })),
+    expiresAt: now + HISTORY_TTL_MS,
+  });
+}
+
+function getGuildHistory(guildId) {
+  const queue = queues.get(guildId);
+  if (queue && Array.isArray(queue.history) && queue.history.length > 0) {
+    return queue.history;
+  }
+  const cached = lastHistoryByGuild.get(guildId);
+  if (!cached) return [];
+  if (cached.expiresAt <= Date.now()) {
+    lastHistoryByGuild.delete(guildId);
+    return [];
+  }
+  return cached.tracks;
+}
 
 function purgeMessage(msg) {
   if (msg && typeof msg.delete === 'function') {
@@ -178,6 +214,7 @@ function recordPlayedHistory(queue, track) {
   if (queue.history.length > 10) {
     queue.history.length = 10;
   }
+  saveGuildHistory(queue.guildId, queue.history);
 }
 
 function bindPersistentCard(guildId, message) {
@@ -384,6 +421,9 @@ function destroyQueue(guildId, reason = 'Disconnected.', { purgeCard = false, ke
     }
   }
 
+  if (Array.isArray(queue.history) && queue.history.length > 0) {
+    saveGuildHistory(guildId, queue.history);
+  }
   queues.delete(guildId);
   return true;
 }
@@ -481,7 +521,7 @@ async function playNext(queue) {
     if (queue.loopMode === 'track' && queue.current && !queue.skipping) {
       nextTrack = queue.current;
     } else {
-      if (queue.loopMode === 'queue' && queue.current) {
+      if (queue.loopMode === 'queue' && queue.current && !queue.skipping) {
         queue.tracks.push(queue.current);
       }
       nextTrack = queue.tracks.shift() || null;
@@ -1064,6 +1104,88 @@ function skip(guildId) {
   return skipped;
 }
 
+async function replayCurrent(guild, voiceChannel, textChannel, requestedBy) {
+  const queue = queues.get(guild.id);
+  if (queue && !queue.destroying && queue.current) {
+    const track = { ...queue.current, requestedBy: requestedBy || queue.current.requestedBy };
+    queue.tracks.unshift(track);
+    queue.skipping = true;
+    queue.fallbackTrack = null;
+    queue.streamGen += 1;
+    if (queue.engine === 'lavalink' && queue.lavalinkPlayer) {
+      queue.lavalinkPlayer.stopTrack().catch(() => {});
+    } else {
+      killActiveProcesses(queue);
+      if (queue.advancing) {
+        queue.pendingAdvance = true;
+        try { queue.player.stop(true); } catch { /* ignore */ }
+      } else {
+        queue.player.stop(true);
+        if (queue.player.state.status === AudioPlayerStatus.Idle && !queue.advancing) {
+          void playNext(queue);
+        }
+      }
+    }
+    return { ok: true, mode: 'current', track };
+  }
+
+  const history = getGuildHistory(guild.id);
+  if (history.length === 0) {
+    return { ok: false, error: 'No recent track to replay.' };
+  }
+  if (!voiceChannel) {
+    return { ok: false, error: 'Join a voice channel first to replay the last track.' };
+  }
+  const track = { ...history[0], requestedBy: requestedBy || history[0].requestedBy };
+  const result = await enqueueResolvedTrack(guild, voiceChannel, textChannel, track);
+  return { ok: true, mode: 'last', track, result };
+}
+
+async function playPrevious(guild, voiceChannel, textChannel, requestedBy, oneBasedIndex = 1) {
+  const history = getGuildHistory(guild.id);
+  if (history.length === 0) {
+    return { ok: false, error: 'No previously played tracks found.' };
+  }
+  const idx = Math.max(0, Math.floor(Number(oneBasedIndex) || 1) - 1);
+  const picked = history[idx];
+  if (!picked) {
+    return {
+      ok: false,
+      error: `Invalid history index \`#${idx + 1}\` (only ${history.length} recent track(s)).`,
+    };
+  }
+  const targetTrack = { ...picked, requestedBy: requestedBy || picked.requestedBy };
+  const queue = queues.get(guild.id);
+  if (queue && !queue.destroying && queue.current) {
+    queue.tracks.unshift({ ...queue.current });
+    queue.tracks.unshift(targetTrack);
+    queue.skipping = true;
+    queue.fallbackTrack = null;
+    queue.streamGen += 1;
+    if (queue.engine === 'lavalink' && queue.lavalinkPlayer) {
+      queue.lavalinkPlayer.stopTrack().catch(() => {});
+    } else {
+      killActiveProcesses(queue);
+      if (queue.advancing) {
+        queue.pendingAdvance = true;
+        try { queue.player.stop(true); } catch { /* ignore */ }
+      } else {
+        queue.player.stop(true);
+        if (queue.player.state.status === AudioPlayerStatus.Idle && !queue.advancing) {
+          void playNext(queue);
+        }
+      }
+    }
+    return { ok: true, mode: 'active', track: targetTrack };
+  }
+
+  if (!voiceChannel) {
+    return { ok: false, error: 'Join a voice channel first to play a previous track.' };
+  }
+  const result = await enqueueResolvedTrack(guild, voiceChannel, textChannel, targetTrack);
+  return { ok: true, mode: 'idle', track: targetTrack, result };
+}
+
 async function joinVoice(guild, voiceChannel, textChannel) {
   if (!guild || !voiceChannel) {
     return { ok: false, error: 'Join a voice channel first.' };
@@ -1362,6 +1484,7 @@ module.exports = {
   extractDirectStreamUrl,
   findRelatedTrack,
   getElapsedSec,
+  getGuildHistory,
   isDirectUrl,
   isExplicitPlaylistUrl,
   isTitleReasonableMatch,
@@ -1377,6 +1500,8 @@ module.exports = {
   enqueue,
   joinVoice,
   leaveVoice,
+  playPrevious,
+  replayCurrent,
   skip,
   stop,
   togglePause,

@@ -42,7 +42,10 @@ module.exports = {
             sections: [`${description}${joinedNote}`],
             footer: `ID ${member.id}`,
           });
-          await byeChannel.send(v2Payload({ container: byeContainer })).catch(() => {});
+          await byeChannel.send({
+            ...v2Payload({ container: byeContainer }),
+            allowedMentions: { parse: [] },
+          }).catch(() => {});
         }
       }
 

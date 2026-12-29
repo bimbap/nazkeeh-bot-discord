@@ -80,7 +80,10 @@ module.exports = {
         footer: `Member #${member.guild.memberCount} · ID ${member.id}`,
       });
 
-      await channel.send(v2Payload({ container }));
+      await channel.send({
+        ...v2Payload({ container }),
+        allowedMentions: { parse: [], users: [member.id] },
+      });
     } catch (error) {
       console.error('[welcome] Failed to send welcome message:', error.message);
     }

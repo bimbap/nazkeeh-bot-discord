@@ -1046,7 +1046,10 @@ module.exports = {
       mediaUrl: imageUrl,
       footer,
     });
-    await channel.send(v2Payload({ container }));
+    await channel.send({
+      ...v2Payload({ container }),
+      allowedMentions: { parse: [] },
+    });
     await interaction.reply({ content: `Card sent to ${channel}.`, flags: EPHEMERAL });
   },
 };

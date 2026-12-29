@@ -65,7 +65,10 @@ module.exports = {
         entries: [],
         winners: [],
       });
-      const msg = await channel.send(v2Payload({ container, actionRows: [buildGiveawayRow(false)] }));
+      const msg = await channel.send({
+        ...v2Payload({ container, actionRows: [buildGiveawayRow(false)] }),
+        allowedMentions: { parse: [] },
+      });
       await createGiveaway({
         messageId: msg.id,
         guildId: interaction.guildId,
@@ -107,6 +110,7 @@ module.exports = {
     }
     await interaction.reply({
       content: `🔁 Reroll **${giveaway.prize}**! New winner(s): ${winners.map((id) => `<@${id}>`).join(', ')} 🎉`,
+      allowedMentions: { parse: [], users: winners },
     });
   },
 };
