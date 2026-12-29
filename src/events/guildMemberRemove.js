@@ -2,6 +2,7 @@
 
 const { Events } = require('discord.js');
 const { savePersistedRoles } = require('../db/repository');
+const { logMemberLeave } = require('../features/auditLog');
 const { getCachedGuildSettings } = require('../social/cache');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -45,19 +46,7 @@ module.exports = {
         }
       }
 
-      if (!settings.audit_log_channel_id) return;
-      const logChannel = member.guild.channels.cache.get(settings.audit_log_channel_id);
-      if (!logChannel || !logChannel.isTextBased()) return;
-
-      const container = buildContainer({
-        color: COLORS.NEUTRAL,
-        header: '## Member Left',
-        thumbnailUrl: member.user.displayAvatarURL({ size: 256 }),
-        sections: [`**Member** ${member.user.tag} (\`${member.id}\`)\n**Remaining** \`${member.guild.memberCount}\`${joinedNote}`],
-        footer: 'Audit Log',
-      });
-
-      await logChannel.send(v2Payload({ container }));
+      await logMemberLeave(member);
     } catch (error) {
       console.error('[audit:guildMemberRemove]', error.message);
     }

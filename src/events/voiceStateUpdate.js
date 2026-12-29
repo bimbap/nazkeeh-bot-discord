@@ -6,6 +6,7 @@ const {
   getTempVc,
   registerTempVc,
 } = require('../db/repository');
+const { logVoiceEvent } = require('../features/auditLog');
 const { handleVoiceStateUpdate } = require('../music/manager');
 const { handleTtsVoiceStateUpdate } = require('../features/tts');
 const { getCachedGuildSettings } = require('../social/cache');
@@ -69,6 +70,7 @@ module.exports = {
   async execute(oldState, newState) {
     handleVoiceStateUpdate(oldState, newState);
     handleTtsVoiceStateUpdate(oldState, newState);
+    void logVoiceEvent(oldState, newState);
     try {
       await handleTempVc(oldState, newState);
     } catch (error) {

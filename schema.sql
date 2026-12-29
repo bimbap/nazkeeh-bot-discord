@@ -69,11 +69,39 @@ CREATE TABLE IF NOT EXISTS discord_bot.guild_settings (
   anniversary_last_date VARCHAR(16),
   weekend_double_xp BOOLEAN NOT NULL DEFAULT FALSE,
   gg_rewards_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  log_message_channel_id VARCHAR(32),
+  log_mod_channel_id VARCHAR(32),
+  log_member_channel_id VARCHAR(32),
+  log_voice_channel_id VARCHAR(32),
+  log_server_channel_id VARCHAR(32),
+  log_disabled_categories JSONB NOT NULL DEFAULT '[]'::jsonb,
+  log_ignored_channels JSONB NOT NULL DEFAULT '[]'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS audit_log_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS log_message_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS log_mod_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS log_member_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS log_voice_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS log_server_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS log_disabled_categories JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS log_ignored_channels JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS auto_role_id VARCHAR(32);
@@ -526,3 +554,19 @@ CREATE TABLE IF NOT EXISTS discord_bot.game_stats (
 
 CREATE INDEX IF NOT EXISTS idx_discord_game_stats_guild
   ON discord_bot.game_stats (guild_id, game_type, wins DESC, best_streak DESC);
+
+CREATE TABLE IF NOT EXISTS discord_bot.mod_cases (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id VARCHAR(32) NOT NULL,
+  case_number INTEGER NOT NULL,
+  action VARCHAR(40) NOT NULL,
+  moderator_id VARCHAR(32),
+  target_id VARCHAR(32),
+  reason TEXT,
+  duration VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (guild_id, case_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_discord_mod_cases_guild
+  ON discord_bot.mod_cases (guild_id, case_number DESC);

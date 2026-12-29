@@ -17,6 +17,7 @@ const {
 } = require('../db/repository');
 const { buildSelfRoleSelect } = require('../commands/roles');
 const { buildBotContainer, buildBotMenu } = require('../commands/bot');
+const { buildLogsStatusContainer } = require('../commands/logs');
 const { buildHelpPayload } = require('../commands/help');
 const {
   buildChannelsContainer,
@@ -143,6 +144,19 @@ async function handlePrefixCommand(message, settings) {
   if (command === 'ping') {
     await message.reply({
       content: `Pong \`${client.ws.ping}ms\` · Prefix \`${prefix}\``,
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return true;
+  }
+
+  if (command === 'logs' || command === 'log') {
+    if (!message.member?.permissions?.has(PermissionFlagsBits.ManageGuild)) {
+      await message.reply({ content: 'You need **Manage Server** permission to view log settings.', allowedMentions: { repliedUser: false } }).catch(() => {});
+      return true;
+    }
+    const container = await buildLogsStatusContainer(guild);
+    await message.reply({
+      ...v2Payload({ container }),
       allowedMentions: { repliedUser: false },
     }).catch(() => {});
     return true;

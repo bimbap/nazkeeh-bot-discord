@@ -83,6 +83,7 @@ const CATEGORIES = [
     requiredPerm: PermissionFlagsBits.ManageGuild,
     commands: [
       { name: 'setup', perm: PermissionFlagsBits.ManageGuild },
+      { name: 'logs', perm: PermissionFlagsBits.ManageGuild },
       { name: 'autorole', perm: PermissionFlagsBits.ManageGuild },
       { name: 'automessage', perm: PermissionFlagsBits.ManageGuild },
       { name: 'modules', perm: PermissionFlagsBits.ManageGuild },
@@ -162,6 +163,7 @@ const TEXT_COMMANDS = {
   ],
   config: [
     ['prefix [new]', 'View or update the server text prefix'],
+    ['logs', 'Multi-channel server logger status & routes'],
     ['sync', 'Refresh live slash command cache from Discord API'],
   ],
 };

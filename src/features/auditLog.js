@@ -1,40 +1,845 @@
 'use strict';
 
+const { AuditLogEvent, ChannelType, PermissionFlagsBits } = require('discord.js');
+const { createModCase } = require('../db/repository');
 const { getCachedGuildSettings } = require('../social/cache');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
-/**
- * Send a concise minimalist moderation audit entry to the configured audit_log_channel_id.
- * Fails silently so moderation actions never fail due to logging issues.
- */
-async function logModAction(guild, { action, moderator, target, detail, reason, color = COLORS.NEUTRAL } = {}) {
+const LOG_CATEGORIES = ['message', 'mod', 'member', 'voice', 'server'];
+const LOG_CATEGORY_LABELS = {
+  message: 'Messages',
+  mod: 'Moderation',
+  member: 'Members',
+  voice: 'Voice',
+  server: 'Server',
+};
+
+const CATEGORY_CHANNEL_KEY = {
+  message: 'log_message_channel_id',
+  mod: 'log_mod_channel_id',
+  member: 'log_member_channel_id',
+  voice: 'log_voice_channel_id',
+  server: 'log_server_channel_id',
+};
+
+const recentModTargets = new Map();
+const DEDUP_WINDOW_MS = 10_000;
+const NEW_ACCOUNT_WARN_MS = 7 * 24 * 3600_000;
+
+function markRecentModAction(guildId, targetId, action = 'any') {
+  if (!guildId || !targetId) return;
+  const now = Date.now();
+  recentModTargets.set(`${guildId}:${targetId}:${String(action).toLowerCase()}`, now + DEDUP_WINDOW_MS);
+  if (recentModTargets.size > 1000) {
+    for (const [key, exp] of recentModTargets.entries()) {
+      if (exp <= now) recentModTargets.delete(key);
+    }
+  }
+}
+
+function wasRecentlyLoggedByMod(guildId, targetId, action = 'any') {
+  const key = `${guildId}:${targetId}:${String(action).toLowerCase()}`;
+  const exp = recentModTargets.get(key);
+  if (!exp) return false;
+  if (exp <= Date.now()) {
+    recentModTargets.delete(key);
+    return false;
+  }
+  return true;
+}
+
+function getAllConfiguredLogChannelIds(settings) {
+  if (!settings) return new Set();
+  const ids = [
+    settings.audit_log_channel_id,
+    settings.log_message_channel_id,
+    settings.log_mod_channel_id,
+    settings.log_member_channel_id,
+    settings.log_voice_channel_id,
+    settings.log_server_channel_id,
+  ].filter(Boolean);
+  return new Set(ids.map(String));
+}
+
+function isLogChannelOrIgnored(settings, sourceChannelId) {
+  if (!settings || !sourceChannelId) return false;
+  const cid = String(sourceChannelId);
+  if (getAllConfiguredLogChannelIds(settings).has(cid)) return true;
+  const ignored = Array.isArray(settings.log_ignored_channels)
+    ? settings.log_ignored_channels.map(String)
+    : [];
+  return ignored.includes(cid);
+}
+
+function resolveLogChannelId(settings, category) {
+  if (!settings) return null;
+  const disabled = Array.isArray(settings.log_disabled_categories)
+    ? settings.log_disabled_categories.map(String)
+    : [];
+  if (disabled.includes(category)) return null;
+  const key = CATEGORY_CHANNEL_KEY[category];
+  return (key && settings[key]) || settings.audit_log_channel_id || null;
+}
+
+async function resolveLogChannel(guild, category, sourceChannelId = null) {
+  if (!guild) return null;
+  const settings = await getCachedGuildSettings(guild.id).catch(() => null);
+  if (!settings) return null;
+  if (sourceChannelId && isLogChannelOrIgnored(settings, sourceChannelId)) return null;
+  const channelId = resolveLogChannelId(settings, category);
+  if (!channelId) return null;
+  const channel = guild.channels.cache.get(channelId);
+  if (!channel || !channel.isTextBased()) return null;
+  return channel;
+}
+
+async function sendLogPayload(channel, container) {
+  if (!channel) return;
+  await channel
+    .send({
+      ...v2Payload({ container }),
+      allowedMentions: { parse: [] },
+    })
+    .catch(() => {});
+}
+
+async function fetchRecentAuditEntry(guild, type, targetId = null, maxAgeMs = 8_000) {
+  try {
+    if (!guild?.members?.me?.permissions?.has(PermissionFlagsBits.ViewAuditLog)) return null;
+    const logs = await guild.fetchAuditLogs({ type, limit: 6 });
+    const now = Date.now();
+    return (
+      logs.entries.find((entry) => {
+        if (now - entry.createdTimestamp > maxAgeMs) return false;
+        if (targetId && entry.targetId !== targetId && entry.target?.id !== targetId) return false;
+        return true;
+      }) || null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function fmtRelative(tsMs) {
+  if (!tsMs) return 'Unknown';
+  return `<t:${Math.floor(tsMs / 1000)}:R>`;
+}
+
+function fmtUserLine(user) {
+  if (!user) return 'Unknown';
+  const handle = user.tag && user.tag !== `${user.username}#0` ? user.tag : `@${user.username}`;
+  return `${handle} (<@${user.id}>)`;
+}
+
+function fmtChannelLine(channel) {
+  if (!channel) return 'Unknown';
+  return `<#${channel.id}> (\`${channel.name}\`)`;
+}
+
+function fmtUserCount(channel) {
+  if (!channel?.members) return '—';
+  const count = channel.members.size;
+  const limit = channel.userLimit > 0 ? channel.userLimit : '∞';
+  return `\`${count}/${limit}\``;
+}
+
+function fmtChannelTypeName(type) {
+  const map = {
+    [ChannelType.GuildText]: 'Text',
+    [ChannelType.GuildVoice]: 'Voice',
+    [ChannelType.GuildCategory]: 'Category',
+    [ChannelType.GuildAnnouncement]: 'Announcement',
+    [ChannelType.GuildStageVoice]: 'Stage',
+    [ChannelType.GuildForum]: 'Forum',
+  };
+  return map[type] || `Type ${type}`;
+}
+
+async function safeCreateCase(guild, { action, moderatorId, targetId, reason, duration }) {
+  try {
+    const row = await createModCase(guild.id, { action, moderatorId, targetId, reason, duration });
+    return row?.case_number || null;
+  } catch {
+    return null;
+  }
+}
+
+async function logModAction(
+  guild,
+  { action, moderator, target, targetUser = null, detail, reason, duration = null, color = COLORS.NEUTRAL } = {}
+) {
   if (!guild) return;
   try {
-    const settings = await getCachedGuildSettings(guild.id);
-    if (!settings?.audit_log_channel_id) return;
+    const logChannel = await resolveLogChannel(guild, 'mod');
+    if (!logChannel) return;
 
-    const logChannel = guild.channels.cache.get(settings.audit_log_channel_id);
-    if (!logChannel || !logChannel.isTextBased()) return;
+    const actLower = String(action || '').toLowerCase();
+    const targetId = targetUser?.id || (String(target || '').match(/\d{17,20}/)?.[0] || null);
+    const modId = String(moderator || '').match(/\d{17,20}/)?.[0] || null;
+    if (targetId && actLower.includes('ban') && !actLower.includes('unban')) {
+      markRecentModAction(guild.id, targetId, 'ban');
+    } else if (targetId && actLower.includes('unban')) {
+      markRecentModAction(guild.id, targetId, 'unban');
+    } else if (targetId && actLower.includes('kick')) {
+      markRecentModAction(guild.id, targetId, 'kick');
+    }
 
-    const lines = [];
-    if (moderator) lines.push(`**Mod** ${moderator}`);
-    if (target) lines.push(`**Target** ${target}`);
-    if (detail) lines.push(`**Detail** ${detail}`);
-    if (reason) lines.push(`**Reason** ${String(reason).slice(0, 500)}`);
+    const caseNo = await safeCreateCase(guild, {
+      action,
+      moderatorId: modId,
+      targetId,
+      reason: reason || null,
+      duration: duration || null,
+    });
+
+    const quoteLines = [];
+    if (target) quoteLines.push(`> **User:** ${target}`);
+    if (detail) quoteLines.push(`> **Detail:** ${detail}`);
+    if (reason) quoteLines.push(`> **Reason:** ${String(reason).slice(0, 500)}`);
+    if (duration) quoteLines.push(`> **Duration:** ${duration}`);
+
+    const header = caseNo ? `## ${action} \`#${caseNo}\`` : `## Mod · ${action}`;
+    const footerParts = [];
+    if (moderator) footerParts.push(String(moderator).replace(/<@!?(\d+)>/g, 'Mod $1'));
+    footerParts.push('Moderation Log');
 
     const container = buildContainer({
       color,
-      header: `## Mod · ${action}`,
-      sections: lines.length > 0 ? [lines.join('\n')] : [],
-      footer: 'Audit Log',
+      header,
+      thumbnailUrl: targetUser?.displayAvatarURL?.({ size: 256 }),
+      sections: quoteLines.length > 0 ? [quoteLines.join('\n')] : [],
+      footer: footerParts.join(' · '),
     });
 
-    await logChannel.send(v2Payload({ container })).catch(() => {});
+    await sendLogPayload(logChannel, container);
   } catch (error) {
     console.error('[audit:modAction]', error.message);
   }
 }
 
+async function logHoneypotTrigger(guild, { member, channel, action }) {
+  if (!guild || !member) return;
+  try {
+    const logChannel = await resolveLogChannel(guild, 'mod');
+    if (!logChannel) return;
+
+    const pastAction = action === 'ban' ? 'banned' : action === 'kick' ? 'kicked' : 'timed out (24h)';
+    const createdTs = fmtRelative(member.user?.createdTimestamp);
+    const joinedTs = fmtRelative(member.joinedTimestamp);
+    const caseNo = await safeCreateCase(guild, {
+      action: `Honeypot ${action}`,
+      moderatorId: guild.client?.user?.id || null,
+      targetId: member.id,
+      reason: `Triggered honeypot in #${channel?.name || 'unknown'}`,
+      duration: action === 'timeout' ? '24h' : action === 'ban' ? 'Permanent' : null,
+    });
+
+    const container = buildContainer({
+      color: COLORS.GOLD,
+      header: `## 🍯 Honeypot Triggered${caseNo ? ` \`#${caseNo}\`` : ''}`,
+      thumbnailUrl: member.user?.displayAvatarURL?.({ size: 256 }),
+      sections: [
+        `<@${member.id}> was **${pastAction}** for triggering the honeypot in ${channel || 'unknown channel'}.`,
+        `> **User ID:** \`${member.id}\`\n> **Created:** ${createdTs}\n> **Joined:** ${joinedTs}`,
+      ],
+      footer: 'Honeypot Guard · Moderation Log',
+    });
+
+    await sendLogPayload(logChannel, container);
+  } catch (error) {
+    console.error('[audit:honeypot]', error.message);
+  }
+}
+
+async function logMessageEdit(oldMessage, newMessage) {
+  if (!newMessage?.guild || newMessage.author?.bot) return;
+  try {
+    const logChannel = await resolveLogChannel(newMessage.guild, 'message', newMessage.channel?.id);
+    if (!logChannel) return;
+
+    const before = oldMessage.content ? oldMessage.content.slice(0, 900) : '*Uncached or empty.*';
+    const after = newMessage.content ? newMessage.content.slice(0, 900) : '*Empty.*';
+    const meta = [
+      `> **Channel:** ${fmtChannelLine(newMessage.channel)}`,
+      `> **Message ID:** [\`${newMessage.id}\`](${newMessage.url})`,
+      `> **Author:** ${fmtUserLine(newMessage.author)}`,
+      `> **Created:** ${fmtRelative(newMessage.createdTimestamp)}`,
+    ].join('\n');
+
+    const container = buildContainer({
+      color: COLORS.WARNING,
+      header: '## Message Edited',
+      sections: [meta, `**Before**\n${before}`, `**After**\n${after}`],
+      footer: 'Message Log',
+    });
+
+    await sendLogPayload(logChannel, container);
+  } catch (error) {
+    console.error('[audit:messageEdit]', error.message);
+  }
+}
+
+async function logMessageDelete(message) {
+  if (!message?.guild || message.author?.bot) return;
+  try {
+    const logChannel = await resolveLogChannel(message.guild, 'message', message.channel?.id);
+    if (!logChannel) return;
+
+    const audit = message.author
+      ? await fetchRecentAuditEntry(message.guild, AuditLogEvent.MessageDelete, message.author.id, 5_000)
+      : null;
+    const deletedBy =
+      audit?.executor && audit.executor.id !== message.author?.id
+        ? fmtUserLine(audit.executor)
+        : null;
+
+    const metaLines = [
+      `> **Channel:** ${fmtChannelLine(message.channel)}`,
+      `> **Message ID:** \`${message.id}\``,
+      `> **Author:** ${fmtUserLine(message.author)}`,
+      `> **Created:** ${fmtRelative(message.createdTimestamp)}`,
+    ];
+    if (deletedBy) metaLines.push(`> **Deleted by:** ${deletedBy}`);
+
+    const sections = [metaLines.join('\n')];
+    const content = message.content ? message.content.slice(0, 1000) : '*No text content or uncached message.*';
+    sections.push(`**Message**\n${content}`);
+
+    const attachments = message.attachments ? [...message.attachments.values()] : [];
+    if (attachments.length > 0) {
+      const attLines = attachments
+        .slice(0, 5)
+        .map((a) => `• [${a.name || 'attachment'}](${a.url})`);
+      sections.push(`**Attachments (${attachments.length})**\n${attLines.join('\n')}`);
+    }
+
+    const container = buildContainer({
+      color: COLORS.DANGER,
+      header: '## Message Deleted',
+      sections,
+      footer: 'Message Log',
+    });
+
+    await sendLogPayload(logChannel, container);
+  } catch (error) {
+    console.error('[audit:messageDelete]', error.message);
+  }
+}
+
+async function logMessageBulkDelete(messages, channel) {
+  const guild = channel?.guild;
+  if (!guild || !messages) return;
+  try {
+    const logChannel = await resolveLogChannel(guild, 'message', channel.id);
+    if (!logChannel) return;
+
+    const audit = await fetchRecentAuditEntry(guild, AuditLogEvent.MessageBulkDelete, null, 6_000);
+    const list = [...messages.values()]
+      .sort((a, b) => (a.createdTimestamp || 0) - (b.createdTimestamp || 0));
+    const snippets = list
+      .filter((m) => m.content)
+      .slice(-8)
+      .map((m) => `• **${m.author?.username || 'Unknown'}:** ${String(m.content).replace(/\s+/g, ' ').slice(0, 80)}`);
+
+    const metaLines = [
+      `> **Channel:** ${fmtChannelLine(channel)}`,
+      `> **Messages:** \`${list.length}\``,
+    ];
+    if (audit?.executor) metaLines.push(`> **Cleared by:** ${fmtUserLine(audit.executor)}`);
+
+    const sections = [metaLines.join('\n')];
+    if (snippets.length > 0) {
+      sections.push(`**Recent Cached Content**\n${snippets.join('\n').slice(0, 1200)}`);
+    }
+
+    const container = buildContainer({
+      color: COLORS.DANGER,
+      header: '## Bulk Messages Deleted',
+      sections,
+      footer: 'Message Log',
+    });
+
+    await sendLogPayload(logChannel, container);
+  } catch (error) {
+    console.error('[audit:bulkDelete]', error.message);
+  }
+}
+
+async function logMemberJoin(member) {
+  if (!member?.guild) return;
+  try {
+    const logChannel = await resolveLogChannel(member.guild, 'member');
+    if (!logChannel) return;
+
+    const ageMs = Date.now() - (member.user?.createdTimestamp || Date.now());
+    const newFlag = ageMs < NEW_ACCOUNT_WARN_MS ? ' ⚠️ *(New account <7d)*' : '';
+
+    const container = buildContainer({
+      color: COLORS.SUCCESS,
+      header: '## User Joined',
+      thumbnailUrl: member.user?.displayAvatarURL({ size: 256 }),
+      sections: [
+        [
+          `> **User:** ${fmtUserLine(member.user)}`,
+          `> **ID:** \`${member.id}\``,
+          `> **Created:** ${fmtRelative(member.user?.createdTimestamp)}${newFlag}`,
+          `> **Members:** \`${member.guild.memberCount}\``,
+        ].join('\n'),
+      ],
+      footer: 'Member Log',
+    });
+
+    await sendLogPayload(logChannel, container);
+  } catch (error) {
+    console.error('[audit:memberJoin]', error.message);
+  }
+}
+
+async function logMemberLeave(member) {
+  if (!member?.guild) return;
+  try {
+    const logChannel = await resolveLogChannel(member.guild, 'member');
+    if (!logChannel) return;
+
+    const roleMentions = member.roles?.cache
+      ? [...member.roles.cache.values()]
+          .filter((r) => r.id !== member.guild.id && !r.managed)
+          .slice(0, 20)
+          .map((r) => `<@&${r.id}>`)
+      : [];
+    const rolesLine = roleMentions.length > 0 ? roleMentions.join(' ') : '*None*';
+
+    const kickAudit = wasRecentlyLoggedByMod(member.guild.id, member.id, 'kick')
+      ? null
+      : await fetchRecentAuditEntry(member.guild, AuditLogEvent.MemberKick, member.id, 6_000);
+
+    const meta = [
+      `> **User:** ${fmtUserLine(member.user)}`,
+      `> **ID:** \`${member.id}\``,
+      `> **Joined:** ${fmtRelative(member.joinedTimestamp)}`,
+      `> **Roles:** ${rolesLine}`,
+      `> **Members:** \`${member.guild.memberCount}\``,
+    ];
+    if (kickAudit?.executor) {
+      meta.push(`> **Kicked by:** ${fmtUserLine(kickAudit.executor)}`);
+      if (kickAudit.reason) meta.push(`> **Reason:** ${kickAudit.reason.slice(0, 300)}`);
+    }
+
+    const container = buildContainer({
+      color: COLORS.DANGER,
+      header: kickAudit ? '## User Kicked' : '## User Left',
+      thumbnailUrl: member.user?.displayAvatarURL({ size: 256 }),
+      sections: [meta.join('\n')],
+      footer: 'Member Log',
+    });
+
+    await sendLogPayload(logChannel, container);
+  } catch (error) {
+    console.error('[audit:memberLeave]', error.message);
+  }
+}
+
+async function logMemberUpdate(oldMember, newMember) {
+  if (!newMember?.guild) return;
+  try {
+    // 1. Timeout (Mute / Unmute) — Sapphire style in mod log
+    const oldTo = oldMember?.communicationDisabledUntilTimestamp || 0;
+    const newTo = newMember?.communicationDisabledUntilTimestamp || 0;
+    if (oldTo !== newTo) {
+      const modChannel = await resolveLogChannel(newMember.guild, 'mod');
+      if (modChannel) {
+        const applied = newTo > Date.now();
+        const audit = await fetchRecentAuditEntry(newMember.guild, AuditLogEvent.MemberUpdate, newMember.id, 6_000);
+        const caseNo = await safeCreateCase(newMember.guild, {
+          action: applied ? 'Mute' : 'Unmute',
+          moderatorId: audit?.executor?.id || null,
+          targetId: newMember.id,
+          reason: audit?.reason || (applied ? 'Timeout applied' : 'Expired / removed'),
+          duration: applied ? `Until <t:${Math.floor(newTo / 1000)}:R>` : null,
+        });
+        const lines = [
+          `> **User:** ${fmtUserLine(newMember.user)}`,
+          `> **Reason:** ${audit?.reason ? audit.reason.slice(0, 300) : (applied ? 'No reason provided' : 'Expired / removed')}`,
+        ];
+        if (applied) lines.push(`> **Ends:** ${fmtRelative(newTo)}`);
+        if (audit?.executor) lines.push(`> **By:** ${fmtUserLine(audit.executor)}`);
+
+        const container = buildContainer({
+          color: applied ? COLORS.WARNING : COLORS.SUCCESS,
+          header: `## ${applied ? 'Mute' : 'Unmute'}${caseNo ? ` \`#${caseNo}\`` : ''}`,
+          thumbnailUrl: newMember.user?.displayAvatarURL({ size: 256 }),
+          sections: [lines.join('\n')],
+          footer: 'Moderation Log',
+        });
+        await sendLogPayload(modChannel, container);
+      }
+    }
+
+    const memberLogChannel = await resolveLogChannel(newMember.guild, 'member');
+    if (!memberLogChannel) return;
+
+    // 2. Nickname change
+    if (oldMember?.nickname !== newMember?.nickname) {
+      const container = buildContainer({
+        color: COLORS.CYAN,
+        header: '## Nickname Changed',
+        thumbnailUrl: newMember.user?.displayAvatarURL({ size: 256 }),
+        sections: [
+          `> **User:** ${fmtUserLine(newMember.user)}\n> **Before:** \`${oldMember?.nickname || newMember.user.username}\`\n> **After:** \`${newMember?.nickname || newMember.user.username}\``,
+        ],
+        footer: 'Member Log',
+      });
+      await sendLogPayload(memberLogChannel, container);
+    }
+
+    // 3. Role changes
+    const oldRoles = oldMember?.roles?.cache;
+    const newRoles = newMember?.roles?.cache;
+    if (oldRoles && newRoles) {
+      const added = [...newRoles.values()].filter((r) => !oldRoles.has(r.id) && r.id !== newMember.guild.id);
+      const removed = [...oldRoles.values()].filter((r) => !newRoles.has(r.id) && r.id !== newMember.guild.id);
+      if (added.length > 0 || removed.length > 0) {
+        const audit = await fetchRecentAuditEntry(newMember.guild, AuditLogEvent.MemberRoleUpdate, newMember.id, 6_000);
+        const lines = [`> **User:** ${fmtUserLine(newMember.user)}`];
+        if (added.length > 0) lines.push(`> **Added:** ${added.map((r) => `<@&${r.id}>`).join(' ')}`);
+        if (removed.length > 0) lines.push(`> **Removed:** ${removed.map((r) => `<@&${r.id}>`).join(' ')}`);
+        if (audit?.executor) lines.push(`> **By:** ${fmtUserLine(audit.executor)}`);
+
+        const container = buildContainer({
+          color: COLORS.BRAND,
+          header: '## Roles Updated',
+          thumbnailUrl: newMember.user?.displayAvatarURL({ size: 256 }),
+          sections: [lines.join('\n')],
+          footer: 'Member Log',
+        });
+        await sendLogPayload(memberLogChannel, container);
+      }
+    }
+  } catch (error) {
+    console.error('[audit:memberUpdate]', error.message);
+  }
+}
+
+async function logVoiceEvent(oldState, newState) {
+  const guild = newState?.guild || oldState?.guild;
+  const member = newState?.member || oldState?.member;
+  if (!guild || !member || member.user?.bot) return;
+
+  try {
+    const sourceChannelId = newState.channelId || oldState.channelId || null;
+    const logChannel = await resolveLogChannel(guild, 'voice', sourceChannelId);
+    if (!logChannel) return;
+
+    const oldCh = oldState.channel;
+    const newCh = newState.channel;
+
+    // Join
+    if (!oldState.channelId && newState.channelId && newCh) {
+      const container = buildContainer({
+        color: COLORS.SUCCESS,
+        header: '## Voice Joined',
+        thumbnailUrl: member.user?.displayAvatarURL({ size: 256 }),
+        sections: [
+          `> **User:** ${fmtUserLine(member.user)}\n> **Channel:** ${fmtChannelLine(newCh)}\n> **Users:** ${fmtUserCount(newCh)}`,
+          `\`\`\`ini\nUser    = ${member.id}\nChannel = ${newCh.id}\n\`\`\``,
+        ],
+        footer: 'Voice Log',
+      });
+      await sendLogPayload(logChannel, container);
+      return;
+    }
+
+    // Leave
+    if (oldState.channelId && !newState.channelId && oldCh) {
+      const container = buildContainer({
+        color: COLORS.DANGER,
+        header: '## Voice Left',
+        thumbnailUrl: member.user?.displayAvatarURL({ size: 256 }),
+        sections: [
+          `> **User:** ${fmtUserLine(member.user)}\n> **Channel:** ${fmtChannelLine(oldCh)}\n> **Users:** ${fmtUserCount(oldCh)}`,
+          `\`\`\`ini\nUser    = ${member.id}\nChannel = ${oldCh.id}\n\`\`\``,
+        ],
+        footer: 'Voice Log',
+      });
+      await sendLogPayload(logChannel, container);
+      return;
+    }
+
+    // Move
+    if (oldState.channelId && newState.channelId && oldState.channelId !== newState.channelId && oldCh && newCh) {
+      const audit = await fetchRecentAuditEntry(guild, AuditLogEvent.MemberMove, null, 5_000);
+      const meta = [
+        `> **User:** ${fmtUserLine(member.user)}`,
+        `> **From:** ${fmtChannelLine(oldCh)} (${fmtUserCount(oldCh)})`,
+        `> **To:** ${fmtChannelLine(newCh)} (${fmtUserCount(newCh)})`,
+      ];
+      if (audit?.executor) meta.push(`> **Moved by:** ${fmtUserLine(audit.executor)}`);
+
+      const container = buildContainer({
+        color: COLORS.CYAN,
+        header: '## Voice Moved',
+        thumbnailUrl: member.user?.displayAvatarURL({ size: 256 }),
+        sections: [
+          meta.join('\n'),
+          `\`\`\`ini\nUser = ${member.id}\nOld  = ${oldCh.id}\nNew  = ${newCh.id}\n\`\`\``,
+        ],
+        footer: 'Voice Log',
+      });
+      await sendLogPayload(logChannel, container);
+      return;
+    }
+
+    // Server Mute / Deafen change
+    const muteChanged = oldState.serverMute !== newState.serverMute;
+    const deafChanged = oldState.serverDeaf !== newState.serverDeaf;
+    if (muteChanged || deafChanged) {
+      const changes = [];
+      if (muteChanged) changes.push(newState.serverMute ? 'Server Muted' : 'Server Unmuted');
+      if (deafChanged) changes.push(newState.serverDeaf ? 'Server Deafened' : 'Server Undeafened');
+      const audit = await fetchRecentAuditEntry(guild, AuditLogEvent.MemberUpdate, member.id, 5_000);
+      const meta = [
+        `> **User:** ${fmtUserLine(member.user)}`,
+        `> **Channel:** ${fmtChannelLine(newCh || oldCh)}`,
+        `> **Change:** \`${changes.join(' · ')}\``,
+      ];
+      if (audit?.executor) meta.push(`> **By:** ${fmtUserLine(audit.executor)}`);
+
+      const container = buildContainer({
+        color: COLORS.WARNING,
+        header: '## Voice State Updated',
+        thumbnailUrl: member.user?.displayAvatarURL({ size: 256 }),
+        sections: [meta.join('\n')],
+        footer: 'Voice Log',
+      });
+      await sendLogPayload(logChannel, container);
+    }
+  } catch (error) {
+    console.error('[audit:voice]', error.message);
+  }
+}
+
+async function logBanChange(ban, isBan = true) {
+  const guild = ban?.guild;
+  const user = ban?.user;
+  if (!guild || !user) return;
+  try {
+    const actionKey = isBan ? 'ban' : 'unban';
+    if (wasRecentlyLoggedByMod(guild.id, user.id, actionKey)) return;
+
+    const logChannel = await resolveLogChannel(guild, 'mod');
+    if (!logChannel) return;
+
+    const audit = await fetchRecentAuditEntry(
+      guild,
+      isBan ? AuditLogEvent.MemberBanAdd : AuditLogEvent.MemberBanRemove,
+      user.id,
+      6_000
+    );
+    const reason = audit?.reason || ban.reason || 'No reason provided';
+    const caseNo = await safeCreateCase(guild, {
+      action: isBan ? 'Ban' : 'Unban',
+      moderatorId: audit?.executor?.id || null,
+      targetId: user.id,
+      reason,
+      duration: isBan ? 'Permanent' : null,
+    });
+
+    const lines = [
+      `> **User:** ${fmtUserLine(user)}`,
+      `> **Reason:** ${String(reason).slice(0, 400)}`,
+    ];
+    if (isBan) lines.push('> **Duration:** Permanent');
+    if (audit?.executor) lines.push(`> **By:** ${fmtUserLine(audit.executor)}`);
+
+    const container = buildContainer({
+      color: isBan ? COLORS.DANGER : COLORS.SUCCESS,
+      header: `## ${isBan ? 'Ban' : 'Unban'}${caseNo ? ` \`#${caseNo}\`` : ''}`,
+      thumbnailUrl: user.displayAvatarURL?.({ size: 256 }),
+      sections: [lines.join('\n')],
+      footer: 'Moderation Log',
+    });
+
+    await sendLogPayload(logChannel, container);
+  } catch (error) {
+    console.error('[audit:ban]', error.message);
+  }
+}
+
+async function logChannelEvent(type, channel, oldChannel = null) {
+  const guild = channel?.guild;
+  if (!guild) return;
+  try {
+    const logChannel = await resolveLogChannel(guild, 'server');
+    if (!logChannel) return;
+
+    const auditType =
+      type === 'create'
+        ? AuditLogEvent.ChannelCreate
+        : type === 'delete'
+          ? AuditLogEvent.ChannelDelete
+          : AuditLogEvent.ChannelUpdate;
+    const audit = await fetchRecentAuditEntry(guild, auditType, channel.id, 6_000);
+
+    const lines = [
+      `> **Channel:** ${type === 'delete' ? `\`#${channel.name}\`` : fmtChannelLine(channel)}`,
+      `> **Type:** \`${fmtChannelTypeName(channel.type)}\``,
+    ];
+    if (type === 'update' && oldChannel) {
+      const diffs = [];
+      if (oldChannel.name !== channel.name) diffs.push(`Name: \`${oldChannel.name}\` → \`${channel.name}\``);
+      if (oldChannel.topic !== channel.topic) diffs.push('Topic updated');
+      if (oldChannel.rateLimitPerUser !== channel.rateLimitPerUser) {
+        diffs.push(`Slowmode: \`${oldChannel.rateLimitPerUser || 0}s\` → \`${channel.rateLimitPerUser || 0}s\``);
+      }
+      if (oldChannel.nsfw !== channel.nsfw) diffs.push(`NSFW: \`${Boolean(oldChannel.nsfw)}\` → \`${Boolean(channel.nsfw)}\``);
+      if (diffs.length === 0) return;
+      lines.push(`> **Changes:** ${diffs.join(' · ')}`);
+    }
+    if (audit?.executor) lines.push(`> **By:** ${fmtUserLine(audit.executor)}`);
+
+    const title = type === 'create' ? 'Channel Created' : type === 'delete' ? 'Channel Deleted' : 'Channel Updated';
+    const color = type === 'create' ? COLORS.SUCCESS : type === 'delete' ? COLORS.DANGER : COLORS.WARNING;
+
+    const container = buildContainer({
+      color,
+      header: `## ${title}`,
+      sections: [lines.join('\n'), `\`\`\`ini\nChannel = ${channel.id}\n\`\`\``],
+      footer: 'Server Log',
+    });
+
+    await sendLogPayload(logChannel, container);
+  } catch (error) {
+    console.error('[audit:channel]', error.message);
+  }
+}
+
+async function logRoleEvent(type, role, oldRole = null) {
+  const guild = role?.guild;
+  if (!guild) return;
+  try {
+    const logChannel = await resolveLogChannel(guild, 'server');
+    if (!logChannel) return;
+
+    const auditType =
+      type === 'create'
+        ? AuditLogEvent.RoleCreate
+        : type === 'delete'
+          ? AuditLogEvent.RoleDelete
+          : AuditLogEvent.RoleUpdate;
+    const audit = await fetchRecentAuditEntry(guild, auditType, role.id, 6_000);
+
+    const lines = [
+      `> **Role:** ${type === 'delete' ? `\`@${role.name}\`` : `<@&${role.id}> (\`${role.name}\`)`}`,
+      `> **Color:** \`${role.hexColor}\``,
+    ];
+    if (type === 'update' && oldRole) {
+      const diffs = [];
+      if (oldRole.name !== role.name) diffs.push(`Name: \`${oldRole.name}\` → \`${role.name}\``);
+      if (oldRole.hexColor !== role.hexColor) diffs.push(`Color: \`${oldRole.hexColor}\` → \`${role.hexColor}\``);
+      if (oldRole.permissions?.bitfield !== role.permissions?.bitfield) diffs.push('Permissions updated');
+      if (oldRole.hoist !== role.hoist) diffs.push(`Hoist: \`${oldRole.hoist}\` → \`${role.hoist}\``);
+      if (oldRole.mentionable !== role.mentionable) diffs.push(`Mentionable: \`${oldRole.mentionable}\` → \`${role.mentionable}\``);
+      if (diffs.length === 0) return;
+      lines.push(`> **Changes:** ${diffs.join(' · ')}`);
+    }
+    if (audit?.executor) lines.push(`> **By:** ${fmtUserLine(audit.executor)}`);
+
+    const title = type === 'create' ? 'Role Created' : type === 'delete' ? 'Role Deleted' : 'Role Updated';
+    const color = type === 'create' ? COLORS.SUCCESS : type === 'delete' ? COLORS.DANGER : COLORS.WARNING;
+
+    const container = buildContainer({
+      color,
+      header: `## ${title}`,
+      sections: [lines.join('\n'), `\`\`\`ini\nRole = ${role.id}\n\`\`\``],
+      footer: 'Server Log',
+    });
+
+    await sendLogPayload(logChannel, container);
+  } catch (error) {
+    console.error('[audit:role]', error.message);
+  }
+}
+
+async function logInviteEvent(type, invite) {
+  const guild = invite?.guild;
+  if (!guild) return;
+  try {
+    const logChannel = await resolveLogChannel(guild, 'server');
+    if (!logChannel) return;
+
+    const lines = [
+      `> **Code:** \`${invite.code}\``,
+      `> **Channel:** ${fmtChannelLine(invite.channel)}`,
+    ];
+    if (invite.inviter) lines.push(`> **Creator:** ${fmtUserLine(invite.inviter)}`);
+    if (type === 'create') {
+      lines.push(`> **Max Uses:** \`${invite.maxUses || 'Unlimited'}\``);
+      if (invite.expiresTimestamp) lines.push(`> **Expires:** ${fmtRelative(invite.expiresTimestamp)}`);
+    }
+
+    const container = buildContainer({
+      color: type === 'create' ? COLORS.SUCCESS : COLORS.NEUTRAL,
+      header: type === 'create' ? '## Invite Created' : '## Invite Deleted',
+      sections: [lines.join('\n')],
+      footer: 'Server Log',
+    });
+
+    await sendLogPayload(logChannel, container);
+  } catch (error) {
+    console.error('[audit:invite]', error.message);
+  }
+}
+
+async function sendLogTest(guild, category = 'all') {
+  const targets = category === 'all' ? LOG_CATEGORIES : [category];
+  const sent = [];
+  const skipped = [];
+  const seenChannels = new Set();
+
+  for (const cat of targets) {
+    const ch = await resolveLogChannel(guild, cat);
+    if (!ch) {
+      skipped.push(cat);
+      continue;
+    }
+    const dedupKey = `${cat === 'all' ? 'all' : ch.id}`;
+    if (category === 'all' && seenChannels.has(dedupKey)) {
+      sent.push(`${LOG_CATEGORY_LABELS[cat]} → <#${ch.id}>`);
+      continue;
+    }
+    seenChannels.add(dedupKey);
+    const container = buildContainer({
+      color: COLORS.SUCCESS,
+      header: `## Logger Test · ${LOG_CATEGORY_LABELS[cat] || cat}`,
+      sections: [`Logging route for **${LOG_CATEGORY_LABELS[cat] || cat}** is working in <#${ch.id}>.`],
+      footer: 'Run /logs status to view all routes',
+    });
+    await sendLogPayload(ch, container);
+    sent.push(`${LOG_CATEGORY_LABELS[cat]} → <#${ch.id}>`);
+  }
+
+  return { sent, skipped };
+}
+
 module.exports = {
+  LOG_CATEGORIES,
+  LOG_CATEGORY_LABELS,
+  isLogChannelOrIgnored,
+  logBanChange,
+  logChannelEvent,
+  logHoneypotTrigger,
+  logInviteEvent,
+  logMemberJoin,
+  logMemberLeave,
+  logMemberUpdate,
+  logMessageBulkDelete,
+  logMessageDelete,
+  logMessageEdit,
   logModAction,
+  logRoleEvent,
+  logVoiceEvent,
+  markRecentModAction,
+  resolveLogChannel,
+  resolveLogChannelId,
+  sendLogTest,
 };

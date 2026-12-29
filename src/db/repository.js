@@ -95,7 +95,11 @@ async function getGuildSettings(guildId) {
             ticket_category_id, ticket_support_role_id,
             report_channel_id, confess_channel_id, qotd_channel_id, qotd_last_posted_date,
             wordchain_channel_id, anniversary_channel_id, anniversary_last_date,
-            weekend_double_xp, gg_rewards_enabled, updated_at
+            weekend_double_xp, gg_rewards_enabled,
+            log_message_channel_id, log_mod_channel_id, log_member_channel_id,
+            log_voice_channel_id, log_server_channel_id,
+            log_disabled_categories, log_ignored_channels,
+            updated_at
      FROM discord_bot.guild_settings
      WHERE guild_id = $1`,
     [guildId]
@@ -145,6 +149,120 @@ async function disableAuditLogChannel(guildId) {
     [guildId]
   );
   return (res.rowCount || 0) > 0;
+}
+
+const LOG_CATEGORY_COLUMNS = {
+  all: 'audit_log_channel_id',
+  message: 'log_message_channel_id',
+  mod: 'log_mod_channel_id',
+  member: 'log_member_channel_id',
+  voice: 'log_voice_channel_id',
+  server: 'log_server_channel_id',
+};
+
+async function setLogCategoryChannel(guildId, category, channelId) {
+  const col = LOG_CATEGORY_COLUMNS[category];
+  if (!col) throw new Error('Invalid log category.');
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, ${col}, updated_at)
+     VALUES ($1, $2, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       ${col} = EXCLUDED.${col},
+       log_disabled_categories = COALESCE(discord_bot.guild_settings.log_disabled_categories, '[]'::jsonb) - $3::text,
+       updated_at = NOW()
+     RETURNING guild_id, ${col} AS channel_id, updated_at`,
+    [guildId, channelId, category]
+  );
+  return res.rows[0];
+}
+
+async function clearLogCategoryChannel(guildId, category) {
+  const col = LOG_CATEGORY_COLUMNS[category];
+  if (!col) throw new Error('Invalid log category.');
+  const res = await query(
+    `UPDATE discord_bot.guild_settings
+     SET ${col} = NULL, updated_at = NOW()
+     WHERE guild_id = $1`,
+    [guildId]
+  );
+  return (res.rowCount || 0) > 0;
+}
+
+async function setLogCategoryEnabled(guildId, category, enabled) {
+  if (!['message', 'mod', 'member', 'voice', 'server'].includes(category)) {
+    throw new Error('Invalid log category.');
+  }
+  const existing = await getGuildSettings(guildId);
+  const current = Array.isArray(existing?.log_disabled_categories)
+    ? [...new Set(existing.log_disabled_categories.map(String))]
+    : [];
+  const next = enabled
+    ? current.filter((c) => c !== category)
+    : [...new Set([...current, category])];
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, log_disabled_categories, updated_at)
+     VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       log_disabled_categories = EXCLUDED.log_disabled_categories,
+       updated_at = NOW()
+     RETURNING log_disabled_categories`,
+    [guildId, JSON.stringify(next)]
+  );
+  return res.rows[0]?.log_disabled_categories || [];
+}
+
+async function addLogIgnoredChannel(guildId, channelId) {
+  const existing = await getGuildSettings(guildId);
+  const current = Array.isArray(existing?.log_ignored_channels)
+    ? [...new Set(existing.log_ignored_channels.map(String))]
+    : [];
+  if (!current.includes(channelId)) current.push(channelId);
+  const res = await query(
+    `INSERT INTO discord_bot.guild_settings (guild_id, log_ignored_channels, updated_at)
+     VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       log_ignored_channels = EXCLUDED.log_ignored_channels,
+       updated_at = NOW()
+     RETURNING log_ignored_channels`,
+    [guildId, JSON.stringify(current.slice(-50))]
+  );
+  return res.rows[0]?.log_ignored_channels || [];
+}
+
+async function removeLogIgnoredChannel(guildId, channelId) {
+  const existing = await getGuildSettings(guildId);
+  const current = Array.isArray(existing?.log_ignored_channels)
+    ? [...new Set(existing.log_ignored_channels.map(String))]
+    : [];
+  const next = current.filter((id) => id !== channelId);
+  await query(
+    `UPDATE discord_bot.guild_settings
+     SET log_ignored_channels = $2::jsonb, updated_at = NOW()
+     WHERE guild_id = $1`,
+    [guildId, JSON.stringify(next)]
+  );
+  return next;
+}
+
+async function createModCase(guildId, { action, moderatorId = null, targetId = null, reason = null, duration = null } = {}) {
+  const res = await query(
+    `INSERT INTO discord_bot.mod_cases (guild_id, case_number, action, moderator_id, target_id, reason, duration)
+     VALUES (
+       $1,
+       COALESCE((SELECT MAX(case_number) + 1 FROM discord_bot.mod_cases WHERE guild_id = $1), 1),
+       $2, $3, $4, $5, $6
+     )
+     RETURNING id, guild_id, case_number, action, moderator_id, target_id, reason, duration, created_at`,
+    [
+      guildId,
+      String(action || 'Action').slice(0, 40),
+      moderatorId || null,
+      targetId || null,
+      reason ? String(reason).slice(0, 500) : null,
+      duration ? String(duration).slice(0, 64) : null,
+    ]
+  );
+  return res.rows[0] || null;
 }
 
 async function setAutoRole(guildId, roleId) {
@@ -2079,6 +2197,12 @@ module.exports = {
   disableGoodbyeChannel,
   setAuditLogChannel,
   disableAuditLogChannel,
+  setLogCategoryChannel,
+  clearLogCategoryChannel,
+  setLogCategoryEnabled,
+  addLogIgnoredChannel,
+  removeLogIgnoredChannel,
+  createModCase,
   setAutoRole,
   disableAutoRole,
   setStarboardConfig,

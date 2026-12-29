@@ -20,14 +20,19 @@ const {
   generateMentionReply,
   matchesAmbientGreeting,
 } = require('../social/persona');
-const { generateAiReply, getHeavyDeflectionReply, isHeavyRequest } = require('../social/aiChatter');
+const {
+  classifyForbiddenChatRequest,
+  generateAiReply,
+  getHeavyDeflectionReply,
+  isHeavyRequest,
+} = require('../social/aiChatter');
 const { handlePrefixCommand } = require('../prefix/router');
 const { enforceAutomod } = require('../features/automod');
 const { handleCountingMessage } = require('../features/counting');
 const { handleWordchainMessage } = require('../features/wordchain');
 const { handleMusicRequestMessage } = require('../features/musicRequestChannel');
 const { handleTtsChannelMessage } = require('../features/tts');
-const { logModAction } = require('../features/auditLog');
+const { logHoneypotTrigger, logModAction } = require('../features/auditLog');
 const { processHighlights, recordChannelActivity } = require('../features/highlights');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -119,10 +124,20 @@ async function handleChatter(message, now, settings) {
       ? new Date(settings.chatter_mode_switched_at).getTime()
       : 0;
     const stripped = String(message.content || '').replace(/<@!?\d+>/g, '').trim();
+    const isStaff = Boolean(
+      message.member?.permissions?.has(PermissionFlagsBits.ManageGuild) ||
+      message.member?.permissions?.has(PermissionFlagsBits.ModerateMembers) ||
+      message.member?.permissions?.has(PermissionFlagsBits.Administrator)
+    );
+    const forbidden = classifyForbiddenChatRequest(stripped, { isStaff });
     const willCallAi = Boolean(config.geminiApiKey && settings?.ai_chatter_enabled !== false && stripped.length > 0);
     let replyText = null;
 
-    if (willCallAi && isHeavyRequest(stripped)) {
+    if (forbidden.blocked) {
+      mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
+      pruneMap(mentionCooldowns, now, 5000);
+      replyText = forbidden.reply;
+    } else if (willCallAi && isHeavyRequest(stripped)) {
       mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
       pruneMap(mentionCooldowns, now, 5000);
       replyText = getHeavyDeflectionReply(stripped, mode);
@@ -333,12 +348,10 @@ module.exports = {
           } else if (message.member?.moderatable) {
             await message.member.timeout(24 * 3600_000, 'Honeypot trap triggered').catch(() => {});
           }
-          void logModAction(message.guild, {
-            action: `Honeypot · ${action}`,
-            moderator: 'Honeypot',
-            target: `${message.author.tag} (\`${message.author.id}\`)`,
-            detail: `Posted in ${message.channel}`,
-            color: COLORS.DANGER,
+          void logHoneypotTrigger(message.guild, {
+            member: message.member,
+            channel: message.channel,
+            action,
           });
           return;
         }

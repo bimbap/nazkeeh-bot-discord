@@ -6,6 +6,7 @@ const {
   getPersistedRoles,
   schedulePendingAutorole,
 } = require('../db/repository');
+const { logMemberJoin } = require('../features/auditLog');
 const { getCachedGuildSettings } = require('../social/cache');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -15,6 +16,7 @@ module.exports = {
   async execute(member) {
     try {
       const settings = await getCachedGuildSettings(member.guild.id);
+      void logMemberJoin(member);
       if (!settings) return;
 
       const botMember = member.guild.members.me;

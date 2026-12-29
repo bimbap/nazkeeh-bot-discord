@@ -1,6 +1,7 @@
 'use strict';
 
 const { Events } = require('discord.js');
+const { logMemberUpdate } = require('../features/auditLog');
 const { getCachedGuildSettings } = require('../social/cache');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -8,6 +9,7 @@ module.exports = {
   name: Events.GuildMemberUpdate,
 
   async execute(oldMember, newMember) {
+    void logMemberUpdate(oldMember, newMember);
     try {
       const wasBoosting = Boolean(oldMember?.premiumSince);
       const isBoosting = Boolean(newMember?.premiumSince);
