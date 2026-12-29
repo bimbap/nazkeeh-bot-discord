@@ -136,28 +136,44 @@ async function fetchRecentAuditEntry(guild, type, targetId = null, maxAgeMs = 8_
   return fetchFreshAuditEntry(guild, type, { targetId, maxAgeMs });
 }
 
-async function fetchFreshAuditEntry(guild, type, { targetId = null, expectedChannelId = null, maxAgeMs = 6_000 } = {}) {
+async function fetchFreshAuditEntry(guild, type, { targetId = null, expectedChannelId = null, maxAgeMs = 12_000 } = {}) {
   try {
     if (!guild?.members?.me?.permissions?.has(PermissionFlagsBits.ViewAuditLog)) return null;
     const logs = await guild.fetchAuditLogs({ type, limit: 6 });
     const now = Date.now();
-    const match = logs.entries.find((entry) => {
-      if (now - entry.createdTimestamp > maxAgeMs) return false;
-      if (targetId && entry.targetId !== targetId && entry.target?.id !== targetId) return false;
-      if (expectedChannelId && entry.extra?.channel?.id && entry.extra.channel.id !== expectedChannelId) return false;
-      if (COUNT_BATCHED_AUDIT_TYPES.has(type)) {
+    const isCountBatched = COUNT_BATCHED_AUDIT_TYPES.has(type);
+    const BATCH_WINDOW_MS = 15 * 60_000;
+
+    let match = null;
+    for (const entry of logs.entries.values()) {
+      if (targetId && entry.targetId !== targetId && entry.target?.id !== targetId) continue;
+      if (expectedChannelId && entry.extra?.channel?.id && entry.extra.channel.id !== expectedChannelId) continue;
+      if (isCountBatched) {
         const key = `${guild.id}:${type}:${entry.id}`;
         const count = Number(entry.extra?.count || 1);
         const prev = seenAuditCounts.get(key);
-        if (prev !== undefined && count <= prev) return false;
+        const ok = prev !== undefined
+          ? count > prev && now - entry.createdTimestamp <= BATCH_WINDOW_MS
+          : now - entry.createdTimestamp <= maxAgeMs;
+        if (ok) {
+          match = entry;
+          break;
+        }
+      } else if (now - entry.createdTimestamp <= maxAgeMs) {
+        match = entry;
+        break;
       }
-      return true;
-    }) || null;
+    }
 
-    if (match && COUNT_BATCHED_AUDIT_TYPES.has(type)) {
-      const key = `${guild.id}:${type}:${match.id}`;
-      seenAuditCounts.set(key, Number(match.extra?.count || 1));
-      if (seenAuditCounts.size > 1000) {
+    if (isCountBatched) {
+      for (const entry of logs.entries.values()) {
+        const k = `${guild.id}:${type}:${entry.id}`;
+        const c = Number(entry.extra?.count || 1);
+        if (!seenAuditCounts.has(k) || (match && entry.id === match.id)) {
+          seenAuditCounts.set(k, c);
+        }
+      }
+      while (seenAuditCounts.size > 1000) {
         const firstKey = seenAuditCounts.keys().next().value;
         seenAuditCounts.delete(firstKey);
       }
@@ -166,6 +182,29 @@ async function fetchFreshAuditEntry(guild, type, { targetId = null, expectedChan
   } catch {
     return null;
   }
+}
+
+function waitMs(ms) {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    t.unref?.();
+  });
+}
+
+async function fetchMessageDeleteAuditWithRetry(guild, { targetId = null, channelId = null } = {}) {
+  await waitMs(650);
+  const first = await fetchFreshAuditEntry(guild, AuditLogEvent.MessageDelete, {
+    targetId,
+    expectedChannelId: channelId,
+    maxAgeMs: 12_000,
+  });
+  if (first) return first;
+  await waitMs(850);
+  return fetchFreshAuditEntry(guild, AuditLogEvent.MessageDelete, {
+    targetId,
+    expectedChannelId: channelId,
+    maxAgeMs: 12_000,
+  });
 }
 
 function fmtRelative(tsMs) {
@@ -356,7 +395,7 @@ async function logMessageDelete(message, snap = null) {
     // and compute preAudit early so we can hydrate author from preAudit.target when available.
     let preAudit = null;
     if (message.partial && !snap && !message.author && !message.content) {
-      preAudit = await fetchFreshAuditEntry(message.guild, AuditLogEvent.MessageDelete, { maxAgeMs: 4_000 });
+      preAudit = await fetchMessageDeleteAuditWithRetry(message.guild, { channelId: message.channel?.id });
       if (!preAudit) return;
     }
 
@@ -378,21 +417,30 @@ async function logMessageDelete(message, snap = null) {
       || undefined;
     const createdTs = message.createdTimestamp || snap?.createdTimestamp || null;
 
-    const audit = preAudit || (authorId
-      ? await fetchFreshAuditEntry(message.guild, AuditLogEvent.MessageDelete, { targetId: authorId, maxAgeMs: 5_000 })
-      : null);
-    const deletedBy =
-      audit?.executor && audit.executor.id !== authorId
-        ? fmtUserLine(audit.executor)
-        : null;
+    const audit = preAudit || await fetchMessageDeleteAuditWithRetry(message.guild, {
+      targetId: authorId || null,
+      channelId: message.channel?.id,
+    });
+    let deletedBy;
+    if (audit?.executor && audit.executor.id !== authorId) {
+      deletedBy = fmtUserLine(audit.executor);
+    } else if (audit?.executor && audit.executor.id === authorId) {
+      deletedBy = `${fmtUserLine(audit.executor)} *(self-deleted)*`;
+    } else if (isBotAuthor) {
+      deletedBy = 'Self-deleted by bot *(or no audit entry)*';
+    } else if (authorId) {
+      deletedBy = `${authorLine} *(self-deleted / no audit entry)*`;
+    } else {
+      deletedBy = 'Unknown *(no audit entry)*';
+    }
 
     const metaLines = [
       `> **Channel:** ${fmtChannelLine(message.channel)}`,
       `> **Message ID:** \`${message.id}\``,
       `> **Author:** ${authorLine}`,
       `> **Created:** ${fmtRelative(createdTs)}`,
+      `> **Deleted by:** ${deletedBy}`,
     ];
-    if (deletedBy) metaLines.push(`> **Deleted by:** ${deletedBy}`);
 
     const sections = [metaLines.join('\n')];
     const liveAttachments = message.attachments ? [...message.attachments.values()].map((a) => ({

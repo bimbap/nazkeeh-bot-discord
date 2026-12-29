@@ -1442,6 +1442,41 @@ async function runSmokeTest() {
   });
   assert.equal(delLogCalled, 0);
 
+  // v3.34.4: natural music_search vs directPlay & count-batched audit entry increment
+  const srch1 = staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong cari lagu ada deh');
+  assert.equal(srch1?.action, 'music_search');
+  assert.equal(srch1?.query, 'ada deh');
+  const srch2 = staffCmds.parseStaffOrderLocal('<@999999999999999999> cariin lagu Good Looking dulu');
+  assert.equal(srch2?.action, 'music_search');
+  assert.equal(srch2?.query, 'Good Looking');
+  const playDirect = staffCmds.parseStaffOrderLocal('<@999999999999999999> langsung setel Good Looking');
+  assert.equal(playDirect?.action, 'music_play');
+  assert.equal(playDirect?.directPlay, true);
+  const playSoft = staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong setel Good Looking');
+  assert.equal(playSoft?.action, 'music_play');
+  assert.equal(playSoft?.directPlay, false);
+
+  const mockGuildBase = (count, createdOffsetMs) => ({
+    id: '920000000000000088',
+    members: { me: { permissions: { has: () => true } } },
+    fetchAuditLogs: async () => ({
+      entries: new Map([
+        ['a1', {
+          id: 'a1',
+          targetId: '940000000000000088',
+          createdTimestamp: Date.now() - createdOffsetMs,
+          extra: { count, channel: { id: '930000000000000088' } },
+          executor: { id: '950000000000000088', username: 'mod' },
+        }],
+      ]),
+    }),
+  });
+  // Seed old entry (count: 1) -> returns null; then incremented count: 2 -> matches; then count: 2 again -> null
+  assert.equal(await auditMod.fetchFreshAuditEntry(mockGuildBase(1, 120_000), 72, { targetId: '940000000000000088', expectedChannelId: '930000000000000088' }), null);
+  const bumped = await auditMod.fetchFreshAuditEntry(mockGuildBase(2, 120_000), 72, { targetId: '940000000000000088', expectedChannelId: '930000000000000088' });
+  assert.equal(bumped?.id, 'a1');
+  assert.equal(await auditMod.fetchFreshAuditEntry(mockGuildBase(2, 120_000), 72, { targetId: '940000000000000088', expectedChannelId: '930000000000000088' }), null);
+
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 

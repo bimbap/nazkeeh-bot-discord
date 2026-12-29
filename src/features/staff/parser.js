@@ -26,7 +26,7 @@ const SUPPORTED_STAFF_ACTIONS = [
   'logs_set', 'logs_toggle', 'logs_ignore', 'logs_status', 'logs_test', 'logs_case', 'logs_cases', 'logs_reason',
   'chatter_mode', 'chatter_toggle', 'chatter_ai_toggle',
   'prefix_set', 'tag_set', 'tag_delete', 'reminder_create',
-  'music_play', 'music_pause', 'music_skip', 'music_stop', 'music_volume', 'music_join', 'music_leave',
+  'music_search', 'music_play', 'music_pause', 'music_skip', 'music_stop', 'music_volume', 'music_join', 'music_leave',
   'music_shuffle', 'music_loop', 'music_queue',
   'tts_say',
   // Games, Fun & Info
@@ -208,7 +208,7 @@ function findFuzzyMatch(pool, query, getName) {
 function hasStaffActionHint(text) {
   const str = String(text || '');
   if (/<#\d{17,20}>|<@!?\d{17,20}>|<@&\d{17,20}>/.test(str)) return true;
-  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|duplikat|salin|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|nyalain|hidupin|aktifin|matiin|nonaktifin|voice\s*media|stream|kamera|camera|chatter|prefix|tag|remind|ingetin|musik|music|lagu|setel|putar|play|skip|next|pause|resume|jeda|stop|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
+  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|duplikat|salin|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|nyalain|hidupin|aktifin|matiin|nonaktifin|voice\s*media|stream|kamera|camera|chatter|prefix|tag|remind|ingetin|musik|music|lagu|cari|cariin|search|setel|putar|play|skip|next|pause|resume|jeda|stop|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
 }
 
 function isAiActionPlausible(action, rawText) {
@@ -744,7 +744,22 @@ function parseStaffOrderLocal(rawText, message = null) {
   }
 
   // 9. High-precedence content commands (must run BEFORE games/fun/music keywords so titles don't collide)
+  if (/\b(?:cari(?:in)?|search)\s+(?:dulu\s+)?(?:lagu|musik|music|track)\s+(.+)$/i.test(cmd) || /\b(?:cari(?:in)?|search)\s+(?:lagu|musik|music|track)?\s*(.+?)\s+(?:dulu|dl)\b/i.test(cmd)) {
+    const sm =
+      cmd.match(/\b(?:cari(?:in)?|search)\s+(?:dulu\s+)?(?:lagu|musik|music|track)\s+(.+)$/i) ||
+      cmd.match(/\b(?:cari(?:in)?|search)\s+(?:lagu|musik|music|track)?\s*(.+?)\s+(?:dulu|dl)\b/i);
+    let rawQuery = (sm?.[1] || '').trim();
+    let voiceChannelRef = null;
+    const vcSuffix = rawQuery.match(/(?:\s+(?:di|ke|in)\s+(?:(?:vc|voice|channel)\s+)?(<#\d{17,20}>)|\s+(?:di|ke|in)\s+(?:vc|voice|voice\s+channel)\s+(.+?))$/i);
+    if (vcSuffix) {
+      voiceChannelRef = (vcSuffix[1] || vcSuffix[2] || '').trim() || null;
+      rawQuery = rawQuery.slice(0, vcSuffix.index).trim();
+    }
+    rawQuery = rawQuery.replace(/\s+(?:dulu|dl|dong|pls|please)$/i, '').trim();
+    if (rawQuery) return { action: 'music_search', query: rawQuery.slice(0, 200), voiceChannelRef };
+  }
   if (/\b(?:setel|putar|play)\s+(?:lagu|musik|music)?\s*(.+)$/i.test(cmd)) {
+    const directPlay = /\blangsung\s+(?:setel|putar|play)\b|\bplay\s+now\b/i.test(cmd);
     const pm = cmd.match(/\b(?:setel|putar|play)\s+(?:lagu|musik|music)?\s*(.+)$/i);
     let rawQuery = pm?.[1]?.trim() || '';
     let voiceChannelRef = null;
@@ -753,7 +768,7 @@ function parseStaffOrderLocal(rawText, message = null) {
       voiceChannelRef = (vcSuffix[1] || vcSuffix[2] || '').trim() || null;
       rawQuery = rawQuery.slice(0, vcSuffix.index).trim();
     }
-    if (rawQuery) return { action: 'music_play', query: rawQuery.slice(0, 200), voiceChannelRef };
+    if (rawQuery) return { action: 'music_play', query: rawQuery.slice(0, 200), voiceChannelRef, directPlay };
   }
   if (/\b(?:tts|ngomong\s+di\s+vc|baca(?:in)?\s+di\s+vc)\s+(.+)$/i.test(cmd)) {
     const tm = cmd.match(/\b(?:tts|ngomong\s+di\s+vc|baca(?:in)?\s+di\s+vc)\s+(.+)$/i);
@@ -994,7 +1009,7 @@ async function parseStaffOrderWithAi(rawText, message) {
     '- logs_set: { category, channelId } | logs_toggle: { category ("message"|"mod"|"member"|"voice"|"server"|"voice_media"), enabled } | logs_ignore: { channelId } | logs_status: {} | logs_test: { category } | logs_case: { caseNumber } | logs_cases: { targetUserId } | logs_reason: { caseNumber, reason }',
     '- chatter_mode: { mode ("tongkrongan"|"santai"|"campur") } | chatter_toggle / chatter_ai_toggle: { enabled }',
     '- prefix_set: { prefix } | tag_set: { name, content } | tag_delete: { name } | reminder_create: { durationMinutes, message }',
-    '- music_play: { query, voiceChannelRef } | music_join: { voiceChannelRef } | music_volume: { percent } | music_loop: { mode ("off"|"track"|"queue") } | music_pause/skip/stop/leave/shuffle/queue: {} | tts_say: { text, voiceChannelRef }',
+    '- music_search: { query, voiceChannelRef } (Use music_search whenever the user asks to search/find a song first, e.g. "cari lagu", "cariin lagu", "search", instead of immediately playing it) | music_play: { query, voiceChannelRef, directPlay } | music_join: { voiceChannelRef } | music_volume: { percent } | music_loop: { mode ("off"|"track"|"queue") } | music_pause/skip/stop/leave/shuffle/queue: {} | tts_say: { text, voiceChannelRef }',
     '- game_play: { game ("trivia"|"tf"|"scramble"|"hangman"|"guess"|"wyr"|"tictactoe"|"connect4"|"minesweeper"), category, opponentUserId, mines } | game_stats: { targetUserId } | game_leaderboard: { filter }',
     '- fun_8ball: { question } | fun_flip: {} | fun_color: { hex } | snipe: { type ("deleted"|"edited") } | server_info: {} | user_info: { targetUserId, targetUserRef }',
     `LIVE CONTEXT:`,

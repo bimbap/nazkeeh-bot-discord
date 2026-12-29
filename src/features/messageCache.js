@@ -82,11 +82,13 @@ function extractV2Text(message) {
 
 function splitStoredAttachments(rawItems) {
   const list = Array.isArray(rawItems) ? rawItems : [];
-  const attachments = list.filter((i) => i?.type !== 'embed' && i?.type !== 'v2');
+  const attachments = list.filter((i) => i?.type !== 'embed' && i?.type !== 'v2' && i?.type !== 'meta');
   const embeds = list.filter((i) => i?.type === 'embed');
   const v2Entry = list.find((i) => i?.type === 'v2' && typeof i.text === 'string');
+  const metaEntry = list.find((i) => i?.type === 'meta');
   const v2Text = v2Entry ? v2Entry.text : '';
-  return { attachments, embeds, v2Text };
+  const isBot = Boolean(metaEntry?.isBot);
+  return { attachments, embeds, v2Text, isBot };
 }
 
 function setRamEntry(snapshot) {
@@ -104,7 +106,7 @@ function setRamEntry(snapshot) {
 function rowToSnapshot(row) {
   if (!row) return null;
   const createdMs = row.created_at ? new Date(row.created_at).getTime() : null;
-  const { attachments, embeds, v2Text } = splitStoredAttachments(row.attachments);
+  const { attachments, embeds, v2Text, isBot } = splitStoredAttachments(row.attachments);
   return {
     messageId: String(row.message_id),
     guildId: String(row.guild_id),
@@ -112,7 +114,7 @@ function rowToSnapshot(row) {
     authorId: row.author_id ? String(row.author_id) : null,
     authorTag: row.author_tag || 'Unknown',
     authorAvatar: row.author_avatar || null,
-    isBot: false,
+    isBot,
     content: typeof row.content === 'string' ? row.content : '',
     v2Text,
     attachments,
@@ -170,6 +172,7 @@ function cacheMessage(message) {
   };
   const storedItems = [...attachments, ...embeds];
   if (v2Text) storedItems.push({ type: 'v2', text: v2Text });
+  if (snapshot.isBot) storedItems.push({ type: 'meta', isBot: true });
   setRamEntry(snapshot);
   pendingDbWrites.set(snapshot.messageId, {
     ...snapshot,

@@ -59,8 +59,10 @@ const { invalidateChatterCache } = require('../../../social/cache');
 const {
   enqueue,
   getQueue,
+  isDirectUrl,
   joinVoice,
   leaveVoice,
+  searchTracks,
   setLoop,
   setNowPlayingMessage,
   setVolume,
@@ -70,7 +72,12 @@ const {
   syncNowPlayingMessage,
   togglePause,
 } = require('../../../music/manager');
-const { buildLiveNowPlayingPayload } = require('../../musicUi');
+const {
+  buildLiveNowPlayingPayload,
+  buildMusicSearchComponents,
+  buildMusicSearchContainer,
+  createSearchSession,
+} = require('../../musicUi');
 const { speakInVoice } = require('../../tts');
 const { COLORS, buildContainer, v2Payload } = require('../../../ui/v2');
 const { resolveGuildChannel, resolveGuildMember } = require('../parser');
@@ -101,7 +108,7 @@ async function executeCommunityAction({
         '**Channels:** `buat channel/vc/kategori <nama>`, `edit channel #ch ...`, `clone channel/kategori <nama>`, `hapus channel #ch` *(confirm)*',
         '**Roles:** `buat role <nama> warna <warna> hoist`, `edit role @role ...`, `align role @A di atas/bawah @B`, `hapus role @role` *(confirm)*, `kasih/cabut role @role @user`',
         '**Logger & Cases:** `set log #ch category all`, `logs status/test`, `matikan log voice_media`, `cek case #N`, `list cases`, `ubah alasan case #N ...`',
-        '**Core & Music:** `giveaway`, `poll`, `announce`, `say`, `chatter mode`, `prefix`, `tag`, `remind`, `play/skip/pause/stop/vol/shuffle/loop/queue`, `tts`',
+        '**Core & Music:** `giveaway`, `poll`, `announce`, `say`, `chatter mode`, `prefix`, `tag`, `remind`, `cari lagu/play/skip/pause/stop/vol/shuffle/loop/queue`, `tts`',
         '**Games, Fun & Info:** `trivia`, `tf`, `scramble`, `hangman`, `guess`, `wyr`, `ttt`, `connect4`, `minesweeper`, `game stats/lb`, `8ball`, `flip`, `color`, `snipe`, `server info`, `user info`',
       ],
       footer: 'All actions enforce native Discord permissions & role hierarchy',
@@ -285,6 +292,30 @@ async function executeCommunityAction({
     return { handled: true, result: respond('Reminder Set', `Diingatkan <t:${Math.floor(remindAt.getTime() / 1000)}:R>: **${String(parsed.message || 'Reminder').slice(0, 120)}**`) };
   }
 
+  if (action === 'music_search') {
+    const query = String(parsed.query || '').trim();
+    if (!query) return { handled: true, result: respond('Query Missing', 'Sebut judul lagu yang mau dicari dulu ya.', COLORS.WARNING) };
+    await message.channel.sendTyping().catch(() => {});
+    const tracks = await searchTracks(query, message.author.tag, 25);
+    const sessionId = createSearchSession({
+      ownerId: message.author.id,
+      guildId: guild.id,
+      query,
+      tracks,
+    });
+    if (context.collect) {
+      return { handled: true, result: summarizeStepResult('Music Search', `Found \`${tracks.length}\` result(s) for **${query}**.`, COLORS.BRAND) };
+    }
+    const sent = await message.reply({
+      ...v2Payload({
+        container: buildMusicSearchContainer(query, tracks, 0),
+        actionRows: buildMusicSearchComponents(sessionId, tracks, 0),
+      }),
+      allowedMentions: { repliedUser: false },
+    }).catch(() => null);
+    return { handled: true, result: sent };
+  }
+
   if (action === 'music_join' || action === 'music_play' || action === 'tts_say') {
     const voiceTypes = [ChannelType.GuildVoice, ChannelType.GuildStageVoice];
     const targetVc = parsed.voiceChannelRef
@@ -305,6 +336,24 @@ async function executeCommunityAction({
     if (action === 'music_play') {
       const query = String(parsed.query || '').trim();
       if (!query) return { handled: true, result: respond('Query Missing', 'Sebut judul atau URL lagu yang mau disetel.', COLORS.WARNING) };
+      if (!parsed.directPlay && !isDirectUrl(query) && !context.collect) {
+        await message.channel.sendTyping().catch(() => {});
+        const tracks = await searchTracks(query, message.author.tag, 25);
+        const sessionId = createSearchSession({
+          ownerId: message.author.id,
+          guildId: guild.id,
+          query,
+          tracks,
+        });
+        const sent = await message.reply({
+          ...v2Payload({
+            container: buildMusicSearchContainer(query, tracks, 0),
+            actionRows: buildMusicSearchComponents(sessionId, tracks, 0),
+          }),
+          allowedMentions: { repliedUser: false },
+        }).catch(() => null);
+        return { handled: true, result: sent };
+      }
       const result = await enqueue(guild, targetVc, message.channel, query, message.author.tag);
       const queue = getQueue(guild.id);
       if (context.collect) {
