@@ -50,7 +50,7 @@ Default prefix: **`n!`** *(change per server via `/setup prefix-set` or `n!prefi
 
 | Group | Commands |
 |---|---|
-| **General** | `help` (`h`), `ping`, `bot [about\|stats\|features\|changelog]`, `server` (`serverinfo`) `[info\|icon\|roles\|emojis\|channels]`, `membercount` (`mc`) |
+| **General** | `help` (`h`), `ping`, `bot [about\|stats\|features]`, `server` (`serverinfo`) `[info\|icon\|roles\|emojis\|channels]`, `membercount` (`mc`) |
 | **Profile & XP** | `myinfo [overview\|level\|roles\|permissions\|warnings\|media]`, `user` (`userinfo`) `[@user]`, `roles` (`selfroles`), `rep <@user>`, `badges [@user]`, `rank [@user]`, `lb` (`leaderboard`), `daily`, `afk [reason]`, `remind <delay> <msg>`, `tag [name]`, `snipe`, `editsnipe` |
 | **Fun & Games** | `8ball <question>`, `flip` (`coinflip`), `color [hex]`, `game [sub]`, `trivia [cat]`, `tf`, `scramble`, `hangman`, `ttt [@user]`, `wyr` |
 | **Music** | `join` (`connect`), `leave` (`dc`, `disconnect`), `play` (`p`) `<url\|query>`, `search <query>`, `pause`, `skip` (`s`), `stop`, `queue` (`q`), `np`, `vol` (`volume`) `[1-150]`, `shuffle`, `loop <off\|track\|queue>`, `autoplay` (`ap`) `[on\|off]`, `move` (`top`) `<pos>`, `remove` (`rm`) `<pos>`, `lyrics` (`ly`) `[query]`, `tts` / `speak` `<join\|text\|channel [#ch\|auto]\|unbind\|stop>` |

@@ -178,15 +178,22 @@ module.exports = {
       }
       const totalWins = rows.reduce((s, r) => s + r.wins, 0);
       const totalLosses = rows.reduce((s, r) => s + r.losses, 0);
+      const totalGames = totalWins + totalLosses;
+      const winRate = totalGames > 0 ? Math.round((totalWins / totalGames) * 100) : 0;
       const bestEver = Math.max(...rows.map((r) => r.bestStreak));
-      const lines = rows.map(
-        (r) => `**${GAME_LABELS[r.gameType] || r.gameType}:** \`${r.wins}W / ${r.losses}L\` · Streak \`${r.currentStreak}\` (Best \`${r.bestStreak}\`)`
-      );
+      const lines = rows.map((r) => {
+        const fire = r.currentStreak >= 2 ? ' 🔥' : '';
+        return `**${GAME_LABELS[r.gameType] || r.gameType}:** \`${r.wins}W / ${r.losses}L\` · Streak \`${r.currentStreak}\`${fire} (Best \`${r.bestStreak}\`)`;
+      });
       const container = buildContainer({
         color: COLORS.GOLD,
-        header: `## ${target.username} — Game Stats`,
+        header: `## 🎮 ${target.username} — Game Stats`,
         thumbnailUrl: target.displayAvatarURL({ size: 256 }),
-        sections: [`**Total:** \`${totalWins}W / ${totalLosses}L\` · **Best Streak:** \`${bestEver}\``, lines.join('\n')],
+        sections: [
+          `**Total:** \`${totalWins}W / ${totalLosses}L\` (\`${winRate}% WR\`) · **Best Streak:** \`${bestEver}\``,
+          lines.join('\n'),
+        ],
+        footer: `${interaction.guild.name} · Keep winning to climb the leaderboard`,
       });
       await interaction.editReply(v2Payload({ container }));
       return;
@@ -206,14 +213,16 @@ module.exports = {
         await interaction.editReply(v2Payload({ container }));
         return;
       }
-      const lines = rows.map(
-        (r, i) => `\`${String(i + 1).padStart(2, '0')}\` <@${r.userId}> — \`${r.wins}W\` · Best Streak \`${r.bestStreak}\``
-      );
+      const medals = ['🥇', '🥈', '🥉'];
+      const lines = rows.map((r, i) => {
+        const rank = medals[i] || `\`${String(i + 1).padStart(2, '0')}\``;
+        return `${rank} <@${r.userId}> — \`${r.wins}W\` · Best Streak \`${r.bestStreak}\``;
+      });
       const container = buildContainer({
         color: COLORS.GOLD,
-        header: `## Game Leaderboard · ${label}`,
+        header: `## 🏆 Game Leaderboard · ${label}`,
         sections: [lines.join('\n')],
-        footer: interaction.guild.name,
+        footer: `${interaction.guild.name} · Top ${rows.length} players`,
       });
       await interaction.editReply({ ...v2Payload({ container }), allowedMentions: { parse: [] } });
       return;

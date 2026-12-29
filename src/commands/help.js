@@ -96,7 +96,7 @@ const TEXT_COMMANDS = {
   info: [
     ['help / h', 'Open this interactive command center'],
     ['ping', 'Check bot latency and active prefix'],
-    ['bot [about|stats|features|changelog]', 'Bot overview and live stats'],
+    ['bot [about|stats|features]', 'Bot overview and live stats'],
     ['server / serverinfo [info|icon|roles|emojis|channels]', 'Server summary and lists'],
     ['membercount / mc', 'Total, human, and bot counts'],
     ['myinfo [overview|level|roles|permissions|warnings|media]', 'Personal dashboard'],

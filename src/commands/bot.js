@@ -31,7 +31,6 @@ function buildBotMenu(active = 'about') {
       { label: 'About', value: 'about', default: active === 'about' },
       { label: 'Stats', value: 'stats', default: active === 'stats' },
       { label: 'Features', value: 'features', default: active === 'features' },
-      { label: 'Changelog', value: 'changelog', default: active === 'changelog' },
     ]);
 
   return new ActionRowBuilder().addComponents(select);
@@ -66,7 +65,7 @@ async function buildBotContainer(client, guild, view = 'about') {
       sections: [
         `**Ping:** \`${client.ws.ping}ms\` · **DB:** ${dbOk ? `\`ONLINE\` (\`${dbLatency}ms\`)` : '`OFFLINE`'}\n**Uptime:** \`${formatUptime(process.uptime())}\``,
         `**Memory** \`${rssMb} MB\` RSS · \`${heapMb} MB\` Heap\n**Guilds** \`${client.guilds.cache.size}\` · **Members** \`${totalMembers.toLocaleString()}\``,
-        `**Voice** ${voiceState}\n**Node.js** \`${process.version}\``,
+        `**Voice** ${voiceState}`,
       ],
       footer: `v${BOT_VERSION}`,
     });
@@ -78,27 +77,12 @@ async function buildBotContainer(client, guild, view = 'about') {
       header: `## ${botName} — Features`,
       thumbnailUrl: avatarUrl,
       sections: [
-        '**Voice, Music & TTS**\nNative 128kbps Opus audio, Spotify/Apple/YT Music/SoundCloud/Deezer/JOOX (up to 200-track playlists), paginated Lyrics (Romaji/ID), and auto-VC Neural TTS (`/speak`).',
+        '**Voice, Music & TTS**\nHigh-clarity stereo voice audio, Spotify/Apple/YT Music/SoundCloud/Deezer/JOOX (up to 200-track playlists), paginated Lyrics (Romaji/ID), and auto-VC Neural TTS (`/speak`).',
         '**Games & Social**\n9 interactive mini-games (`110+` Trivia, True/False, Scramble, Hangman, WYR, Connect 4, etc.) with win streaks & leaderboards, `/social` (rep, marry, badges), Word Chain, and daily QOTD.',
         '**Moderation & Community**\n24 `/mod` actions, opt-in `/automod` (invites, mentions, anti-spam, words), `/report`, anonymous `/confess`, leveling + Weekend 2x XP, polls, giveaways, reminders, and tickets.',
-        '**Hybrid AI Persona**\nOptional Gemini AI persona with switchable `/chatter mode` (`tongkrongan` / `santai` / `campur`) and bilingual 2020–2026 ID/EN context-index fallback.',
+        '**Hybrid AI Persona**\nSmart AI persona with switchable `/chatter mode` (`tongkrongan` / `santai` / `campur`), lightweight Q&A, and bilingual 2020–2026 ID/EN context-index fallback.',
       ],
       footer: `v${BOT_VERSION} · Run /help for commands`,
-    });
-  }
-
-  if (view === 'changelog') {
-    return buildContainer({
-      color: COLORS.GOLD,
-      header: `## ${botName} — Changelog`,
-      thumbnailUrl: avatarUrl,
-      sections: [
-        '**v3.26.1** **Localhost `/health` Endpoint:** Added zero-dependency `src/utils/healthServer.js` (`127.0.0.1:3890/health`) returning Discord Gateway readiness, WS ping, PostgreSQL status/latency, uptime, RSS/Heap RAM, guilds, members, and active voice count (`200` healthy / `503` degraded) for Uptime Kuma and n8n → Telegram monitoring.',
-        '**v3.26.0** **Modular Architecture Refactor:** Split monolith files into clean domain modules (`src/music/{search,stream}.js`, `src/interactions/{games,music}.js`, `src/prefix/{games,music}.js`) with 100% API compatibility and updated `.env.example` (`LAVALINK_ENABLED=false`).',
-        '**v3.25.6** **Profile Presence & Docs Sync:** Switched live presence rotation to `Playing` / `Listening` / `Watching` cards (visible inside Discord profile activity box), updated `/bot features` & `/bot stats` voice status, and synced all active aliases across `/help` and `COMMANDS.md`.',
-        '**v3.25.5** **QA Patch:** Fixed P0 `ReferenceError` on `n!tts unbind` (missing import), stopped back-to-back idle TTS messages from cutting off mid-sentence, enforced same-VC guard on all `/music` slash controls + `/music stop` now uses `leaveVoice()`, preserved `Paused` state on Shuffle button, and aligned remaining volume fallbacks to `50%`.',
-      ],
-      footer: `v${BOT_VERSION}`,
     });
   }
 
@@ -111,7 +95,7 @@ async function buildBotContainer(client, guild, view = 'about') {
     thumbnailUrl: avatarUrl,
     sections: [
       `**Version** \`v${BOT_VERSION}\` · **Commands** \`${client.commands.size}\`\n**Prefix** \`${activePrefix}\``,
-      `**Runtime** Node.js \`${process.version}\`\n**Library** \`discord.js\` v14 · \`@discordjs/voice\` v0.19\n**Storage** PostgreSQL`,
+      'All-in-one community bot for **Nazkeeh Squad** — music, voice TTS, mini-games, leveling, moderation, and smart server chatter.',
     ],
     footer: `v${BOT_VERSION} · /help or ${activePrefix}help`,
   });
@@ -122,7 +106,7 @@ module.exports = {
   buildBotContainer,
   data: new SlashCommandBuilder()
     .setName('bot')
-    .setDescription('Bot overview, stats, features, and changelog.')
+    .setDescription('Bot overview, stats, and features.')
     .addStringOption((opt) =>
       opt
         .setName('menu')
@@ -131,8 +115,7 @@ module.exports = {
         .addChoices(
           { name: 'About', value: 'about' },
           { name: 'Stats', value: 'stats' },
-          { name: 'Features', value: 'features' },
-          { name: 'Changelog', value: 'changelog' }
+          { name: 'Features', value: 'features' }
         )
     ),
 

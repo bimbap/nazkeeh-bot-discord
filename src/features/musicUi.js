@@ -252,7 +252,7 @@ function buildLiveNowPlayingPayload({
   });
 
   const actionRows = [
-    buildMusicControlRow(paused),
+    buildMusicControlRow(paused, upcomingTracks.length),
     buildMusicQuickSelect(Boolean(queue?.autoplay)),
   ];
   const manageRow = buildQueueManageSelect(upcomingTracks);
@@ -427,8 +427,8 @@ function buildMusicSearchComponents(sessionId, tracks, page = 0, platform = 'you
   return rows;
 }
 
-function buildMusicControlRow(isPaused = false) {
-  return new ActionRowBuilder().addComponents(
+function buildMusicControlRow(isPaused = false, upcomingCount = 0) {
+  const buttons = [
     new ButtonBuilder()
       .setCustomId('music_pause')
       .setLabel(isPaused ? 'Resume' : 'Pause')
@@ -437,10 +437,18 @@ function buildMusicControlRow(isPaused = false) {
       .setCustomId('music_skip')
       .setLabel('Skip')
       .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId('music_shuffle')
-      .setLabel('Shuffle')
-      .setStyle(ButtonStyle.Secondary),
+  ];
+
+  if (Number(upcomingCount) > 2) {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId('music_shuffle')
+        .setLabel('Shuffle')
+        .setStyle(ButtonStyle.Secondary)
+    );
+  }
+
+  buttons.push(
     new ButtonBuilder()
       .setCustomId('music_stop')
       .setLabel('Stop')
@@ -450,6 +458,8 @@ function buildMusicControlRow(isPaused = false) {
       .setLabel('+ Add Song')
       .setStyle(ButtonStyle.Success)
   );
+
+  return new ActionRowBuilder().addComponents(buttons);
 }
 
 function buildMusicQuickSelect(autoplayEnabled = false) {

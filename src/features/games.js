@@ -146,20 +146,50 @@ function forfeitConnect4(gameId, userId) {
   return { game };
 }
 
+function buildBar(filled, total, width = 10, fillChar = '█', emptyChar = '░') {
+  const safeTotal = Math.max(1, Number(total) || 1);
+  const clamped = Math.min(safeTotal, Math.max(0, Number(filled) || 0));
+  const count = Math.round((clamped / safeTotal) * width);
+  return `${fillChar.repeat(count)}${emptyChar.repeat(Math.max(0, width - count))}`;
+}
+
+function buildRangeGauge(min, max, width = 12) {
+  const lo = Math.min(100, Math.max(1, Math.floor(Number(min) || 1)));
+  const hi = Math.min(100, Math.max(lo, Math.floor(Number(max) || 100)));
+  const startIdx = Math.min(width - 1, Math.floor(((lo - 1) / 100) * width));
+  const endIdx = Math.min(width - 1, Math.max(startIdx, Math.floor(((hi - 1) / 100) * width)));
+  let bar = '';
+  for (let i = 0; i < width; i += 1) {
+    bar += i >= startIdx && i <= endIdx ? '▰' : '▱';
+  }
+  return `\`1\` ${bar} \`100\``;
+}
+
+function buildHearts(remaining, max) {
+  const safeMax = Math.max(1, Number(max) || 1);
+  const left = Math.min(safeMax, Math.max(0, Number(remaining) || 0));
+  return `${'❤️'.repeat(left)}${'🖤'.repeat(safeMax - left)}`;
+}
+
 function buildConnect4Payload(game, streakInfo = null) {
   const symbols = { 0: '⚫', 1: '🔴', 2: '🟡' };
   const grid = game.board.map((row) => row.map((v) => symbols[v]).join('')).join('\n');
   const colNums = '1️⃣2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣';
-  let statusLine = `Turn: ${game.turn === 1 ? `🔴 <@${game.p1Id}>` : `🟡 <@${game.p2Id}>`}`;
-  let color = COLORS.BRAND;
+  const moves = game.board.reduce((acc, row) => acc + row.filter((v) => v !== 0).length, 0);
+  let statusLine = `🔴 <@${game.p1Id}> vs 🟡 <@${game.p2Id}>\nTurn: ${game.turn === 1 ? `🔴 <@${game.p1Id}>` : `🟡 <@${game.p2Id}>`} · Move \`#${moves + 1}\``;
+  let color = COLORS.GOLD;
+  let header = '## 🔴🟡 Connect 4 Arena';
   if (game.winner === 0) {
-    statusLine = 'Result: **Draw**';
-    color = COLORS.NEUTRAL;
+    header = '## 🤝 Connect 4 — Draw!';
+    statusLine = `🔴 <@${game.p1Id}> vs 🟡 <@${game.p2Id}>\nBoard full after \`${moves}\` moves.`;
+    color = COLORS.SLATE;
   } else if (game.winner === 1) {
-    statusLine = `Winner: 🔴 <@${game.p1Id}>`;
+    header = '## 🏆 Connect 4 — Victory!';
+    statusLine = `Winner: 🔴 <@${game.p1Id}> defeated 🟡 <@${game.p2Id}> in \`${moves}\` moves!`;
     color = COLORS.SUCCESS;
   } else if (game.winner === 2) {
-    statusLine = `Winner: 🟡 <@${game.p2Id}>`;
+    header = '## 🏆 Connect 4 — Victory!';
+    statusLine = `Winner: 🟡 <@${game.p2Id}> defeated 🔴 <@${game.p1Id}> in \`${moves}\` moves!`;
     color = COLORS.SUCCESS;
   }
   const streakLine = formatStreakLine(streakInfo);
@@ -192,8 +222,9 @@ function buildConnect4Payload(game, streakInfo = null) {
 
   const container = buildContainer({
     color,
-    header: '## Connect 4',
+    header,
     sections: [statusLine, `${grid}\n${colNums}`],
+    footer: finished ? 'GG! Run /game connect4 for a rematch' : 'First to connect 4 in a row wins',
   });
   return { ...v2Payload({ container, actionRows: [row1, row2] }), allowedMentions: { parse: [] } };
 }
@@ -283,13 +314,13 @@ function buildMinesweeperPayload(game, streakInfo = null) {
       const idx = r * 4 + c;
       const btn = new ButtonBuilder().setCustomId(`ms_cell:${game.id}:${idx}`);
       if (game.revealed.has(idx)) {
-        if (game.mines.has(idx)) btn.setLabel('X').setStyle(ButtonStyle.Danger).setDisabled(true);
+        if (game.mines.has(idx)) btn.setLabel('💣').setStyle(ButtonStyle.Danger).setDisabled(true);
         else {
           const n = countAdjacentMines(game.mines, idx);
           btn.setLabel(n === 0 ? '·' : String(n)).setStyle(ButtonStyle.Success).setDisabled(true);
         }
       } else if (over && game.mines.has(idx)) {
-        btn.setLabel('X').setStyle(ButtonStyle.Danger).setDisabled(true);
+        btn.setLabel('💣').setStyle(ButtonStyle.Danger).setDisabled(true);
       } else {
         btn.setLabel('?').setStyle(ButtonStyle.Secondary).setDisabled(over);
       }
@@ -310,16 +341,28 @@ function buildMinesweeperPayload(game, streakInfo = null) {
 
   const header =
     game.status === 'won'
-      ? '## Minesweeper — You Win'
+      ? '## 🏆 Minesweeper — Cleared!'
       : game.status === 'lost'
-        ? '## Minesweeper — Boom'
-        : '## Minesweeper (4×4)';
-  const color = game.status === 'won' ? COLORS.SUCCESS : game.status === 'lost' ? COLORS.DANGER : COLORS.BRAND;
-  const safeLeft = Math.max(0, 16 - game.mineCount - game.revealed.size);
+        ? '## 💥 Minesweeper — Boom!'
+        : '## 💣 Minesweeper · 4×4';
+  const color = game.status === 'won' ? COLORS.SUCCESS : game.status === 'lost' ? COLORS.DANGER : COLORS.SLATE;
+  const totalSafe = 16 - game.mineCount;
+  const clearedSafe = game.status === 'lost'
+    ? Math.max(0, game.revealed.size - 1)
+    : Math.min(totalSafe, game.revealed.size);
+  const safeLeft = Math.max(0, totalSafe - clearedSafe);
   const streakLine = over ? formatStreakLine(streakInfo) : '';
-  const body = `**Mines** \`${game.mineCount}\` · **Safe left** \`${over ? 0 : safeLeft}\`${streakLine ? `\n${streakLine}` : ''}`;
+  const body =
+    `\`${buildBar(clearedSafe, totalSafe, 10, '🟩', '⬛')}\` **${clearedSafe}/${totalSafe}** safe\n` +
+    `**Mines** \`${game.mineCount}\` · **Safe left** \`${over ? 0 : safeLeft}\`` +
+    (streakLine ? `\n${streakLine}` : '');
 
-  const container = buildContainer({ color, header, sections: [body] });
+  const container = buildContainer({
+    color,
+    header,
+    sections: [body],
+    footer: over ? 'Tap Play Again for a fresh minefield' : 'Numbers show how many mines touch that tile',
+  });
   return { ...v2Payload({ container, actionRows: rows }), allowedMentions: { parse: [] } };
 }
 
@@ -395,17 +438,21 @@ function playTicTacToe(gameId, userId, idx) {
 
 function buildTicTacToePayload(game, streakInfo = null) {
   const finished = game.winner !== null;
-  const p2Label = game.vsBot ? 'Bot' : `<@${game.p2Id}>`;
-  let status = `Turn: ${game.turn === 1 ? `X · <@${game.p1Id}>` : `O · ${p2Label}`}`;
+  const p2Label = game.vsBot ? '🤖 Bot' : `<@${game.p2Id}>`;
+  let header = `## ❌⭕ Tic-Tac-Toe${game.vsBot ? ' · Solo' : ' · Duel'}`;
+  let status = `❌ <@${game.p1Id}> vs ⭕ ${p2Label}\nTurn: ${game.turn === 1 ? `❌ <@${game.p1Id}>` : `⭕ ${p2Label}`}`;
   let color = COLORS.BRAND;
   if (game.winner === 0) {
-    status = 'Result: **Draw**';
-    color = COLORS.NEUTRAL;
+    header = '## 🤝 Tic-Tac-Toe — Draw!';
+    status = `❌ <@${game.p1Id}> vs ⭕ ${p2Label}\nEvenly matched — no winner this round.`;
+    color = COLORS.SLATE;
   } else if (game.winner === 1) {
-    status = `Winner: **X** (<@${game.p1Id}>)`;
+    header = '## 🏆 Tic-Tac-Toe — X Wins!';
+    status = `❌ <@${game.p1Id}> claimed victory over ⭕ ${p2Label}!`;
     color = COLORS.SUCCESS;
   } else if (game.winner === 2) {
-    status = `Winner: **O** (${p2Label})`;
+    header = game.vsBot ? '## 💥 Tic-Tac-Toe — Bot Wins!' : '## 🏆 Tic-Tac-Toe — O Wins!';
+    status = `⭕ ${p2Label} claimed victory over ❌ <@${game.p1Id}>!`;
     color = game.vsBot ? COLORS.DANGER : COLORS.SUCCESS;
   }
   const streakLine = finished ? formatStreakLine(streakInfo) : '';
@@ -449,8 +496,9 @@ function buildTicTacToePayload(game, streakInfo = null) {
 
   const container = buildContainer({
     color,
-    header: `## Tic-Tac-Toe${game.vsBot ? ' (vs Bot)' : ''}`,
+    header,
     sections: [status],
+    footer: finished ? 'GG! Run /game tictactoe for a rematch' : 'Get 3 in a row to win',
   });
   return { ...v2Payload({ container, actionRows: rows }), allowedMentions: { parse: [] } };
 }
@@ -517,23 +565,23 @@ function giveUpHangman(gameId, userId) {
 
 function buildHangmanPayload(game, streakInfo = null) {
   const over = game.status !== 'playing';
-  const masked = [...game.word].map((ch) => (over || game.guessed.has(ch) ? ch : '_')).join(' ');
+  const masked = [...game.word].map((ch) => (over || game.guessed.has(ch) ? `\`${ch}\`` : '`·`')).join(' ');
   const missed = [...game.guessed].filter((ch) => !game.word.includes(ch));
   const stage = HANGMAN_STAGES[Math.min(game.mistakes, HANGMAN_STAGES.length - 1)];
+  const livesLeft = Math.max(0, game.maxMistakes - game.mistakes);
   const streakLine = over ? formatStreakLine(streakInfo) : '';
 
   const header =
     game.status === 'won'
-      ? '## Hangman — You Win'
+      ? '## 🎉 Hangman — Saved!'
       : game.status === 'lost'
-        ? '## Hangman — Game Over'
-        : '## Hangman';
-  const color = game.status === 'won' ? COLORS.SUCCESS : game.status === 'lost' ? COLORS.DANGER : COLORS.BRAND;
+        ? '## 💀 Hangman — Game Over'
+        : '## 🪢 Hangman';
+  const color = game.status === 'won' ? COLORS.SUCCESS : game.status === 'lost' ? COLORS.DANGER : COLORS.ORANGE;
   const info =
-    `**Hint:** \`${game.hint}\`\n` +
-    `**Word:** \`${masked}\`\n` +
-    `**Mistakes:** \`${game.mistakes}/${game.maxMistakes}\`` +
-    (missed.length > 0 ? ` · **Missed:** \`${missed.join(' ')}\`` : '') +
+    `🏷️ **Category:** \`${game.hint}\` · **Lives:** ${buildHearts(livesLeft, game.maxMistakes)}\n` +
+    `${masked}  (\`${game.word.length}\` letters)` +
+    (missed.length > 0 ? `\n**Missed:** ${missed.map((l) => `\`${l}\``).join(' ')}` : '') +
     (game.status === 'lost' ? `\nAnswer was **${game.word}**.` : '') +
     (streakLine ? `\n${streakLine}` : '');
 
@@ -558,7 +606,12 @@ function buildHangmanPayload(game, streakInfo = null) {
     );
   }
 
-  const container = buildContainer({ color, header, sections: [stage, info] });
+  const container = buildContainer({
+    color,
+    header,
+    sections: [stage, info],
+    footer: over ? 'Tap Play Again for a new word' : 'Tap Guess Letter to enter A–Z',
+  });
   return v2Payload({ container, actionRows: [new ActionRowBuilder().addComponents(buttons)] });
 }
 
@@ -626,16 +679,17 @@ function buildScramblePayload(game, streakInfo = null) {
   const streakLine = over ? formatStreakLine(streakInfo) : '';
   const header =
     game.status === 'won'
-      ? '## Word Scramble — Correct!'
+      ? '## 🎉 Word Scramble — Cracked!'
       : game.status === 'lost'
-        ? '## Word Scramble — Game Over'
-        : '## Word Scramble';
-  const color = game.status === 'won' ? COLORS.SUCCESS : game.status === 'lost' ? COLORS.DANGER : COLORS.BRAND;
-  const spaced = [...game.scrambled].join(' ');
+        ? '## 💥 Word Scramble — Game Over'
+        : '## 🔤 Word Scramble';
+  const color = game.status === 'won' ? COLORS.SUCCESS : game.status === 'lost' ? COLORS.DANGER : COLORS.ORANGE;
+  const tiles = [...game.scrambled].map((ch) => `\`${ch}\``).join(' ');
+  const triesDots = `${'●'.repeat(Math.max(0, game.maxTries - game.tries))}${'○'.repeat(Math.min(game.maxTries, game.tries))}`;
   const body =
-    `**Hint:** \`${game.hint}\`\n` +
-    `**Letters:** \`${spaced}\` (${game.word.length} letters)\n` +
-    `**Tries:** \`${game.tries}/${game.maxTries}\`` +
+    `🏷️ **Category:** \`${game.hint}\` · **Tries:** \`${triesDots}\` (${game.maxTries - game.tries} left)\n` +
+    `### ${tiles}\n` +
+    `\`${game.word.length}\` letters` +
     (game.lastGuess && !over ? ` · Last guess: \`${game.lastGuess}\`` : '') +
     (over ? `\nAnswer: **${game.word}**` : '') +
     (streakLine ? `\n${streakLine}` : '');
@@ -661,7 +715,12 @@ function buildScramblePayload(game, streakInfo = null) {
     );
   }
 
-  const container = buildContainer({ color, header, sections: [body] });
+  const container = buildContainer({
+    color,
+    header,
+    sections: [body],
+    footer: over ? 'Tap Play Again for another scramble' : 'Unscramble all letters in the right order',
+  });
   return v2Payload({ container, actionRows: [new ActionRowBuilder().addComponents(buttons)] });
 }
 
@@ -708,14 +767,21 @@ function buildTriviaPayload(game, streakInfo = null) {
   const letters = ['A', 'B', 'C', 'D'];
   const answered = game.picked !== null;
   const correct = answered && game.picked === game.ans;
-  const color = !answered ? COLORS.BRAND : correct ? COLORS.SUCCESS : COLORS.DANGER;
-  const optionsText = game.opts.map((o, i) => `**${letters[i]}.** ${o}`).join('\n');
+  const color = !answered ? COLORS.PURPLE : correct ? COLORS.SUCCESS : COLORS.DANGER;
+  const optionsText = game.opts.map((o, i) => {
+    let badge = `\`${letters[i]}\``;
+    if (answered) {
+      if (i === game.ans) badge = `✅ \`${letters[i]}\``;
+      else if (i === game.picked) badge = `❌ \`${letters[i]}\``;
+    }
+    return `${badge}  ${o}`;
+  }).join('\n');
   const streakLine = answered ? formatStreakLine(streakInfo) : '';
   const status = !answered
-    ? 'Pick an answer below.'
+    ? 'First click locks the answer — choose wisely!'
     : (correct
-        ? `<@${game.answeredBy}> got it right (**${letters[game.ans]}**)!`
-        : `<@${game.answeredBy}> missed. Correct answer: **${letters[game.ans]}. ${game.opts[game.ans]}**`) +
+        ? `🎉 <@${game.answeredBy}> nailed it (**${letters[game.ans]}**)!`
+        : `💥 <@${game.answeredBy}> missed. Correct: **${letters[game.ans]}. ${game.opts[game.ans]}**`) +
       (streakLine ? `\n${streakLine}` : '');
 
   const rows = [
@@ -747,8 +813,9 @@ function buildTriviaPayload(game, streakInfo = null) {
 
   const container = buildContainer({
     color,
-    header: `## Trivia · ${game.cat}`,
-    sections: [`**${game.q}**\n\n${optionsText}`, status],
+    header: `## 🧠 Trivia · ${game.cat}`,
+    sections: [`> **${game.q}**\n\n${optionsText}`, status],
+    footer: answered ? 'Keep your streak going!' : 'Quiz Arena · Earn wins & streaks',
   });
   return { ...v2Payload({ container, actionRows: rows }), allowedMentions: { parse: [] } };
 }
@@ -788,14 +855,14 @@ function answerTrueFalse(gameId, userId, choiceBool) {
 function buildTrueFalsePayload(game, streakInfo = null) {
   const answered = game.picked !== null;
   const correct = answered && game.picked === game.answer;
-  const color = !answered ? COLORS.BRAND : correct ? COLORS.SUCCESS : COLORS.DANGER;
+  const color = !answered ? COLORS.CYAN : correct ? COLORS.SUCCESS : COLORS.DANGER;
   const streakLine = answered ? formatStreakLine(streakInfo) : '';
   const status = !answered
-    ? 'Is this statement **True** or **False**?'
+    ? 'Is this statement **Fact (True)** or **Myth (False)**?'
     : (correct
-        ? `<@${game.answeredBy}> got it right (**${game.answer ? 'True' : 'False'}**)!`
-        : `<@${game.answeredBy}> missed. Answer: **${game.answer ? 'True' : 'False'}**.`) +
-      `\n*${game.fact}*` +
+        ? `🎉 <@${game.answeredBy}> got it right (**${game.answer ? 'True' : 'False'}**)!`
+        : `💥 <@${game.answeredBy}> missed. Answer: **${game.answer ? 'True' : 'False'}**.`) +
+      `\n💡 *${game.fact}*` +
       (streakLine ? `\n${streakLine}` : '');
 
   const buttons = [
@@ -821,8 +888,9 @@ function buildTrueFalsePayload(game, streakInfo = null) {
 
   const container = buildContainer({
     color,
-    header: `## True or False · ${game.cat}`,
-    sections: [`**${game.statement}**`, status],
+    header: `## ⚡ Fact or Myth · ${game.cat}`,
+    sections: [`> **${game.statement}**`, status],
+    footer: answered ? 'Tap Next Question to keep playing' : 'Test your gut instinct — 50/50 odds',
   });
   return { ...v2Payload({ container, actionRows: [new ActionRowBuilder().addComponents(buttons)] }), allowedMentions: { parse: [] } };
 }
@@ -877,18 +945,19 @@ function buildNumberGuessPayload(game, streakInfo = null) {
   const streakLine = over ? formatStreakLine(streakInfo) : '';
   const header =
     game.status === 'won'
-      ? '## Number Guess — You Found It'
+      ? '## 🎯 Number Guess — Bullseye!'
       : game.status === 'lost'
-        ? '## Number Guess — Out of Tries'
-        : '## Number Guess (1–100)';
-  const color = game.status === 'won' ? COLORS.SUCCESS : game.status === 'lost' ? COLORS.DANGER : COLORS.BRAND;
+        ? '## 💥 Number Guess — Out of Tries'
+        : '## 🎯 Number Guess · 1–100';
+  const color = game.status === 'won' ? COLORS.SUCCESS : game.status === 'lost' ? COLORS.DANGER : COLORS.CYAN;
+  const triesDots = `${'●'.repeat(Math.max(0, game.maxTries - game.tries))}${'○'.repeat(Math.min(game.maxTries, game.tries))}`;
   const body =
     (game.status === 'won'
-      ? `Found **${game.secret}** in \`${game.tries}/${game.maxTries}\` tries.`
+      ? `🎉 Nailed **${game.secret}** in \`${game.tries}/${game.maxTries}\` tries!`
       : game.status === 'lost'
         ? `The secret number was **${game.secret}**.`
-        : `Range: \`${game.min}\` – \`${game.max}\` · Tries: \`${game.tries}/${game.maxTries}\``) +
-    (game.history.length > 0 ? `\n**History:** ${game.history.map((h) => `\`${h}\``).join(' ')}` : '') +
+        : `${buildRangeGauge(game.min, game.max, 12)}\n**Window:** \`${game.min}\` – \`${game.max}\` · **Tries:** \`${triesDots}\``) +
+    (game.history.length > 0 ? `\n**Trail:** ${game.history.map((h) => `\`${h}\``).join(' ')}` : '') +
     (streakLine ? `\n${streakLine}` : '');
 
   const buttons = [
@@ -907,7 +976,12 @@ function buildNumberGuessPayload(game, streakInfo = null) {
     );
   }
 
-  const container = buildContainer({ color, header, sections: [body] });
+  const container = buildContainer({
+    color,
+    header,
+    sections: [body],
+    footer: over ? 'Tap Play Again for a new secret number' : '↑ means higher · ↓ means lower',
+  });
   return v2Payload({ container, actionRows: [new ActionRowBuilder().addComponents(buttons)] });
 }
 
@@ -952,10 +1026,13 @@ function buildWyrPayload(game) {
   );
 
   const container = buildContainer({
-    color: COLORS.BRAND,
-    header: '## Would You Rather',
-    sections: [`**A:** ${game.optA}\n\`${a} vote(s) · ${pctA}%\`\n\n**B:** ${game.optB}\n\`${b} vote(s) · ${pctB}%\``],
-    footer: `${total} total vote(s)`,
+    color: COLORS.PINK,
+    header: '## 🤔 Would You Rather',
+    sections: [
+      `🅰️ **${game.optA}**\n\`${buildBar(pctA, 100, 10, '🟦', '⬛')}\` **${pctA}%** (\`${a}\`)\n\n` +
+      `🅱️ **${game.optB}**\n\`${buildBar(pctB, 100, 10, '🟪', '⬛')}\` **${pctB}%** (\`${b}\`)`,
+    ],
+    footer: `${total} total vote(s) · Tap A or B to vote`,
   });
   return v2Payload({ container, actionRows: [row] });
 }

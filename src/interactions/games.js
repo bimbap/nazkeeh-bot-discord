@@ -45,38 +45,47 @@ const {
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 
 const RPS_META = {
-  rock: { label: 'Rock' },
-  paper: { label: 'Paper' },
-  scissors: { label: 'Scissors' },
+  rock: { label: 'Rock', emoji: '🪨' },
+  paper: { label: 'Paper', emoji: '📄' },
+  scissors: { label: 'Scissors', emoji: '✂️' },
 };
 
 async function handleRpsButton(interaction) {
-  const userPick = interaction.customId.slice('rps_play:'.length);
+  const parts = interaction.customId.slice('rps_play:'.length).split(':');
+  const userPick = parts[0];
+  const ownerId = parts[1] || '';
   if (!RPS_META[userPick]) return;
+  if (ownerId && interaction.user.id !== ownerId) {
+    await interaction.reply({ content: 'Start your own round with `/fun rps` or `n!rps`.', flags: EPHEMERAL }).catch(() => {});
+    return;
+  }
 
   const choices = Object.keys(RPS_META);
   const botPick = choices[Math.floor(Math.random() * choices.length)];
 
-  let outcome = 'Draw';
-  let color = COLORS.WARNING;
+  let outcome = '## 🤝 Draw!';
+  let color = COLORS.SLATE;
   if (
     (userPick === 'rock' && botPick === 'scissors') ||
     (userPick === 'paper' && botPick === 'rock') ||
     (userPick === 'scissors' && botPick === 'paper')
   ) {
-    outcome = 'You Win';
+    outcome = '## 🏆 You Win!';
     color = COLORS.SUCCESS;
   } else if (userPick !== botPick) {
-    outcome = 'You Lose';
+    outcome = '## 💥 You Lose!';
     color = COLORS.DANGER;
   }
 
   const container = buildContainer({
     color,
-    header: `## ${outcome}`,
-    sections: [`**You** \`${RPS_META[userPick].label}\` · **Bot** \`${RPS_META[botPick].label}\``],
+    header: outcome,
+    sections: [
+      `**You:** ${RPS_META[userPick].emoji} \`${RPS_META[userPick].label}\`  vs  **Bot:** ${RPS_META[botPick].emoji} \`${RPS_META[botPick].label}\``,
+    ],
+    footer: 'Tap again for a rematch',
   });
-  await interaction.update(v2Payload({ container, actionRows: [buildRpsRow()] }));
+  await interaction.update(v2Payload({ container, actionRows: [buildRpsRow(ownerId || interaction.user.id)] }));
 }
 
 async function handleGameModal(interaction) {

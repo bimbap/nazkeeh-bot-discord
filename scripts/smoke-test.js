@@ -234,6 +234,18 @@ async function runSmokeTest() {
   // Ensure repo link is NOT exposed inside /bot command
   const botSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'commands', 'bot.js'), 'utf8');
   assert.ok(!/github\.com/i.test(botSrc), 'Do not expose GitHub repo URL inside /bot command');
+  assert.ok(!/changelog/i.test(botSrc), '/bot must not expose changelog view');
+  const botMenuChoices = cmdMap.get('bot').options.find((o) => o.name === 'menu').choices.map((c) => c.value);
+  assert.deepEqual(botMenuChoices, ['about', 'stats', 'features'], '/bot choices must be about/stats/features only');
+  for (const cmdFile of ['bot.js', 'server.js', 'chatter.js']) {
+    const srcNoImports = fs
+      .readFileSync(path.resolve(__dirname, '..', 'src', 'commands', cmdFile), 'utf8')
+      .replace(/require\([^)]*\)/g, '');
+    assert.ok(
+      !/\b(discord\.js|@discordjs\/voice|PostgreSQL|Node\.js|Gemini|GEMINI_API_KEY)\b/i.test(srcNoImports),
+      `${cmdFile} must not expose internal libraries or model vendors in UI/descriptions`
+    );
+  }
 
   // Help menu hides staff categories from regular members & covers every command cleanly
   const mappedCmds = new Set(CATEGORIES.flatMap((c) => c.commands.map((e) => e.name)));
@@ -408,8 +420,13 @@ async function runSmokeTest() {
   assert.equal(pg0Btns.toJSON().components[1].label, '1/3');
   const [pg2Select] = buildMusicSearchComponents('s25', mock25, 2);
   assert.equal(pg2Select.toJSON().components[0].options.length, 5);
-  assert.equal(buildMusicControlRow(false).toJSON().components[0].label, 'Pause');
-  assert.equal(buildMusicControlRow(true).toJSON().components[0].label, 'Resume');
+  assert.equal(buildMusicControlRow(false, 0).toJSON().components[0].label, 'Pause');
+  assert.equal(buildMusicControlRow(true, 0).toJSON().components[0].label, 'Resume');
+  assert.equal(buildMusicControlRow(false, 0).components.length, 4, 'Shuffle must be hidden with 0 upcoming tracks');
+  assert.equal(buildMusicControlRow(false, 2).components.length, 4, 'Shuffle must be hidden with <=2 upcoming tracks');
+  assert.ok(!buildMusicControlRow(false, 2).toJSON().components.some((b) => b.custom_id === 'music_shuffle'));
+  assert.equal(buildMusicControlRow(false, 3).components.length, 5, 'Shuffle must appear with >2 upcoming tracks');
+  assert.ok(buildMusicControlRow(false, 3).toJSON().components.some((b) => b.custom_id === 'music_shuffle'));
 
   // 3m -> confirm -> +10m one-time extension checks
   assert.equal(typeof musicManager.extendIdleSession, 'function');
@@ -642,6 +659,23 @@ async function runSmokeTest() {
     aiChatter.buildSystemPrompt('Nazkeeh Guard', 'tongkrongan')
   );
   assert.equal(typeof aiChatter.markModeSwitched, 'function');
+  assert.equal(typeof aiChatter.isHeavyRequest, 'function');
+  assert.equal(typeof aiChatter.getHeavyDeflectionReply, 'function');
+  assert.equal(aiChatter.isHeavyRequest('coba buatin gw kode buat malloc pake Assembly'), true);
+  assert.equal(aiChatter.isHeavyRequest('coba kelarin soal leetcode 3530 Directed Acyclic Graph'), true);
+  assert.equal(aiChatter.isHeavyRequest('x'.repeat(280)), true);
+  assert.equal(aiChatter.isHeavyRequest('ibu kota Swiss apa?'), false);
+  assert.equal(aiChatter.isHeavyRequest('bedanya RAM sama SSD?'), false);
+  assert.equal(aiChatter.isHeavyRequest('12 * 15 berapa?'), false);
+  assert.ok(aiChatter.getHeavyDeflectionReply('buatin kode malloc', 'tongkrongan').length > 0);
+  assert.ok(aiChatter.getHeavyDeflectionReply('write code in python', 'santai').length > 0);
+  aiChatter.resetUserAiQuota('g_q', 'u_q');
+  for (let i = 0; i < aiChatter.AI_USER_RATE_LIMIT; i += 1) {
+    assert.equal(aiChatter.consumeUserAiQuota('g_q', 'u_q', 100_000 + i * 100), true);
+  }
+  assert.equal(aiChatter.consumeUserAiQuota('g_q', 'u_q', 105_000), false, '7th per-user AI call inside 5m must be blocked');
+  assert.equal(aiChatter.consumeUserAiQuota('g_q', 'u_q', 405_000), true, 'Per-user AI quota must reset after 5m');
+  aiChatter.resetUserAiQuota('g_q', 'u_q');
   assert.ok(aiChatter.buildSystemPrompt('Nazkeeh Guard', 'santai').includes('STRICTLY FORBIDDEN words'));
   assert.ok(aiChatter.buildSystemPrompt('Nazkeeh Guard', 'tongkrongan').includes('ALWAYS use "gua" and "lu"'));
   assert.ok(generateMentionReply('<@123456789012345678> coba ngomong kasar', { mode: 'tongkrongan' }), 'tongkrongan fallback reply must exist');
@@ -677,7 +711,8 @@ async function runSmokeTest() {
   const pollJson = buildPollContainer({ question: 'Mabar?', options: ['Valo', 'MC'], votes: { u1: 0, u2: 1, u3: 0 } }).toJSON();
   assert.ok(JSON.stringify(pollJson).includes('67%'));
   assert.equal(buildPollButtons(['A', 'B', 'C']).components.length, 3);
-  assert.equal(buildMusicControlRow().components.length, 5);
+  assert.equal(buildMusicControlRow(false, 3).components.length, 5);
+  assert.equal(buildMusicControlRow(false, 1).components.length, 4);
   assert.equal(buildMusicQuickSelect().components.length, 1);
   const volOpts = buildMusicQuickSelect().toJSON().components[0].options.map((o) => o.value);
   assert.ok(volOpts.includes('vol_15') && volOpts.includes('vol_25'), 'Music presets must include 15% and 25%');
@@ -696,6 +731,28 @@ async function runSmokeTest() {
   const ms = createMinesweeper('u1', 3);
   const safeCell = [...Array(16).keys()].find((i) => !ms.mines.has(i));
   assert.equal(revealMinesweeper(ms.id, 'u1', safeCell).game.revealed.size >= 1, true);
+  const {
+    buildConnect4Payload,
+    buildHangmanPayload,
+    buildMinesweeperPayload,
+    buildNumberGuessPayload,
+    buildScramblePayload,
+    buildTicTacToePayload,
+    buildTriviaPayload,
+    buildTrueFalsePayload,
+    buildWyrPayload,
+    createConnect4,
+  } = require('../src/features/games');
+  assert.ok(buildConnect4Payload(createConnect4('u1', 'u2')).components.length >= 2);
+  assert.ok(buildMinesweeperPayload(createMinesweeper('u1', 4)).components.length >= 4);
+  assert.ok(buildTicTacToePayload(createTicTacToe('u1', 'u2')).components.length >= 3);
+  assert.ok(buildHangmanPayload(createHangman('u1', 't')).components.length >= 2);
+  assert.ok(buildScramblePayload(createScramble('u1', 't')).components.length >= 2);
+  assert.ok(buildTriviaPayload(createTrivia('u1', 'all', 't')).components.length >= 2);
+  assert.ok(buildTrueFalsePayload(createTrueFalse('u1', 't')).components.length >= 2);
+  assert.ok(buildNumberGuessPayload(createNumberGuess('u1')).components.length >= 2);
+  assert.ok(buildWyrPayload(createWyr('t')).components.length >= 2);
+
   const winners = pickUniqueWinners(['u1', 'u1', 'u2', 'u3'], 2);
   assert.equal(new Set(winners).size, 2);
 

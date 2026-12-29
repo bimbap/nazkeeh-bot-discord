@@ -38,7 +38,7 @@ module.exports = {
     .addSubcommand((sub) =>
       sub
         .setName('ai-toggle')
-        .setDescription('Enable or disable Gemini AI persona replies on mention/reply.')
+        .setDescription('Enable or disable AI persona replies on mention/reply.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('ON or OFF.').setRequired(true))
     )
     .addSubcommand((sub) =>
@@ -117,7 +117,7 @@ module.exports = {
       const enabled = interaction.options.getBoolean('enabled', true);
       await setAiChatterEnabled(guildId, enabled);
       invalidateChatterCache(guildId);
-      const keyNote = !config.geminiApiKey && enabled ? ' *(Note: `GEMINI_API_KEY` is not set yet; using rule-based fallback.)*' : '';
+      const keyNote = !config.geminiApiKey && enabled ? ' *(Note: AI backend is not configured yet; using built-in context fallback.)*' : '';
       await interaction.reply({
         content: `AI persona replies are now **${enabled ? 'ON' : 'OFF'}**.${keyNote}`,
         flags: EPHEMERAL,
@@ -194,9 +194,9 @@ module.exports = {
     const ambientOn = settings?.ambient_chatter_enabled !== false;
     const aiOn = settings?.ai_chatter_enabled !== false;
     const aiState = !config.geminiApiKey
-      ? '`NO API KEY`'
+      ? '`NOT CONFIGURED`'
       : aiOn
-        ? `\`ON\` (\`${config.geminiModel}\`)`
+        ? '`ON`'
         : '`OFF`';
     const personaMode = ['santai', 'campur'].includes(settings?.chatter_mode)
       ? settings.chatter_mode

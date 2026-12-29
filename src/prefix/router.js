@@ -149,7 +149,7 @@ async function handlePrefixCommand(message, settings) {
   }
 
   if (command === 'bot' || command === 'about') {
-    const allowedViews = new Set(['about', 'stats', 'features', 'changelog']);
+    const allowedViews = new Set(['about', 'stats', 'features']);
     const view = allowedViews.has((args[0] || '').toLowerCase()) ? args[0].toLowerCase() : 'about';
     const container = await buildBotContainer(client, guild, view);
     await message.reply({

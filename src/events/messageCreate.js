@@ -20,7 +20,7 @@ const {
   generateMentionReply,
   matchesAmbientGreeting,
 } = require('../social/persona');
-const { generateAiReply } = require('../social/aiChatter');
+const { generateAiReply, getHeavyDeflectionReply, isHeavyRequest } = require('../social/aiChatter');
 const { handlePrefixCommand } = require('../prefix/router');
 const { enforceAutomod } = require('../features/automod');
 const { handleCountingMessage } = require('../features/counting');
@@ -39,7 +39,7 @@ const ambientUserCooldowns = new Map();
 const ambientChannelCooldowns = new Map();
 
 const MAX_COOLDOWN_ENTRIES = 10000;
-const MENTION_COOLDOWN_MS = 4_000;
+const MENTION_COOLDOWN_MS = 6_000;
 const CUSTOM_REPLY_COOLDOWN_MS = 20_000;
 const AMBIENT_USER_COOLDOWN_MS = 12_000;
 const AMBIENT_CHANNEL_BURST_MS = 5_000;
@@ -122,7 +122,11 @@ async function handleChatter(message, now, settings) {
     const willCallAi = Boolean(config.geminiApiKey && settings?.ai_chatter_enabled !== false && stripped.length > 0);
     let replyText = null;
 
-    if (willCallAi) {
+    if (willCallAi && isHeavyRequest(stripped)) {
+      mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
+      pruneMap(mentionCooldowns, now, 5000);
+      replyText = getHeavyDeflectionReply(stripped, mode);
+    } else if (willCallAi) {
       mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
       pruneMap(mentionCooldowns, now, 5000);
       await message.channel.sendTyping().catch(() => {});

@@ -177,7 +177,7 @@ module.exports = {
           `**Ping:** \`${interaction.client.ws.ping}ms\` · **DB:** ${dbOk ? `\`ONLINE\` (\`${dbLatency}ms\`)` : '`OFFLINE`'}\n**Uptime:** \`${formatUptime(process.uptime())}\``,
           `**Memory** \`${memMb} MB\` · **Guilds** \`${interaction.client.guilds.cache.size}\`\n**Voice** ${voiceState}`,
         ],
-        footer: `Node.js ${process.version}`,
+        footer: guild.name,
       });
 
       await interaction.editReply(v2Payload({ container }));
