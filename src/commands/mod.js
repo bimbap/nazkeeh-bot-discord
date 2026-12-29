@@ -263,7 +263,7 @@ module.exports = {
     .addSubcommandGroup((group) =>
       group
         .setName('xp')
-        .setDescription('Adjust, set, or reset member XP.')
+        .setDescription('Adjust XP, run event XP boosts & reset daily claims.')
         .addSubcommand((sub) =>
           sub
             .setName('add')

@@ -243,17 +243,41 @@ function buildCategorySelect(visibleCategories, activeCategory, mode) {
   return new ActionRowBuilder().addComponents(select);
 }
 
-function buildCommandSelect(client, category, visibleEntries, activeCmdName) {
-  const options = visibleEntries.slice(0, 25).map((entry) => {
-    const cmd = client.commands.get(entry.name);
-    const desc = cmd?.data?.toJSON?.()?.description || 'Command details';
-    return {
-      label: `/${entry.name}`.slice(0, 100),
-      value: entry.name,
-      description: desc.slice(0, 100),
-      default: activeCmdName === entry.name,
-    };
-  });
+function expandCommandEntries(client, visibleEntries) {
+  const expanded = [];
+  for (const entry of visibleEntries) {
+    const json = client?.commands?.get(entry.name)?.data?.toJSON?.();
+    const groups = (json?.options || []).filter((o) => o.type === 2 && Array.isArray(o.options));
+    if (groups.length > 0) {
+      for (const grp of groups) {
+        expanded.push({
+          key: `${entry.name} ${grp.name}`,
+          cmdName: entry.name,
+          groupName: grp.name,
+          description: grp.description || json.description || 'Command group',
+          perm: entry.perm,
+        });
+      }
+    } else {
+      expanded.push({
+        key: entry.name,
+        cmdName: entry.name,
+        groupName: null,
+        description: json?.description || 'Command details',
+        perm: entry.perm,
+      });
+    }
+  }
+  return expanded;
+}
+
+function buildCommandSelect(client, category, expandedEntries, activeKey) {
+  const options = expandedEntries.slice(0, 25).map((entry) => ({
+    label: `/${entry.key}`.slice(0, 100),
+    value: entry.key,
+    description: entry.description.slice(0, 100),
+    default: activeKey === entry.key,
+  }));
   if (options.length === 0) return null;
 
   const select = new StringSelectMenuBuilder()
@@ -315,15 +339,16 @@ function buildHelpPayload(
   const visibleCats = getVisibleCategories(memberPermissions);
   const catMap = new Map(visibleCats.map((c) => [c.key, c]));
 
-  // Resolve command -> owning category if caller passed only command name
+  // Resolve command/group key -> owning category if caller passed only command/group name
   let resolvedCatKey = category;
-  let resolvedCmdName = command && command !== 'none' ? command : null;
-  if (resolvedCmdName && !catMap.has(resolvedCatKey)) {
+  let resolvedCmdKey = command && command !== 'none' ? String(command).trim() : null;
+  if (resolvedCmdKey && !catMap.has(resolvedCatKey)) {
+    const baseCmdName = resolvedCmdKey.split(' ')[0];
     const owner = visibleCats.find((c) =>
-      getVisibleCommandsInCategory(c, memberPermissions).some((e) => e.name === resolvedCmdName)
+      getVisibleCommandsInCategory(c, memberPermissions).some((e) => e.name === baseCmdName)
     );
     if (owner) resolvedCatKey = owner.key;
-    else resolvedCmdName = null;
+    else resolvedCmdKey = null;
   }
 
   const activeCat = catMap.get(resolvedCatKey) || null;
@@ -332,8 +357,13 @@ function buildHelpPayload(
   const visibleCmdEntries = activeCat
     ? getVisibleCommandsInCategory(activeCat, memberPermissions)
     : [];
-  if (resolvedCmdName && !visibleCmdEntries.some((e) => e.name === resolvedCmdName)) {
-    resolvedCmdName = null;
+  const expandedEntries = activeCat ? expandCommandEntries(client, visibleCmdEntries) : [];
+  if (
+    resolvedCmdKey &&
+    !expandedEntries.some((e) => e.key === resolvedCmdKey) &&
+    !visibleCmdEntries.some((e) => e.name === resolvedCmdKey)
+  ) {
+    resolvedCmdKey = null;
   }
 
   let header = '## Nazkeeh Guard — Help';
@@ -379,24 +409,39 @@ function buildHelpPayload(
     sections = [activeCat.description, body];
     footer = `Prefix: ${prefix}${pg.totalPages > 1 ? ` · Page ${pg.page + 1}/${pg.totalPages}` : ''}`;
     actionRows.push(buildCategorySelect(visibleCats, safeCatKey, safeMode));
-  } else if (resolvedCmdName) {
-    // SLASH COMMAND DETAIL VIEW (paginated subcommands or choices)
-    const cmdObj = client.commands.get(resolvedCmdName);
-    const json = cmdObj?.data?.toJSON?.() || { name: resolvedCmdName, description: '', options: [] };
+  } else if (resolvedCmdKey) {
+    // SLASH COMMAND OR GROUP DETAIL VIEW (paginated subcommands or choices)
+    const [baseName, groupFilter] = resolvedCmdKey.split(' ');
+    const cmdObj = client.commands.get(baseName);
+    const json = cmdObj?.data?.toJSON?.() || { name: baseName, description: '', options: [] };
     const opts = json.options || [];
+    const matchedGroup = groupFilter
+      ? opts.find((o) => o.type === 2 && o.name === groupFilter && Array.isArray(o.options))
+      : null;
+
     const subs = [];
-    for (const o of opts) {
-      if (o.type === 1) {
-        subs.push({ name: o.name, description: o.description });
-      } else if (o.type === 2 && Array.isArray(o.options)) {
-        for (const nested of o.options) {
-          if (nested.type === 1) {
-            subs.push({ name: `${o.name} ${nested.name}`, description: nested.description });
+    if (matchedGroup) {
+      for (const nested of matchedGroup.options) {
+        if (nested.type === 1) {
+          subs.push({ name: `${matchedGroup.name} ${nested.name}`, description: nested.description });
+        }
+      }
+    } else {
+      for (const o of opts) {
+        if (o.type === 1) {
+          subs.push({ name: o.name, description: o.description });
+        } else if (o.type === 2 && Array.isArray(o.options)) {
+          for (const nested of o.options) {
+            if (nested.type === 1) {
+              subs.push({ name: `${o.name} ${nested.name}`, description: nested.description });
+            }
           }
         }
       }
     }
-    const choiceOpt = opts.find((o) => o.type === 3 && Array.isArray(o.choices) && o.choices.length > 0);
+    const choiceOpt = !matchedGroup
+      ? opts.find((o) => o.type === 3 && Array.isArray(o.choices) && o.choices.length > 0)
+      : null;
 
     let items = [];
     let listTitle = 'Usage';
@@ -411,22 +456,22 @@ function buildHelpPayload(
     }
 
     pg = paginate(items, page);
-    header = `## /${json.name}`;
+    header = matchedGroup ? `## /${json.name} ${matchedGroup.name}` : `## /${json.name}`;
     sections = [
-      json.description || activeCat.description,
+      (matchedGroup ? matchedGroup.description : json.description) || activeCat.description,
       `**${listTitle}**\n${pg.slice.join('\n')}`,
     ];
     footer = `Click a slash command to run it.${pg.totalPages > 1 ? ` · Page ${pg.page + 1}/${pg.totalPages}` : ''}`;
     actionRows.push(buildCategorySelect(visibleCats, safeCatKey, safeMode));
-    const cmdRow = buildCommandSelect(client, activeCat, visibleCmdEntries, resolvedCmdName);
+    const cmdRow = buildCommandSelect(client, activeCat, expandedEntries, resolvedCmdKey);
     if (cmdRow) actionRows.push(cmdRow);
   } else {
-    // SLASH CATEGORY OVERVIEW
-    const items = visibleCmdEntries.map((entry) => {
-      const cmdObj = client.commands.get(entry.name);
-      const desc = cmdObj?.data?.toJSON?.()?.description || '';
-      return `${formatSlashMention(client, entry.name)} ${desc}`;
-    });
+    // SLASH CATEGORY OVERVIEW (expands subcommand groups as individual entries)
+    const items = expandedEntries.map((entry) =>
+      entry.groupName
+        ? `\`/${entry.key}\` ${entry.description}`
+        : `${formatSlashMention(client, entry.cmdName)} ${entry.description}`
+    );
     pg = paginate(items, page);
     header = `## ${activeCat.label}`;
     sections = [
@@ -435,7 +480,7 @@ function buildHelpPayload(
     ];
     footer = `Pick a command below for subcommands.${pg.totalPages > 1 ? ` · Page ${pg.page + 1}/${pg.totalPages}` : ''}`;
     actionRows.push(buildCategorySelect(visibleCats, safeCatKey, safeMode));
-    const cmdRow = buildCommandSelect(client, activeCat, visibleCmdEntries, null);
+    const cmdRow = buildCommandSelect(client, activeCat, expandedEntries, null);
     if (cmdRow) actionRows.push(cmdRow);
   }
 
@@ -443,7 +488,7 @@ function buildHelpPayload(
     buildControlRow({
       mode: safeMode,
       category: safeCatKey,
-      command: resolvedCmdName,
+      command: resolvedCmdKey,
       page: pg.page,
       totalPages: pg.totalPages,
     })
@@ -486,11 +531,21 @@ module.exports = {
     const visibleCats = getVisibleCategories(interaction.memberPermissions);
     const results = [];
     for (const cat of visibleCats) {
-      for (const entry of getVisibleCommandsInCategory(cat, interaction.memberPermissions)) {
-        if (!entry.name.includes(focused) && !cat.label.toLowerCase().includes(focused)) continue;
+      const entries = expandCommandEntries(
+        interaction.client,
+        getVisibleCommandsInCategory(cat, interaction.memberPermissions)
+      );
+      for (const entry of entries) {
+        if (
+          !entry.key.toLowerCase().includes(focused) &&
+          !entry.description.toLowerCase().includes(focused) &&
+          !cat.label.toLowerCase().includes(focused)
+        ) {
+          continue;
+        }
         results.push({
-          name: `/${entry.name} — ${cat.label}`.slice(0, 100),
-          value: entry.name,
+          name: `/${entry.key} — ${cat.label}`.slice(0, 100),
+          value: entry.key,
         });
         if (results.length >= 25) break;
       }

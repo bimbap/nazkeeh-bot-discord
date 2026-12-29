@@ -303,8 +303,32 @@ async function runSmokeTest() {
   });
   const modRows = modHelp.components.slice(1).map((r) => r.toJSON());
   assert.equal(modRows.length, 3, 'Command detail view must have Category select, Command select, and Control buttons');
-  assert.equal(modRows[2].components.length, 5, '/mod (34 grouped subs) must show Slash, Text, Prev, 1/5, Next');
+  assert.equal(modRows[2].components.length, 5, '/mod (37 grouped subs) must show Slash, Text, Prev, 1/5, Next');
   assert.equal(modRows[2].components[3].label, '1/5');
+
+  // v3.39.1: Moderation category expands /mod groups directly in /help dropdown & detail view
+  const modCatHelp = buildHelpPayload(mockClient, {
+    mode: 'slash',
+    category: 'moderation',
+    memberPermissions: new PermissionsBitField(PermissionsBitField.Flags.Administrator),
+  });
+  const modCatCmdRow = modCatHelp.components[2].toJSON().components[0];
+  const modCatVals = modCatCmdRow.options.map((o) => o.value);
+  assert.deepEqual(
+    modCatVals,
+    ['mod member', 'mod warn', 'mod channel', 'mod voice', 'mod xp', 'mod server', 'automod'],
+    'Moderation dropdown must expose each /mod group as its own category entry'
+  );
+  const modXpHelp = buildHelpPayload(mockClient, {
+    mode: 'slash',
+    category: 'moderation',
+    command: 'mod xp',
+    memberPermissions: new PermissionsBitField(PermissionsBitField.Flags.Administrator),
+  });
+  const modXpText = JSON.stringify(modXpHelp.components[0].toJSON());
+  assert.ok(modXpText.includes('## /mod xp'), 'Group detail header must render ## /mod xp');
+  assert.ok(modXpText.includes('boost') && modXpText.includes('daily-reset'), 'Group detail must list boost & daily-reset');
+  assert.equal(modXpHelp.components[3].toJSON().components.length, 2, '/mod xp (7 subs) fits on 1 page without Prev/Next');
   const textHelp = buildHelpPayload(mockClient, {
     mode: 'text',
     category: 'music',
