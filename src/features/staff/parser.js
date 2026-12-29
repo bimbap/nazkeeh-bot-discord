@@ -60,8 +60,16 @@ const COLOR_MAP = {
   abu: '#747F8D', grey: '#747F8D', gray: '#747F8D',
 };
 
-function isStaffOrderTrigger(strippedText) {
+function isExplicitStaffTrigger(strippedText) {
   return /\bperintah(?:in|kan)?\b/i.test(String(strippedText || ''));
+}
+
+function isSoftStaffTrigger(strippedText) {
+  return /\b(?:minta\s+)?tolong(?:in)?\b/i.test(String(strippedText || ''));
+}
+
+function isStaffOrderTrigger(strippedText) {
+  return isExplicitStaffTrigger(strippedText) || isSoftStaffTrigger(strippedText);
 }
 
 function isStaffMember(member) {
@@ -110,7 +118,7 @@ function stripOrderLead(text) {
   return String(text || '')
     .replace(/<@!?\d+>/g, ' ')
     .trim()
-    .replace(/^(?:(?:eh|oi|woi|bro|min|tolong|gua|gue|gw|aku|saya|coba|gas|langsung)\s+)*perintah(?:in|kan)?\s+(?:(?:lu|elu|kamu|bot|anda)\s+)?(?:(?:buat(?!\s+(?:role|channel|ch|vc|voice|kategori|category|forum|stage)\b)|untuk|supaya|agar|tolong|langsung)\s+)?/i, '')
+    .replace(/^(?:(?:eh|oi|woi|bro|min|tolong|gua|gue|gw|aku|saya|coba|gas|langsung|minta)\s+)*(?:perintah(?:in|kan)?|tolong(?:in)?)\s+(?:(?:dong|ya|deh|lu|elu|kamu|bot|anda)\s+)*(?:(?:buat(?!\s+(?:role|channel|ch|vc|voice|kategori|category|forum|stage)\b)|untuk|supaya|agar|tolong|langsung)\s+)?/i, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -197,17 +205,24 @@ function resolveGuildChannel(guild, idOrName, preferredTypes = null, { message =
   if (!idOrName) return null;
   const raw = String(idOrName).trim();
   const idMatch = raw.match(/<#(\d{17,20})>/) || raw.match(/^(\d{17,20})$/);
-  if (idMatch) return guild?.channels?.cache?.get(idMatch[1]) || null;
+  if (idMatch) {
+    const byId = guild?.channels?.cache?.get(idMatch[1]) || null;
+    if (byId && (!preferredTypes || preferredTypes.includes(byId.type))) return byId;
+    if (raw.match(/^<#(\d{17,20})>$/) || raw.match(/^(\d{17,20})$/)) return null;
+  }
+
+  const scrubbed = raw.replace(/<#\d{17,20}>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!scrubbed) return null;
 
   const isVoiceQuery = Array.isArray(preferredTypes)
     && preferredTypes.every((t) => t === ChannelType.GuildVoice || t === ChannelType.GuildStageVoice);
-  if (isHereAlias(raw) || isHereAlias(cleanChannelQuery(raw))) {
+  if (isHereAlias(scrubbed) || isHereAlias(cleanChannelQuery(scrubbed))) {
     if (isVoiceQuery) return message?.member?.voice?.channel || null;
     return message?.channel || message?.member?.voice?.channel || null;
   }
 
   if (!guild?.channels?.cache) return null;
-  const cleaned = cleanChannelQuery(raw);
+  const cleaned = cleanChannelQuery(scrubbed);
   const query = normalizeSearchName(cleaned);
   if (!query) return null;
 
@@ -494,10 +509,19 @@ function parseStaffOrderLocal(rawText, message = null) {
   // 5. Channel CRUD
   if (/\b(?:buat|bikin|create|tambah)\s+(?:channel|ch|vc|voice|kategori|category|forum|stage)\b/i.test(cmd)) {
     const channelType = detectChannelType(cmd);
-    const parentMatch = cmd.match(/\b(?:di\s+kategori|di\s+category|under|dalam\s+kategori)\s+(.+)$/i);
+    const cloneClauseRe = /(?:\bdengan\s+)?\b(?:akses|izin|perm|permissions?)\s+(?:yang\s+)?(?:sama\s+)?(?:kaya|kayak|seperti|dari|like|from)\s+(.+?)(?=\s+(?:di\s+(?:kategori|category)|under|dalam\s+kategori|di\s+bawah\s+kategori)\b|$)|\bcopy\s+(?:akses|izin|perm|permissions?)\s+(?:dari|from)\s+(.+?)(?=\s+(?:di\s+(?:kategori|category)|under|dalam\s+kategori|di\s+bawah\s+kategori)\b|$)/i;
+    const cloneMatch = cmd.match(cloneClauseRe);
+    const clonePermissionsFromRef = (cloneMatch?.[1] || cloneMatch?.[2] || '').trim() || null;
+
+    const parentClauseRe = /\b(?:di\s+kategori|di\s+category|under|dalam\s+kategori|di\s+bawah\s+kategori)\s+(.+?)(?=\s+(?:(?:dengan\s+)?(?:akses|izin|perm|permissions?)\b|copy\s+(?:akses|izin|perm|permissions?)\b|sama\s+(?:kaya|kayak|seperti)\b)|$)/i;
+    const parentMatch = cmd.match(parentClauseRe);
+    const parentRef = parentMatch ? parentMatch[1].trim() : null;
+
     const name = cmd
-      .replace(/^.*?\b(?:buat|bikin|create|tambah)\s+(?:channel|ch|vc|voice|kategori|category|forum|stage)(?:\s+(?:text|voice|vc|suara|baru))?\b\s*/i, '')
-      .replace(/\b(?:di\s+kategori|di\s+category|under|dalam\s+kategori)\s+.+$/i, ' ')
+      .replace(/^.*?\b(?:buat|bikin|create|tambah)\s+(?:channel|ch|vc|voice|kategori|category|forum|stage)(?:\s+(?:text|voice|vc|suara|lagi|baru))*\b\s*/i, '')
+      .replace(/^(?:(?:yang|dengan)\s+)?(?:nama(?:nya)?|bernama|titled?|named)\s*[:=-]?\s*/i, '')
+      .replace(cloneClauseRe, ' ')
+      .replace(parentClauseRe, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .replace(/^["'#]+|["']+$/g, '');
@@ -506,7 +530,8 @@ function parseStaffOrderLocal(rawText, message = null) {
         action: 'channel_create',
         name: name.slice(0, 95),
         channelType,
-        parentRef: parentMatch ? parentMatch[1].trim() : null,
+        parentRef,
+        clonePermissionsFromRef,
       };
     }
   }
@@ -584,17 +609,36 @@ function parseStaffOrderLocal(rawText, message = null) {
   if (/\b(?:skip|next)\s*(?:lagu|music|musik|track)?\b/i.test(cmd)) return { action: 'music_skip' };
   if (/\b(?:pause|resume|jeda)\s*(?:lagu|music|musik)?\b/i.test(cmd)) return { action: 'music_pause' };
   if (/\b(?:stop)\s+(?:lagu|music|musik)\b/i.test(cmd)) return { action: 'music_stop' };
+  if (/\b(?:keluar|leave|dc|disconnect)\s+(?:dari\s+)?(?:vc|voice)\b/i.test(cmd)) return { action: 'music_leave' };
+  if (/\b(?:masuk|join)\s+(?:ke\s+)?(?:vc|voice)(?:\s+(.+))?$/i.test(cmd)) {
+    const jm = cmd.match(/\b(?:masuk|join)\s+(?:ke\s+)?(?:vc|voice)(?:\s+(.+))?$/i);
+    return { action: 'music_join', voiceChannelRef: jm?.[1]?.trim() || null };
+  }
   if (/\b(?:volume|vol)\s+(\d{1,3})/i.test(cmd)) {
     const vm = cmd.match(/\b(?:volume|vol)\s+(\d{1,3})/i);
     return { action: 'music_volume', percent: Math.min(150, Math.max(1, Number.parseInt(vm[1], 10))) };
   }
   if (/\b(?:setel|putar|play)\s+(?:lagu|musik|music)?\s*(.+)$/i.test(cmd)) {
     const pm = cmd.match(/\b(?:setel|putar|play)\s+(?:lagu|musik|music)?\s*(.+)$/i);
-    if (pm?.[1]) return { action: 'music_play', query: pm[1].trim().slice(0, 200) };
+    let rawQuery = pm?.[1]?.trim() || '';
+    let voiceChannelRef = null;
+    const vcSuffix = rawQuery.match(/(?:\s+(?:di|ke|in)\s+(?:(?:vc|voice|channel)\s+)?(<#\d{17,20}>)|\s+(?:di|ke|in)\s+(?:vc|voice|voice\s+channel)\s+(.+?))$/i);
+    if (vcSuffix) {
+      voiceChannelRef = (vcSuffix[1] || vcSuffix[2] || '').trim() || null;
+      rawQuery = rawQuery.slice(0, vcSuffix.index).trim();
+    }
+    if (rawQuery) return { action: 'music_play', query: rawQuery.slice(0, 200), voiceChannelRef };
   }
   if (/\b(?:tts|ngomong\s+di\s+vc|baca(?:in)?\s+di\s+vc)\s+(.+)$/i.test(cmd)) {
     const tm = cmd.match(/\b(?:tts|ngomong\s+di\s+vc|baca(?:in)?\s+di\s+vc)\s+(.+)$/i);
-    if (tm?.[1]) return { action: 'tts_say', text: tm[1].trim().slice(0, 250) };
+    let text = tm?.[1]?.trim() || '';
+    let voiceChannelRef = null;
+    const vcSuffix = text.match(/(?:\s+(?:di|ke|in)\s+(?:vc|voice|voice\s+channel)\s+(.+?))$/i);
+    if (vcSuffix) {
+      voiceChannelRef = vcSuffix[1].trim() || null;
+      text = text.slice(0, vcSuffix.index).trim();
+    }
+    if (text) return { action: 'tts_say', text: text.slice(0, 250), voiceChannelRef };
   }
 
   // 10. Announce & Say
@@ -739,8 +783,8 @@ async function parseStaffOrderWithAi(rawText, message) {
     '- giveaway_end / giveaway_reroll: { messageId }',
     '- voice_move: { moveAll, targetUserId, targetUserIds[], sourceChannelRef, destChannelRef }',
     '- voice_kick / voice_mute / voice_unmute / voice_deafen / voice_undeafen: { targetUserId, targetUserIds[], reason }',
-    '- channel_create: { name, channelType ("text"|"voice"|"category"|"announcement"|"forum"|"stage"), parentRef }',
-    '- channel_edit: { channelRef, newName, topic, slowmodeSec, userLimit, parentRef }',
+    '- channel_create: { name, channelType ("text"|"voice"|"category"|"announcement"|"forum"|"stage"), parentRef, clonePermissionsFromRef }',
+    '- channel_edit: { channelRef, newName, topic, slowmodeSec, userLimit, parentRef, clonePermissionsFromRef }',
     '- channel_delete: { channelRef }',
     '- role_create: { name, color, hoist, mentionable }',
     '- role_edit: { roleRef, newName, color, hoist, mentionable }',
@@ -756,7 +800,7 @@ async function parseStaffOrderWithAi(rawText, message) {
     '- logs_set: { category, channelId } | logs_toggle: { category, enabled } | logs_ignore: { channelId }',
     '- chatter_mode: { mode ("tongkrongan"|"santai"|"campur") } | chatter_toggle / chatter_ai_toggle: { enabled }',
     '- prefix_set: { prefix } | tag_set: { name, content } | tag_delete: { name } | reminder_create: { durationMinutes, message }',
-    '- music_play: { query } | music_volume: { percent } | music_pause/skip/stop/join/leave: {} | tts_say: { text }',
+    '- music_play: { query, voiceChannelRef } | music_join: { voiceChannelRef } | music_volume: { percent } | music_pause/skip/stop/leave: {} | tts_say: { text, voiceChannelRef }',
     `LIVE CONTEXT:`,
     `- Bot ID (ignore): ${botId}`,
     `- Caller: ${callerName} (ID: ${callerId}) | Caller current VC: ${callerVc}`,
@@ -817,6 +861,8 @@ async function parseStaffOrderWithAi(rawText, message) {
 
 module.exports = {
   SUPPORTED_STAFF_ACTIONS,
+  isExplicitStaffTrigger,
+  isSoftStaffTrigger,
   isStaffOrderTrigger,
   isStaffMember,
   normalizeSearchName,

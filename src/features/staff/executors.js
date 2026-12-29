@@ -39,13 +39,17 @@ const { markModeSwitched } = require('../../social/aiChatter');
 const { invalidateChatterCache } = require('../../social/cache');
 const {
   enqueue,
+  getQueue,
   joinVoice,
   leaveVoice,
+  setNowPlayingMessage,
   setVolume,
   skip,
   stop,
+  syncNowPlayingMessage,
   togglePause,
 } = require('../../music/manager');
+const { buildLiveNowPlayingPayload } = require('../musicUi');
 const { speakInVoice } = require('../tts');
 const { checkModHierarchy } = require('../../utils/permissions');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../../ui/v2');
@@ -180,7 +184,7 @@ async function executeStaffOrder(message, parsed, context = {}) {
   if (action === 'help') {
     const container = buildContainer({
       color: COLORS.BRAND,
-      header: '## Staff Core Commands (`@Bot perintah`)',
+      header: '## Staff Core Commands (`@Bot perintah` / `@Bot tolong`)',
       sections: [
         '**Moderation:** `warn`, `warn list/clear`, `timeout`, `untimeout`, `kick`, `softban`, `tempban`, `ban` *(confirm)*, `unban`, `purge`, `slowmode`, `lock`/`unlock`, `nick`',
         '**Voice Mod:** `pindahin @user ke #VC`, `pindahin semua di #VC1 ke #VC2`, `kick vc @user`, `mute/unmute vc @user`, `deafen/undeafen @user`',
@@ -302,29 +306,51 @@ async function executeStaffOrder(message, parsed, context = {}) {
   // --- Channel CRUD ---
   if (action === 'channel_create') {
     const deny = requirePerm(PermissionFlagsBits.ManageChannels, 'Manage Channels');
-    if (deny) return message.reply(buildResultPayload('Permission Denied', deny, COLORS.DANGER));
+    if (deny) return respond('Permission Denied', deny, COLORS.DANGER);
     const type = normalizeChannelType(parsed.channelType);
-    const parent = parsed.parentRef ? resolveGuildChannel(guild, parsed.parentRef, [ChannelType.GuildCategory]) : null;
+    const parentCandidate = parsed.parentRef
+      ? resolveGuildChannel(guild, parsed.parentRef, [ChannelType.GuildCategory], { message })
+      : null;
+    const parent = parentCandidate?.type === ChannelType.GuildCategory ? parentCandidate : null;
     const rawName = String(parsed.name || '').trim().slice(0, 95);
     const name = type === ChannelType.GuildText || type === ChannelType.GuildAnnouncement
       ? rawName.toLowerCase().replace(/\s+/g, '-')
       : rawName;
-    if (!name) return message.reply(buildResultPayload('Invalid Name', 'Nama channel nggak boleh kosong.', COLORS.WARNING));
+    if (!name) return respond('Invalid Name', 'Nama channel nggak boleh kosong.', COLORS.WARNING);
+
+    let permissionOverwrites;
+    let clonedFrom = null;
+    if (parsed.clonePermissionsFromRef) {
+      const sourceCh = resolveGuildChannel(guild, parsed.clonePermissionsFromRef, null, { message });
+      if (sourceCh?.permissionOverwrites?.cache) {
+        permissionOverwrites = [...sourceCh.permissionOverwrites.cache.values()].map((ow) => ({
+          id: ow.id,
+          type: ow.type,
+          allow: ow.allow.bitfield,
+          deny: ow.deny.bitfield,
+        }));
+        clonedFrom = sourceCh;
+      }
+    }
+
     const created = await guild.channels.create({
       name,
       type,
       parent: parent?.id || undefined,
+      permissionOverwrites,
       reason: `Created by ${message.author.tag}`,
     });
     if (context.state) context.state.lastCreatedChannelId = created.id;
-    return respond('Channel Created', `Channel <#${created.id}> (\`${created.name}\`) berhasil dibuat${parent ? ` di kategori **${parent.name}**` : ''}.`);
+    const parentNote = parent ? ` di kategori **${parent.name}**` : '';
+    const cloneNote = clonedFrom ? ` · Akses disalin dari <#${clonedFrom.id}>` : '';
+    return respond('Channel Created', `Channel <#${created.id}> (\`${created.name}\`) berhasil dibuat${parentNote}${cloneNote}.`);
   }
 
   if (action === 'channel_edit') {
     const deny = requirePerm(PermissionFlagsBits.ManageChannels, 'Manage Channels');
-    if (deny) return message.reply(buildResultPayload('Permission Denied', deny, COLORS.DANGER));
-    const ch = resolveGuildChannel(guild, parsed.channelRef || message.channel.id);
-    if (!ch) return message.reply(buildResultPayload('Channel Not Found', 'Channel nggak ditemukan.', COLORS.WARNING));
+    if (deny) return respond('Permission Denied', deny, COLORS.DANGER);
+    const ch = resolveGuildChannel(guild, parsed.channelRef || message.channel.id, null, { message });
+    if (!ch) return respond('Channel Not Found', 'Channel nggak ditemukan.', COLORS.WARNING);
     const patch = {};
     const changes = [];
     if (parsed.newName) {
@@ -344,15 +370,30 @@ async function executeStaffOrder(message, parsed, context = {}) {
       changes.push(`User limit → \`${patch.userLimit}\``);
     }
     if (parsed.parentRef) {
-      const parent = resolveGuildChannel(guild, parsed.parentRef, [ChannelType.GuildCategory]);
-      if (parent) {
-        patch.parent = parent.id;
-        changes.push(`Category → **${parent.name}**`);
+      const parentCandidate = resolveGuildChannel(guild, parsed.parentRef, [ChannelType.GuildCategory], { message });
+      if (parentCandidate?.type === ChannelType.GuildCategory) {
+        patch.parent = parentCandidate.id;
+        changes.push(`Category → **${parentCandidate.name}**`);
       }
     }
-    if (changes.length === 0) return message.reply(buildResultPayload('Nothing To Edit', 'Sebut perubahan channel (nama/topik/slowmode/limit/kategori).', COLORS.WARNING));
-    await ch.edit(patch, `Edited by ${message.author.tag}`);
-    return message.reply(buildResultPayload('Channel Updated', `Channel <#${ch.id}>:\n• ${changes.join('\n• ')}`));
+    let clonedFrom = null;
+    if (parsed.clonePermissionsFromRef && ch.permissionOverwrites?.set) {
+      const sourceCh = resolveGuildChannel(guild, parsed.clonePermissionsFromRef, null, { message });
+      if (sourceCh?.permissionOverwrites?.cache) {
+        const overwrites = [...sourceCh.permissionOverwrites.cache.values()].map((ow) => ({
+          id: ow.id,
+          type: ow.type,
+          allow: ow.allow.bitfield,
+          deny: ow.deny.bitfield,
+        }));
+        await ch.permissionOverwrites.set(overwrites, `Permissions cloned by ${message.author.tag}`);
+        clonedFrom = sourceCh;
+        changes.push(`Akses disalin dari <#${sourceCh.id}>`);
+      }
+    }
+    if (changes.length === 0) return respond('Nothing To Edit', 'Sebut perubahan channel (nama/topik/slowmode/limit/kategori/akses).', COLORS.WARNING);
+    if (Object.keys(patch).length > 0) await ch.edit(patch, `Edited by ${message.author.tag}`);
+    return respond('Channel Updated', `Channel <#${ch.id}>:\n• ${changes.join('\n• ')}`);
   }
 
   if (action === 'channel_delete') {
@@ -591,38 +632,84 @@ async function executeStaffOrder(message, parsed, context = {}) {
   }
 
   // --- Music & TTS ---
-  if (action === 'music_join') {
-    if (!actor.voice?.channel) return message.reply(buildResultPayload('Join VC First', 'Masuk voice channel dulu ya.', COLORS.WARNING));
-    await joinVoice({ guild, voiceChannel: actor.voice.channel, textChannel: message.channel });
-    return message.reply(buildResultPayload('Joined Voice', `Masuk ke <#${actor.voice.channel.id}>.`));
+  if (action === 'music_join' || action === 'music_play' || action === 'tts_say') {
+    const voiceTypes = [ChannelType.GuildVoice, ChannelType.GuildStageVoice];
+    const targetVc = parsed.voiceChannelRef
+      ? resolveGuildChannel(guild, parsed.voiceChannelRef, voiceTypes, { message })
+      : actor.voice?.channel;
+    if (parsed.voiceChannelRef && !targetVc) {
+      const available = listVoiceChannelNames(guild, 6);
+      const hint = available ? `\n**VC tersedia:** ${available}` : '';
+      return respond('Voice Channel Not Found', `Channel voice \`${parsed.voiceChannelRef}\` nggak ditemukan.${hint}`, COLORS.WARNING);
+    }
+    if (!targetVc) {
+      return respond('Join VC First', 'Masuk voice channel dulu atau sebut nama VC-nya ya.', COLORS.WARNING);
+    }
+
+    if (action === 'music_join') {
+      const res = await joinVoice(guild, targetVc, message.channel);
+      if (!res?.ok) return respond('Join Failed', res?.error || 'Gagal masuk voice channel.', COLORS.WARNING);
+      return respond('Joined Voice', res.alreadyConnected ? `Sudah di <#${targetVc.id}>.` : `Masuk ke <#${targetVc.id}>.`);
+    }
+
+    if (action === 'music_play') {
+      const query = String(parsed.query || '').trim();
+      if (!query) return respond('Query Missing', 'Sebut judul atau URL lagu yang mau disetel.', COLORS.WARNING);
+      const result = await enqueue(guild, targetVc, message.channel, query, message.author.tag);
+      const queue = getQueue(guild.id);
+      if (context.collect) {
+        return respond('Queued Music', result.startedImmediately ? `Playing **${result.track.title}** di <#${targetVc.id}>.` : `Queued \`#${result.position}\` — **${result.track.title}**.`);
+      }
+      const paused = queue?.player?.state?.status === 'paused';
+      const payload = buildLiveNowPlayingPayload({
+        queue,
+        guild,
+        paused,
+        addedTrack: result.startedImmediately ? null : result.track,
+        addedPosition: result.position,
+        addedCount: result.addedCount || 1,
+        playlistName: result.playlistName || null,
+      });
+      if (queue?.persistentCardMessage) {
+        await syncNowPlayingMessage(guild.id, payload);
+        return respond(
+          'Queued Music',
+          (result.addedCount || 1) > 1
+            ? `Queued \`${result.addedCount}\` track(s) from **${result.playlistName || 'Playlist'}** di <#${queue.persistentCardMessage.channelId}>.`
+            : result.startedImmediately
+              ? `Now playing **${result.track.title}** di <#${targetVc.id}>.`
+              : `Queued \`#${result.position}\` — **${result.track.title}**.`
+        );
+      }
+      const sent = await message.reply({ ...payload, allowedMentions: { repliedUser: false } }).catch(() => null);
+      if (sent) setNowPlayingMessage(guild.id, sent);
+      return sent;
+    }
+
+    const text = String(parsed.text || '').trim();
+    const res = await speakInVoice({ guild, voiceChannel: targetVc, text });
+    if (!res?.ok) return respond('TTS Failed', res?.error || 'Gagal memutar TTS.', COLORS.WARNING);
+    return respond('TTS Spoken', res.deferred ? `Diantrekan setelah musik selesai (queue \`#${res.queued}\`).` : `Membacakan di <#${targetVc.id}>.`);
   }
   if (action === 'music_leave' || action === 'music_stop') {
     if (action === 'music_stop') stop(guild.id);
     await leaveVoice(guild.id);
-    return message.reply(buildResultPayload('Left Voice', 'Keluar dari voice channel.'));
+    return respond('Left Voice', 'Keluar dari voice channel.');
   }
   if (action === 'music_skip') {
     const res = skip(guild.id);
-    return message.reply(buildResultPayload('Music Skip', res ? 'Lagu di-skip.' : 'Nggak ada lagu aktif.', res ? COLORS.SUCCESS : COLORS.WARNING));
+    return respond('Music Skip', res ? 'Lagu di-skip.' : 'Nggak ada lagu aktif.', res ? COLORS.SUCCESS : COLORS.WARNING);
   }
   if (action === 'music_pause') {
     const res = togglePause(guild.id);
-    return message.reply(buildResultPayload('Music Playback', res === null ? 'Nggak ada lagu aktif.' : res ? 'Playback di-pause.' : 'Playback dilanjutkan.'));
+    const label = res === 'paused' ? 'Playback di-pause.' : res === 'resumed' ? 'Playback dilanjutkan.' : 'Nggak ada lagu aktif.';
+    return respond('Music Playback', label, res === null ? COLORS.WARNING : COLORS.SUCCESS);
   }
   if (action === 'music_volume') {
     const vol = Math.min(150, Math.max(1, Math.floor(Number(parsed.percent) || 50)));
-    setVolume(guild.id, vol);
-    return message.reply(buildResultPayload('Volume Updated', `Volume diset ke \`${vol}%\`.`));
-  }
-  if (action === 'music_play') {
-    if (!actor.voice?.channel) return message.reply(buildResultPayload('Join VC First', 'Masuk voice channel dulu buat nyetel musik.', COLORS.WARNING));
-    await enqueue({ guild, voiceChannel: actor.voice.channel, textChannel: message.channel, query: String(parsed.query || '').trim(), requestedBy: message.author.username });
-    return message.reply(buildResultPayload('Queued Music', `Mencari & memutar: **${String(parsed.query || '').slice(0, 100)}**`));
-  }
-  if (action === 'tts_say') {
-    if (!actor.voice?.channel) return message.reply(buildResultPayload('Join VC First', 'Masuk voice channel dulu buat TTS.', COLORS.WARNING));
-    await speakInVoice({ guild, voiceChannel: actor.voice.channel, textChannel: message.channel, text: String(parsed.text || '').trim() });
-    return message.reply(buildResultPayload('TTS Spoken', `Membacakan di <#${actor.voice.channel.id}>.`));
+    const applied = setVolume(guild.id, vol);
+    if (applied === null) return respond('Volume Failed', 'Nggak ada musik aktif.', COLORS.WARNING);
+    return respond('Volume Updated', `Volume diset ke \`${applied}%\`.`);
   }
 
   // --- Unban by User ID ---

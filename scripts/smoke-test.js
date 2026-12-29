@@ -787,6 +787,40 @@ async function runSmokeTest() {
   assert.equal((await staffCmds.resolveGuildMember(mockGuildForResolve, 'caller', mockMsgForResolve))?.id, '777777777777777777');
   assert.equal((await staffCmds.resolveGuildMember(mockGuildForResolve, 'self', mockMsgForResolve))?.id, '777777777777777777');
   assert.equal((await staffCmds.resolveGuildMember(mockGuildForResolve, 'dia', mockMsgForResolve))?.id, '888888888888888888');
+  assert.equal(staffCmds.isStaffOrderTrigger('tolong tarik gua ke event'), true);
+  assert.equal(staffCmds.isSoftStaffTrigger('tolong tarik gua ke event'), true);
+  assert.equal(staffCmds.isExplicitStaffTrigger('tolong tarik gua ke event'), false);
+  const softMove = staffCmds.parseStaffOrderLocal(
+    '<@999999999999999999> tolong tarik gua ke event',
+    { client: { user: { id: '999999999999999999' } }, author: { id: '777777777777777777' } }
+  );
+  assert.equal(softMove?.action, 'voice_move');
+  assert.equal(softMove?.targetUserRef, 'gua');
+  assert.equal(softMove?.destChannelRef, 'event');
+  const chCloneOrder = staffCmds.parseStaffOrderLocal(
+    '<@999999999999999999> gua perintah lu buat channel lagi dengan nama 🖨️୨-log-nazkeeh-୧ di category Community staff dengan akses yang sama kaya <#600000000000000001>',
+    { client: { user: { id: '999999999999999999' } } }
+  );
+  assert.equal(chCloneOrder?.action, 'channel_create');
+  assert.equal(chCloneOrder?.name, '🖨️୨-log-nazkeeh-୧');
+  assert.equal(chCloneOrder?.parentRef, 'Community staff');
+  assert.equal(chCloneOrder?.clonePermissionsFromRef, '<#600000000000000001>');
+  const mockTextLogCh = { id: '600000000000000001', name: 'log', type: 0 };
+  const mockStaffCat = { id: '600000000000000002', name: 'Community staff', type: 4 };
+  const mockCatGuild = {
+    channels: { cache: new Map([[mockTextLogCh.id, mockTextLogCh], [mockStaffCat.id, mockStaffCat]]) },
+  };
+  assert.equal(
+    staffCmds.resolveGuildChannel(mockCatGuild, 'Community staff <#600000000000000001>', [4])?.id,
+    mockStaffCat.id
+  );
+  const musicVcOrder = staffCmds.parseStaffOrderLocal(
+    '<@999999999999999999> gua perintah lu setel musik https://www.youtube.com/watch?v=PkiIPzG37vQ di vc event',
+    { client: { user: { id: '999999999999999999' } } }
+  );
+  assert.equal(musicVcOrder?.action, 'music_play');
+  assert.equal(musicVcOrder?.query, 'https://www.youtube.com/watch?v=PkiIPzG37vQ');
+  assert.equal(musicVcOrder?.voiceChannelRef, 'event');
   assert.equal(staffCmds.isStaffMember({ permissions: new PermissionsBitField() }), false);
   assert.equal(staffCmds.isStaffMember({ permissions: new PermissionsBitField(PermissionsBitField.Flags.ManageGuild) }), true);
 

@@ -4,6 +4,8 @@ const { config } = require('../config');
 const { COLORS } = require('../ui/v2');
 const {
   SUPPORTED_STAFF_ACTIONS,
+  isExplicitStaffTrigger,
+  isSoftStaffTrigger,
   isStaffMember,
   isStaffOrderTrigger,
   normalizeSearchName,
@@ -23,10 +25,12 @@ const {
   handleStaffOrderButton,
 } = require('./staff/executors');
 
-async function handleStaffOrderMessage(message) {
+async function handleStaffOrderMessage(message, stripped = null) {
+  const explicit = isExplicitStaffTrigger(stripped || message.content);
   if (!isStaffMember(message.member)) {
+    if (!explicit) return false;
     await message.reply({
-      content: 'Fitur `@Bot perintah` khusus buat staff server ya',
+      content: 'Fitur `@Bot perintah` / `@Bot tolong` khusus buat staff server ya',
       allowedMentions: { parse: [], repliedUser: true },
     }).catch(() => {});
     return true;
@@ -39,10 +43,11 @@ async function handleStaffOrderMessage(message) {
   }
 
   if (!parsed) {
+    if (!explicit) return false;
     await message.reply(
       buildResultPayload(
         'Perintah Belum Jelas',
-        'Kirim `@Bot perintah list` untuk lihat semua aksi, atau contoh:\n• `@Bot perintah pindahin @user ke #AFK`\n• `@Bot perintah buat role VIP warna emas hoist`\n• `@Bot perintah align role @VIP di atas @Member`\n• `@Bot perintah buat channel voice Mabar`\n• `@Bot perintah tempban @user 1 hari alasan raid`',
+        'Kirim `@Bot perintah list` untuk lihat semua aksi, atau contoh:\n• `@Bot tolong tarik gua ke event`\n• `@Bot perintah buat role VIP warna emas hoist`\n• `@Bot perintah align role @VIP di atas @Member`\n• `@Bot tolong buat channel voice Mabar`\n• `@Bot perintah tempban @user 1 hari alasan raid`',
         COLORS.WARNING
       )
     ).catch(() => {});
@@ -63,6 +68,8 @@ async function handleStaffOrderMessage(message) {
 
 module.exports = {
   SUPPORTED_STAFF_ACTIONS,
+  isExplicitStaffTrigger,
+  isSoftStaffTrigger,
   isStaffOrderTrigger,
   isStaffMember,
   normalizeSearchName,

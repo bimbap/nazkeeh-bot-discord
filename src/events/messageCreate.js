@@ -126,8 +126,8 @@ async function handleChatter(message, now, settings) {
       : 0;
     const stripped = String(message.content || '').replace(/<@!?\d+>/g, '').trim();
     if (isDirectMention && isStaffOrderTrigger(stripped)) {
-      await handleStaffOrderMessage(message, stripped);
-      return;
+      const handled = await handleStaffOrderMessage(message, stripped);
+      if (handled) return;
     }
     const isStaff = Boolean(
       message.member?.permissions?.has(PermissionFlagsBits.ManageGuild) ||
