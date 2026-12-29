@@ -36,7 +36,7 @@ const { handleStaffOrderMessage, isStaffOrderTrigger } = require('../features/st
 const { isLogChannelOrIgnored, logHoneypotTrigger, logModAction } = require('../features/auditLog');
 const { cacheMessage } = require('../features/messageCache');
 const { processHighlights, recordChannelActivity } = require('../features/highlights');
-const { renderLevelUpCard } = require('../features/levelUpCard');
+const { pickLevelRingHex, renderLevelUpCard } = require('../features/levelUpCard');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
 const xpCooldowns = new Map();
@@ -289,10 +289,11 @@ async function announceLevelUpIfNeeded(message, result, settings = null) {
     }
   }
 
-  const accentHex =
-    message.member?.displayHexColor && message.member.displayHexColor !== '#000000'
-      ? message.member.displayHexColor
-      : '#F0B232';
+  const accentHex = pickLevelRingHex({
+    roleHex: message.member?.displayHexColor,
+    userId: message.author.id,
+    level: result.level,
+  });
   const cardBuf = await renderLevelUpCard({
     avatarUrl: message.author.displayAvatarURL({ extension: 'png', size: 128 }),
     level: result.level,

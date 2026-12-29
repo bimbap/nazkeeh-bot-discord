@@ -16,6 +16,7 @@ const {
   parseNaturalDurationMinutes,
   parseNaturalDurationSeconds,
   parseStaffOrderLocal,
+  parseStaffPlanLocal,
   parseStaffOrderWithAi,
   resolveGuildChannel,
   resolveGuildMember,
@@ -39,7 +40,7 @@ async function handleStaffOrderMessage(message, stripped = null) {
     return true;
   }
 
-  let parsed = parseStaffOrderLocal(message.content, message);
+  let parsed = parseStaffPlanLocal(message.content, message);
   const canCallAi = explicit || hasStaffActionHint(stripped || message.content);
   if (!parsed && config.geminiApiKey && canCallAi) {
     await message.channel.sendTyping().catch(() => {});
@@ -84,6 +85,7 @@ module.exports = {
   parseNaturalDurationSeconds,
   parseNaturalDurationMinutes,
   parseStaffOrderLocal,
+  parseStaffPlanLocal,
   resolveGuildChannel,
   resolveGuildMember,
   resolveGuildRole,

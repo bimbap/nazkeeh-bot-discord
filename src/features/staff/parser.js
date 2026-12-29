@@ -208,7 +208,7 @@ function findFuzzyMatch(pool, query, getName) {
 function hasStaffActionHint(text) {
   const str = String(text || '');
   if (/<#\d{17,20}>|<@!?\d{17,20}>|<@&\d{17,20}>/.test(str)) return true;
-  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|nuke|duplikat|salin|level[\s-]*up|levelup|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|nyalain|hidupin|aktifin|matiin|nonaktifin|voice\s*media|stream|kamera|camera|chatter|prefix|tag|remind|ingetin|musik|music|lagu|cari|cariin|search|setel|putar|play|replay|restart|sebelumnya|tadi|prev|previous|back|lanjutin|autoplay|lirik|lyrics|skip|next|pause|resume|jeda|stop|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
+  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|nuke|duplikat|salin|level[\s-]*up|levelup|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|nyalain|hidupin|aktifin|matiin|matikan|nonaktifin|voice\s*media|stream|kamera|camera|chatter|prefix|tag|remind|ingetin|musik|music|lagu|cari|cariin|search|setel|putar|play|replay|restart|sebelumnya|tadi|prev|previous|back|lanjutin|autoplay|lirik|lyrics|skip|next|pause|resume|jeda|stop|berhenti|keluar|cabut|minggat|leave|dc|disconnect|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
 }
 
 function isAiActionPlausible(action, rawText) {
@@ -864,8 +864,12 @@ function parseStaffOrderLocal(rawText, message = null) {
   if (/\b(?:queue|antrean|now\s*playing|np|lagi\s+main\s+apa|lagu\s+sekarang)\b/i.test(cmd)) return { action: 'music_queue' };
   if (/\b(?:skip|next)\s*(?:lagu|music|musik|track)?\b/i.test(cmd)) return { action: 'music_skip' };
   if (/\b(?:pause|resume|jeda)\s*(?:lagu|music|musik)?\b/i.test(cmd)) return { action: 'music_pause' };
-  if (/\b(?:stop)\s+(?:lagu|music|musik)\b/i.test(cmd)) return { action: 'music_stop' };
-  if (/\b(?:keluar|leave|dc|disconnect)\s+(?:dari\s+)?(?:vc|voice)\b/i.test(cmd)) return { action: 'music_leave' };
+  if (/\b(?:stop|berhenti|henti(?:in|kan)?|mati(?:in|kan))\s*(?:lagu(?:nya)?|music(?:nya)?|musik(?:nya)?|semua(?:nya)?)?(?:\s+(?:dan|&|terus|lalu)\s+(?:keluar|leave|dc|cabut))?\b/i.test(cmd) && !/\b(?:log|logs|logger|chatter|ai|voice\s*media|autoplay|level[\s-]*up|lvl[\s-]*up)\b/i.test(cmd)) {
+    return { action: 'music_stop' };
+  }
+  if (/\b(?:keluar|cabut|leave|dc|disconnect)\b(?:\s+(?:dari\s+)?(?:vc|voice|channel|sini))?/i.test(cmd) && !/\b(?:role|server|guild)\b/i.test(cmd)) {
+    return { action: 'music_leave' };
+  }
   if (/\b(?:masuk|join)\s+(?:ke\s+)?(?:vc|voice)(?:\s+(.+))?$/i.test(cmd)) {
     const jm = cmd.match(/\b(?:masuk|join)\s+(?:ke\s+)?(?:vc|voice)(?:\s+(.+))?$/i);
     return { action: 'music_join', voiceChannelRef: jm?.[1]?.trim() || null };
@@ -1099,6 +1103,34 @@ async function parseStaffOrderWithAi(rawText, message) {
   }
 }
 
+function parseStaffPlanLocal(rawText, message = null) {
+  const cleaned = String(rawText || '').replace(/<@!?\d+>/g, '').trim();
+  const body = cleaned.replace(/^(?:gua|gue|aku|saya|we|gw)?\s*(?:perintah(?:kan|in)?|tolong(?:in)?|bantu|minta|suruh)\s*(?:lu|lo|kamu|bot|dong|ya|pls)?\s*/i, '').trim();
+  const hasConnector = /\s*(?:;|\b(?:terus|lalu|habis\s+itu|abis\s+itu|kemudian|then)\b)\s*/i.test(body);
+
+  if (hasConnector) {
+    const parts = body
+      .split(/\s*(?:;|\b(?:terus|lalu|habis\s+itu|abis\s+itu|kemudian|then)\b)\s*/i)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 5);
+    if (parts.length >= 2) {
+      const steps = [];
+      for (const part of parts) {
+        const parsed = parseStaffOrderLocal(`perintah ${part}`, message);
+        if (!parsed) continue;
+        const prev = steps[steps.length - 1];
+        if (prev && prev.action === 'music_stop' && parsed.action === 'music_leave') continue;
+        steps.push(parsed);
+      }
+      if (steps.length >= 2) return { steps };
+      if (steps.length === 1) return steps[0];
+    }
+  }
+
+  return parseStaffOrderLocal(rawText, message);
+}
+
 module.exports = {
   SUPPORTED_STAFF_ACTIONS,
   isExplicitStaffTrigger,
@@ -1118,5 +1150,6 @@ module.exports = {
   detectChannelType,
   extractAllTargetUserIds,
   parseStaffOrderLocal,
+  parseStaffPlanLocal,
   parseStaffOrderWithAi,
 };

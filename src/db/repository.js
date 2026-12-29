@@ -1556,6 +1556,89 @@ const GUILD_CHANNEL_ID_COLUMNS = [
   'level_up_channel_id',
 ];
 
+const GUILD_CHANNEL_COLUMN_LABELS = {
+  welcome_channel_id: 'Welcome',
+  goodbye_channel_id: 'Goodbye',
+  audit_log_channel_id: 'Audit Log',
+  log_message_channel_id: 'Message Log',
+  log_mod_channel_id: 'Moderation Log',
+  log_member_channel_id: 'Member Log',
+  log_voice_channel_id: 'Voice Log',
+  log_server_channel_id: 'Server Log',
+  starboard_channel_id: 'Starboard',
+  suggest_channel_id: 'Suggestions',
+  counting_channel_id: 'Counting',
+  wordchain_channel_id: 'Word Chain',
+  honeypot_channel_id: 'Honeypot',
+  booster_channel_id: 'Booster Rewards',
+  birthday_channel_id: 'Birthdays',
+  weekly_channel_id: 'Weekly Recap',
+  music_channel_id: 'Music Request',
+  report_channel_id: 'Reports',
+  confess_channel_id: 'Confessions',
+  qotd_channel_id: 'QOTD',
+  anniversary_channel_id: 'Anniversaries',
+  level_up_channel_id: 'Level-Up Channel',
+};
+
+async function clearGuildChannelReferences(guildId, channelId) {
+  if (!guildId || !channelId) return [];
+  const cid = String(channelId);
+  const res = await query(
+    `SELECT * FROM discord_bot.guild_settings WHERE guild_id = $1`,
+    [guildId]
+  );
+  const row = res.rows[0] || null;
+  const resetLabels = [];
+
+  if (row) {
+    const matchedCols = GUILD_CHANNEL_ID_COLUMNS.filter((col) => row[col] && String(row[col]) === cid);
+    for (const col of matchedCols) {
+      resetLabels.push(GUILD_CHANNEL_COLUMN_LABELS[col] || col);
+    }
+    const ignoredList = Array.isArray(row.log_ignored_channels) ? row.log_ignored_channels.map(String) : [];
+    const hadIgnored = ignoredList.includes(cid);
+    if (hadIgnored) resetLabels.push('Log Ignored Channels');
+
+    if (matchedCols.length > 0 || hadIgnored) {
+      const assignments = GUILD_CHANNEL_ID_COLUMNS.map(
+        (col) => `${col} = CASE WHEN ${col} = $2 THEN NULL ELSE ${col} END`
+      );
+      assignments.push(`music_channel_message_id = CASE WHEN music_channel_id = $2 THEN NULL ELSE music_channel_message_id END`);
+      if (hadIgnored) {
+        const filtered = ignoredList.filter((id) => id !== cid);
+        assignments.push(`log_ignored_channels = '${JSON.stringify(filtered)}'::jsonb`);
+      }
+      await query(
+        `UPDATE discord_bot.guild_settings
+         SET ${assignments.join(',\n             ')},
+             updated_at = NOW()
+         WHERE guild_id = $1`,
+        [guildId, cid]
+      );
+    }
+  }
+
+  const xpDel = await query(
+    `DELETE FROM discord_bot.xp_ignored_channels WHERE guild_id = $1 AND channel_id = $2`,
+    [guildId, cid]
+  ).catch(() => ({ rowCount: 0 }));
+  if (xpDel.rowCount > 0) resetLabels.push('XP Ignored Channels');
+
+  const autoDel = await query(
+    `DELETE FROM discord_bot.auto_messages WHERE guild_id = $1 AND channel_id = $2`,
+    [guildId, cid]
+  ).catch(() => ({ rowCount: 0 }));
+  if (autoDel.rowCount > 0) resetLabels.push(`Auto Messages (${autoDel.rowCount})`);
+
+  await query(
+    `UPDATE discord_bot.tickets SET status = 'closed', closed_at = NOW() WHERE channel_id = $1 AND status = 'open'`,
+    [cid]
+  ).catch(() => {});
+
+  return resetLabels;
+}
+
 async function replaceGuildChannelReferences(guildId, oldChannelId, newChannelId) {
   if (!guildId || !oldChannelId || !newChannelId) return false;
   const assignments = GUILD_CHANNEL_ID_COLUMNS.map(
@@ -2376,6 +2459,7 @@ module.exports = {
   updateModCaseReason,
   setLogVoiceMediaEnabled,
   setLevelUpChannel,
+  clearGuildChannelReferences,
   replaceGuildChannelReferences,
   upsertMessageSnapshot,
   upsertMessageSnapshotsBatch,

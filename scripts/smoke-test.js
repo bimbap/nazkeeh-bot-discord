@@ -1513,6 +1513,19 @@ async function runSmokeTest() {
   assert.equal(luSet?.enabled, true);
   assert.equal(luSet?.channelId, '123456789012345678');
 
+  // v3.36.1: Maki varied border palette, stop/leave Indonesian parser & multi-step local splitter
+  const ring1 = levelUpCardMod.pickLevelRingHex({ roleHex: '#000000', userId: '111', level: 2 });
+  assert.ok(levelUpCardMod.MAKI_RING_PALETTE.includes(ring1));
+  assert.equal(levelUpCardMod.pickLevelRingHex({ roleHex: '#ff00aa', userId: '111', level: 2 }), '#FF00AA');
+  assert.equal(staffCmds.hasStaffActionHint('tolong berhenti dan keluar'), true);
+  assert.equal(staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong berhenti dan keluar')?.action, 'music_stop');
+  assert.equal(staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong cabut dari voice')?.action, 'music_leave');
+  assert.equal(staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong matiin musiknya')?.action, 'music_stop');
+  const twoStep = staffCmds.parseStaffPlanLocal('<@999999999999999999> tolong pause terus ganti volume 40');
+  assert.equal(twoStep?.steps?.length, 2);
+  assert.equal(twoStep?.steps?.[0]?.action, 'music_pause');
+  assert.equal(twoStep?.steps?.[1]?.action, 'music_volume');
+
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 

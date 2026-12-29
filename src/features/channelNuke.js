@@ -8,8 +8,9 @@ const {
   ChannelType,
   PermissionFlagsBits,
 } = require('discord.js');
-const { replaceGuildChannelReferences } = require('../db/repository');
+const { clearGuildChannelReferences } = require('../db/repository');
 const { logModAction } = require('./auditLog');
+const { getTtsSession, unbindTtsTempChannel } = require('./tts');
 const { invalidateChatterCache } = require('../social/cache');
 const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -112,16 +113,23 @@ async function executeChannelNuke(guild, channel, { actor, reason = 'Channel nuk
   }
   await cloned.setPosition(oldPos).catch(() => {});
 
-  await replaceGuildChannelReferences(guild.id, oldId, cloned.id).catch(() => {});
+  const resetLabels = await clearGuildChannelReferences(guild.id, oldId).catch(() => []);
+  if (getTtsSession(guild.id)?.boundChannelId === oldId) {
+    unbindTtsTempChannel(guild.id);
+    resetLabels.push('Temp TTS Channel');
+  }
   invalidateChatterCache(guild.id);
 
   await channel.delete(`Nuked by ${actor.user.tag}: ${cleanReason}`);
 
+  const resetNote = resetLabels.length > 0
+    ? `\n**Reset configs:** ${resetLabels.join(', ')} *(reconfigure if needed)*`
+    : '';
   const notice = buildContainer({
     color: COLORS.DANGER,
     header: '## Channel Nuked',
     sections: [
-      `All chat history has been cleared and this channel was recreated with identical permissions, topic, slowmode, and position.\n**By:** ${actor.user} · **Reason:** ${cleanReason}`,
+      `All chat history has been cleared and this channel was recreated with identical permissions, topic, slowmode, and position.\n**By:** ${actor.user} · **Reason:** ${cleanReason}${resetNote}`,
     ],
     footer: `Former ID: ${oldId}`,
   });

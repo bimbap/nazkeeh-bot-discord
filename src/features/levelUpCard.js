@@ -19,6 +19,31 @@ const CARD_Y1 = 110;
 const CARD_RADIUS = 6;
 
 const DEFAULT_ACCENT = [240, 178, 50]; // #F0B232 warm gold
+const MAKI_RING_PALETTE = [
+  '#E8853D', // tangerine
+  '#EB789A', // rose pink
+  '#62C8E8', // sky cyan
+  '#D9B66C', // champagne gold
+  '#57D19A', // mint green
+  '#A78BFA', // soft violet
+  '#F26D6D', // coral red
+  '#58B9FF', // azure blue
+];
+
+function pickLevelRingHex({ roleHex = null, userId = '', level = 1 } = {}) {
+  if (roleHex && typeof roleHex === 'string') {
+    const clean = roleHex.trim().replace(/^#/, '');
+    if (/^[0-9a-fA-F]{6}$/.test(clean) && clean !== '000000') {
+      return `#${clean.toUpperCase()}`;
+    }
+  }
+  const key = `${userId}:${level}`;
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return MAKI_RING_PALETTE[hash % MAKI_RING_PALETTE.length];
+}
 const BG_COLOR = [35, 38, 44]; // #23262C Discord dark slate
 const BORDER_COLOR = [46, 50, 58]; // #2E323A subtle hairline
 const TEXT_COLOR = [242, 243, 245]; // #F2F3F5 crisp off-white
@@ -402,7 +427,9 @@ async function renderLevelUpCard({ avatarUrl = null, level = 1, accentHex = '#F0
 module.exports = {
   CARD_H,
   CARD_W,
+  MAKI_RING_PALETTE,
   encodeRgbaToPng,
   parseHexRgb,
+  pickLevelRingHex,
   renderLevelUpCard,
 };
