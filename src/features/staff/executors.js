@@ -58,9 +58,9 @@ const {
   pickUniqueWinners,
 } = require('../giveaway');
 const { buildPollButtons, buildPollContainer } = require('../poll');
-const { LOG_CATEGORIES, LOG_CATEGORY_LABELS, logModAction } = require('../auditLog');
+const { LOG_CATEGORIES, LOG_CATEGORY_LABELS, logModAction, sendLogTest } = require('../auditLog');
 const { markModeSwitched } = require('../../social/aiChatter');
-const { invalidateChatterCache } = require('../../social/cache');
+const { getCachedGuildSettings, invalidateChatterCache } = require('../../social/cache');
 const {
   enqueue,
   getQueue,
@@ -723,9 +723,40 @@ async function executeStaffOrder(message, parsed, context = {}) {
     return respond(locked ? 'Channel Locked' : 'Channel Unlocked', `<#${ch.id}> berhasil ${locked ? 'dikunci' : 'dibuka'}.`);
   }
 
-  if (action === 'logs_set' || action === 'logs_toggle' || action === 'logs_ignore') {
+  if (action === 'logs_set' || action === 'logs_toggle' || action === 'logs_ignore' || action === 'logs_status' || action === 'logs_test') {
     const deny = requirePerm(PermissionFlagsBits.ManageGuild, 'Manage Server');
     if (deny) return respond('Permission Denied', deny, COLORS.DANGER);
+    if (action === 'logs_status') {
+      const s = await getCachedGuildSettings(guild.id).catch(() => null);
+      const disabled = Array.isArray(s?.log_disabled_categories) ? s.log_disabled_categories.map(String) : [];
+      const fallback = s?.audit_log_channel_id ? `<#${s.audit_log_channel_id}>` : '`Not set`';
+      const lines = [`**Default Fallback (All):** ${fallback}`];
+      const keyMap = {
+        message: 'log_message_channel_id',
+        mod: 'log_mod_channel_id',
+        member: 'log_member_channel_id',
+        voice: 'log_voice_channel_id',
+        server: 'log_server_channel_id',
+      };
+      for (const cat of LOG_CATEGORIES) {
+        const state = disabled.includes(cat) ? '`OFF`' : '`ON`';
+        const route = s?.[keyMap[cat]] ? `<#${s[keyMap[cat]]}>` : '*(fallback)*';
+        lines.push(`**${LOG_CATEGORY_LABELS[cat]}:** ${state} → ${route}`);
+      }
+      const ignored = Array.isArray(s?.log_ignored_channels) && s.log_ignored_channels.length > 0
+        ? s.log_ignored_channels.map((id) => `<#${id}>`).join(', ')
+        : '`None`';
+      lines.push(`**Ignored:** ${ignored}`);
+      return respond('Logger Status', lines.join('\n'), COLORS.BRAND);
+    }
+    if (action === 'logs_test') {
+      const cat = parsed.category === 'all' || LOG_CATEGORIES.includes(parsed.category) ? parsed.category : 'all';
+      const res = await sendLogTest(guild, cat);
+      const lines = [];
+      if (res.sent.length) lines.push(`**Sent:** ${res.sent.join(', ')}`);
+      if (res.skipped.length) lines.push(`**Skipped:** ${res.skipped.map((x) => `\`${x}\``).join(', ')}`);
+      return respond('Logger Test', lines.join('\n') || 'Tidak ada route log yang aktif.', res.sent.length ? COLORS.SUCCESS : COLORS.WARNING);
+    }
     if (action === 'logs_ignore') {
       const ch = await resolveTargetTextChannel(guild, parsed.channelId, message.channel, message);
       if (!ch) return respond('Channel Error', 'Channel nggak valid.', COLORS.WARNING);
@@ -741,11 +772,11 @@ async function executeStaffOrder(message, parsed, context = {}) {
       return respond('Logger Updated', `**${LOG_CATEGORY_LABELS[cat]}** logs sekarang **${parsed.enabled ? 'ON' : 'OFF'}**.`);
     }
     const cat = parsed.category === 'all' || LOG_CATEGORIES.includes(parsed.category) ? parsed.category : 'all';
-    const ch = await resolveTargetTextChannel(guild, parsed.channelId, null, message);
+    const ch = await resolveTargetTextChannel(guild, parsed.channelId, message.channel, message);
     if (!ch) return respond('Channel Error', 'Channel log tujuan nggak valid.', COLORS.WARNING);
     await setLogCategoryChannel(guild.id, cat, ch.id);
     invalidateChatterCache(guild.id);
-    return respond('Log Route Updated', `**${cat === 'all' ? 'Default Fallback' : LOG_CATEGORY_LABELS[cat]}** logs diarahkan ke <#${ch.id}>.`);
+    return respond('Log Route Updated', `**${cat === 'all' ? 'Default Fallback (All)' : LOG_CATEGORY_LABELS[cat]}** logs diarahkan ke <#${ch.id}>.`);
   }
 
   if (action === 'chatter_mode' || action === 'chatter_toggle' || action === 'chatter_ai_toggle') {

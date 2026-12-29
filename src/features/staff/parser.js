@@ -23,7 +23,7 @@ const SUPPORTED_STAFF_ACTIONS = [
   'purge', 'slowmode', 'lock', 'unlock', 'nick',
   // Core Bot & Community
   'poll_create', 'announce', 'say',
-  'logs_set', 'logs_toggle', 'logs_ignore',
+  'logs_set', 'logs_toggle', 'logs_ignore', 'logs_status', 'logs_test',
   'chatter_mode', 'chatter_toggle', 'chatter_ai_toggle',
   'prefix_set', 'tag_set', 'tag_delete', 'reminder_create',
   'music_play', 'music_pause', 'music_skip', 'music_stop', 'music_volume', 'music_join', 'music_leave',
@@ -681,16 +681,39 @@ function parseStaffOrderLocal(rawText, message = null) {
     }
   }
 
-  // 7. Logs route
-  if (/\b(?:log|logs|logger)\b/i.test(cmd) && channelIds[0]) {
-    if (/\b(?:ignore|abaikan)\b/i.test(cmd)) return { action: 'logs_ignore', channelId: channelIds[0] };
-    let category = 'all';
-    if (/\b(?:pesan|message|messages|edit|delete)\b/i.test(cmd)) category = 'message';
-    else if (/\b(?:mod|moderasi|moderation|ban|kick|mute|honeypot)\b/i.test(cmd)) category = 'mod';
-    else if (/\b(?:member|members|join|leave|role|nick)\b/i.test(cmd)) category = 'member';
-    else if (/\b(?:voice|vc)\b/i.test(cmd)) category = 'voice';
-    else if (/\b(?:server|channel|invite)\b/i.test(cmd)) category = 'server';
-    return { action: 'logs_set', category, channelId: channelIds[0] };
+  // 7. Logs route / toggle / ignore / status / test
+  if (/\b(?:log|logs|logger)\b/i.test(cmd)) {
+    const catText = cmd
+      .replace(/\b(?:di|ke|in)\s+(?:channel|ch)\s+<#\d{17,20}>/gi, ' ')
+      .replace(/<#\d{17,20}>/g, ' ');
+    const parseLogCategory = (txt) => {
+      if (/\b(?:all|semua|default|fallback)\b/i.test(txt)) return 'all';
+      if (/\b(?:pesan|message|messages|edit|delete)\b/i.test(txt)) return 'message';
+      if (/\b(?:mod|moderasi|moderation|ban|kick|mute|honeypot)\b/i.test(txt)) return 'mod';
+      if (/\b(?:member|members|join|leave|role|nick)\b/i.test(txt)) return 'member';
+      if (/\b(?:voice|vc)\b/i.test(txt)) return 'voice';
+      if (/\b(?:server|invite|guild)\b/i.test(txt)) return 'server';
+      return 'all';
+    };
+
+    if (/\b(?:status|cek|lihat|show)\b/i.test(catText)) {
+      return { action: 'logs_status' };
+    }
+    if (/\b(?:test|tes|coba)\b/i.test(catText)) {
+      return { action: 'logs_test', category: parseLogCategory(catText) };
+    }
+    if (/\b(?:ignore|abaikan)\b/i.test(catText) && (channelIds[0] || /\b(?:sini|here|channel\s+ini)\b/i.test(catText))) {
+      return { action: 'logs_ignore', channelId: channelIds[0] || message?.channel?.id || null };
+    }
+    if (/\b(?:matikan|matiin|nonaktifkan|disable|off|nyalakan|aktifkan|enable|on)\b/i.test(catText)) {
+      const enabled = /\b(?:nyalakan|aktifkan|enable|on)\b/i.test(catText) && !/\b(?:matikan|matiin|nonaktifkan|disable|off)\b/i.test(catText);
+      const category = parseLogCategory(catText);
+      if (category !== 'all') return { action: 'logs_toggle', category, enabled };
+    }
+    const targetChId = channelIds[0] || (/\b(?:sini|here|channel\s+ini)\b/i.test(cmd) ? message?.channel?.id || null : null);
+    if (targetChId) {
+      return { action: 'logs_set', category: parseLogCategory(catText), channelId: targetChId };
+    }
   }
 
   // 8. Chatter & Prefix config
@@ -704,7 +727,31 @@ function parseStaffOrderLocal(rawText, message = null) {
     if (m) return { action: 'prefix_set', prefix: m[1].trim() };
   }
 
-  // 9. Games, Fun, Snipe & Info
+  // 9. High-precedence content commands (must run BEFORE games/fun/music keywords so titles don't collide)
+  if (/\b(?:setel|putar|play)\s+(?:lagu|musik|music)?\s*(.+)$/i.test(cmd)) {
+    const pm = cmd.match(/\b(?:setel|putar|play)\s+(?:lagu|musik|music)?\s*(.+)$/i);
+    let rawQuery = pm?.[1]?.trim() || '';
+    let voiceChannelRef = null;
+    const vcSuffix = rawQuery.match(/(?:\s+(?:di|ke|in)\s+(?:(?:vc|voice|channel)\s+)?(<#\d{17,20}>)|\s+(?:di|ke|in)\s+(?:vc|voice|voice\s+channel)\s+(.+?))$/i);
+    if (vcSuffix) {
+      voiceChannelRef = (vcSuffix[1] || vcSuffix[2] || '').trim() || null;
+      rawQuery = rawQuery.slice(0, vcSuffix.index).trim();
+    }
+    if (rawQuery) return { action: 'music_play', query: rawQuery.slice(0, 200), voiceChannelRef };
+  }
+  if (/\b(?:tts|ngomong\s+di\s+vc|baca(?:in)?\s+di\s+vc)\s+(.+)$/i.test(cmd)) {
+    const tm = cmd.match(/\b(?:tts|ngomong\s+di\s+vc|baca(?:in)?\s+di\s+vc)\s+(.+)$/i);
+    let text = tm?.[1]?.trim() || '';
+    let voiceChannelRef = null;
+    const vcSuffix = text.match(/(?:\s+(?:di|ke|in)\s+(?:vc|voice|voice\s+channel)\s+(.+?))$/i);
+    if (vcSuffix) {
+      voiceChannelRef = vcSuffix[1].trim() || null;
+      text = text.slice(0, vcSuffix.index).trim();
+    }
+    if (text) return { action: 'tts_say', text: text.slice(0, 250), voiceChannelRef };
+  }
+
+  // 9b. Games, Fun, Snipe & Info
   if (/\b(?:stats?|statistik)\s+game\b|\bgame\s+(?:stats?|statistik)\b/i.test(cmd)) {
     return { action: 'game_stats', targetUserId: targetUserId || null };
   }
@@ -766,28 +813,6 @@ function parseStaffOrderLocal(rawText, message = null) {
   if (/\b(?:volume|vol)\s+(\d{1,3})/i.test(cmd)) {
     const vm = cmd.match(/\b(?:volume|vol)\s+(\d{1,3})/i);
     return { action: 'music_volume', percent: Math.min(150, Math.max(1, Number.parseInt(vm[1], 10))) };
-  }
-  if (/\b(?:setel|putar|play)\s+(?:lagu|musik|music)?\s*(.+)$/i.test(cmd)) {
-    const pm = cmd.match(/\b(?:setel|putar|play)\s+(?:lagu|musik|music)?\s*(.+)$/i);
-    let rawQuery = pm?.[1]?.trim() || '';
-    let voiceChannelRef = null;
-    const vcSuffix = rawQuery.match(/(?:\s+(?:di|ke|in)\s+(?:(?:vc|voice|channel)\s+)?(<#\d{17,20}>)|\s+(?:di|ke|in)\s+(?:vc|voice|voice\s+channel)\s+(.+?))$/i);
-    if (vcSuffix) {
-      voiceChannelRef = (vcSuffix[1] || vcSuffix[2] || '').trim() || null;
-      rawQuery = rawQuery.slice(0, vcSuffix.index).trim();
-    }
-    if (rawQuery) return { action: 'music_play', query: rawQuery.slice(0, 200), voiceChannelRef };
-  }
-  if (/\b(?:tts|ngomong\s+di\s+vc|baca(?:in)?\s+di\s+vc)\s+(.+)$/i.test(cmd)) {
-    const tm = cmd.match(/\b(?:tts|ngomong\s+di\s+vc|baca(?:in)?\s+di\s+vc)\s+(.+)$/i);
-    let text = tm?.[1]?.trim() || '';
-    let voiceChannelRef = null;
-    const vcSuffix = text.match(/(?:\s+(?:di|ke|in)\s+(?:vc|voice|voice\s+channel)\s+(.+?))$/i);
-    if (vcSuffix) {
-      voiceChannelRef = vcSuffix[1].trim() || null;
-      text = text.slice(0, vcSuffix.index).trim();
-    }
-    if (text) return { action: 'tts_say', text: text.slice(0, 250), voiceChannelRef };
   }
 
   // 10. Announce & Say
@@ -950,7 +975,7 @@ async function parseStaffOrderWithAi(rawText, message) {
     '- purge: { amount, channelId, targetUserId }',
     '- slowmode: { seconds, channelId } | lock / unlock: { channelId, reason } | nick: { targetUserId, nickname }',
     '- poll_create: { question, options[], channelId } | announce: { title, content, channelId } | say: { content, channelId }',
-    '- logs_set: { category, channelId } | logs_toggle: { category, enabled } | logs_ignore: { channelId }',
+    '- logs_set: { category, channelId } | logs_toggle: { category, enabled } | logs_ignore: { channelId } | logs_status: {} | logs_test: { category }',
     '- chatter_mode: { mode ("tongkrongan"|"santai"|"campur") } | chatter_toggle / chatter_ai_toggle: { enabled }',
     '- prefix_set: { prefix } | tag_set: { name, content } | tag_delete: { name } | reminder_create: { durationMinutes, message }',
     '- music_play: { query, voiceChannelRef } | music_join: { voiceChannelRef } | music_volume: { percent } | music_loop: { mode ("off"|"track"|"queue") } | music_pause/skip/stop/leave/shuffle/queue: {} | tts_say: { text, voiceChannelRef }',

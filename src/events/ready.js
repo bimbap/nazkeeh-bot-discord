@@ -6,6 +6,7 @@ const { getPresenceStatuses } = require('../social/persona');
 const { startGiveawayScheduler } = require('../features/giveaway');
 const { startReminderScheduler } = require('../features/reminder');
 const { startCoreScheduler } = require('../features/scheduler');
+const { startMessageCachePruner } = require('../features/messageCache');
 
 const PRESENCE_ROTATE_MS = 5 * 60 * 1000;
 
@@ -35,6 +36,7 @@ module.exports = {
     startGiveawayScheduler(client);
     startReminderScheduler(client);
     startCoreScheduler(client);
+    startMessageCachePruner();
     const timer = setInterval(applyStatus, PRESENCE_ROTATE_MS);
     if (typeof timer.unref === 'function') {
       timer.unref();

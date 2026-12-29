@@ -251,25 +251,37 @@ async function logHoneypotTrigger(guild, { member, channel, action }) {
   }
 }
 
-async function logMessageEdit(oldMessage, newMessage) {
+async function logMessageEdit(oldMessage, newMessage, oldSnap = null) {
   if (!newMessage?.guild || newMessage.author?.bot) return;
   try {
     const logChannel = await resolveLogChannel(newMessage.guild, 'message', newMessage.channel?.id);
     if (!logChannel) return;
 
-    const before = oldMessage.content ? oldMessage.content.slice(0, 900) : '*Uncached or empty.*';
-    const after = newMessage.content ? newMessage.content.slice(0, 900) : '*Empty.*';
+    const rawBefore = oldMessage?.content || oldSnap?.content || null;
+    const rawAfter = newMessage.content || '';
+    if (rawBefore !== null && rawBefore === rawAfter) return;
+
+    const before = rawBefore ? rawBefore.slice(0, 900) : '*Not cached (sent before bot tracking).*';
+    const after = rawAfter ? rawAfter.slice(0, 900) : '*Empty.*';
+    const author = newMessage.author || null;
+    const authorId = author?.id || oldSnap?.authorId || null;
+    const authorLine = author ? fmtUserLine(author) : (authorId ? `${oldSnap?.authorTag || 'Unknown'} (<@${authorId}>)` : 'Unknown');
+    const avatarUrl = author?.displayAvatarURL?.({ size: 256 }) || oldSnap?.authorAvatar || undefined;
+
     const meta = [
       `> **Channel:** ${fmtChannelLine(newMessage.channel)}`,
       `> **Message ID:** [\`${newMessage.id}\`](${newMessage.url})`,
-      `> **Author:** ${fmtUserLine(newMessage.author)}`,
-      `> **Created:** ${fmtRelative(newMessage.createdTimestamp)}`,
+      `> **Author:** ${authorLine}`,
+      `> **Created:** ${fmtRelative(newMessage.createdTimestamp || oldSnap?.createdTimestamp)}`,
     ].join('\n');
+
+    const idBlock = `\`\`\`ini\nUser    = ${authorId || 'unknown'}\nMessage = ${newMessage.id}\nChannel = ${newMessage.channel?.id || 'unknown'}\n\`\`\``;
 
     const container = buildContainer({
       color: COLORS.WARNING,
       header: '## Message Edited',
-      sections: [meta, `**Before**\n${before}`, `**After**\n${after}`],
+      thumbnailUrl: avatarUrl,
+      sections: [meta, `**Before**\n${before}`, `**After**\n${after}`, idBlock],
       footer: 'Message Log',
     });
 
@@ -279,43 +291,75 @@ async function logMessageEdit(oldMessage, newMessage) {
   }
 }
 
-async function logMessageDelete(message) {
+async function logMessageDelete(message, snap = null) {
   if (!message?.guild || message.author?.bot) return;
   try {
     const logChannel = await resolveLogChannel(message.guild, 'message', message.channel?.id);
     if (!logChannel) return;
 
-    const audit = message.author
-      ? await fetchRecentAuditEntry(message.guild, AuditLogEvent.MessageDelete, message.author.id, 5_000)
+    const authorId = message.author?.id || snap?.authorId || null;
+    const authorTag = message.author
+      ? (message.author.tag && message.author.tag !== `${message.author.username}#0` ? message.author.tag : `@${message.author.username}`)
+      : (snap?.authorTag && snap.authorTag !== 'Unknown' ? `@${snap.authorTag.replace(/^@/, '')}` : null);
+    const authorLine = authorId
+      ? `${authorTag || 'User'} (<@${authorId}>)`
+      : 'Unknown';
+    const avatarUrl = message.author?.displayAvatarURL?.({ size: 256 }) || snap?.authorAvatar || undefined;
+    const createdTs = message.createdTimestamp || snap?.createdTimestamp || null;
+
+    const audit = authorId
+      ? await fetchRecentAuditEntry(message.guild, AuditLogEvent.MessageDelete, authorId, 5_000)
       : null;
     const deletedBy =
-      audit?.executor && audit.executor.id !== message.author?.id
+      audit?.executor && audit.executor.id !== authorId
         ? fmtUserLine(audit.executor)
         : null;
 
     const metaLines = [
       `> **Channel:** ${fmtChannelLine(message.channel)}`,
       `> **Message ID:** \`${message.id}\``,
-      `> **Author:** ${fmtUserLine(message.author)}`,
-      `> **Created:** ${fmtRelative(message.createdTimestamp)}`,
+      `> **Author:** ${authorLine}`,
+      `> **Created:** ${fmtRelative(createdTs)}`,
     ];
     if (deletedBy) metaLines.push(`> **Deleted by:** ${deletedBy}`);
 
     const sections = [metaLines.join('\n')];
-    const content = message.content ? message.content.slice(0, 1000) : '*No text content or uncached message.*';
-    sections.push(`**Message**\n${content}`);
+    const liveAttachments = message.attachments ? [...message.attachments.values()].map((a) => ({
+      name: a.name || 'attachment',
+      url: a.url || '',
+      contentType: a.contentType || null,
+    })) : [];
+    const attachments = liveAttachments.length > 0 ? liveAttachments : (Array.isArray(snap?.attachments) ? snap.attachments : []);
+    const stickers = message.stickers?.size ? [...message.stickers.values()].map((s) => `\`${s.name}\``) : [];
+    const hasEmbeds = Boolean(message.embeds?.length);
+    const rawContent = message.content || snap?.content || '';
+    const contentText = rawContent
+      ? rawContent.slice(0, 1000)
+      : (attachments.length > 0 || hasEmbeds || stickers.length > 0
+        ? '*Attachment / Embed only*'
+        : '*No text content or uncached message.*');
+    sections.push(`**Message**\n${contentText}`);
 
-    const attachments = message.attachments ? [...message.attachments.values()] : [];
+    let mediaUrl;
     if (attachments.length > 0) {
       const attLines = attachments
         .slice(0, 5)
-        .map((a) => `• [${a.name || 'attachment'}](${a.url})`);
+        .map((a) => (a.url ? `• [${a.name || 'attachment'}](${a.url})` : `• \`${a.name || 'attachment'}\``));
       sections.push(`**Attachments (${attachments.length})**\n${attLines.join('\n')}`);
+      const firstImg = attachments.find((a) => a.url && String(a.contentType || '').startsWith('image/'));
+      if (firstImg) mediaUrl = firstImg.url;
     }
+    if (stickers.length > 0) {
+      sections.push(`**Stickers:** ${stickers.join(', ')}`);
+    }
+
+    sections.push(`\`\`\`ini\nUser    = ${authorId || 'unknown'}\nMessage = ${message.id}\nChannel = ${message.channel?.id || 'unknown'}\n\`\`\``);
 
     const container = buildContainer({
       color: COLORS.DANGER,
       header: '## Message Deleted',
+      thumbnailUrl: avatarUrl,
+      mediaUrl,
       sections,
       footer: 'Message Log',
     });
@@ -326,7 +370,7 @@ async function logMessageDelete(message) {
   }
 }
 
-async function logMessageBulkDelete(messages, channel) {
+async function logMessageBulkDelete(messages, channel, hydratedMap = null) {
   const guild = channel?.guild;
   if (!guild || !messages) return;
   try {
@@ -337,9 +381,14 @@ async function logMessageBulkDelete(messages, channel) {
     const list = [...messages.values()]
       .sort((a, b) => (a.createdTimestamp || 0) - (b.createdTimestamp || 0));
     const snippets = list
-      .filter((m) => m.content)
-      .slice(-8)
-      .map((m) => `• **${m.author?.username || 'Unknown'}:** ${String(m.content).replace(/\s+/g, ' ').slice(0, 80)}`);
+      .map((m) => {
+        const snap = hydratedMap?.get(String(m.id)) || null;
+        const text = m.content || snap?.content || '';
+        const author = m.author?.username || snap?.authorTag || 'Unknown';
+        return text ? `• **${author}:** ${String(text).replace(/\s+/g, ' ').slice(0, 80)}` : null;
+      })
+      .filter(Boolean)
+      .slice(-8);
 
     const metaLines = [
       `> **Channel:** ${fmtChannelLine(channel)}`,
@@ -540,7 +589,7 @@ async function logVoiceEvent(oldState, newState) {
         header: '## Voice Joined',
         thumbnailUrl: member.user?.displayAvatarURL({ size: 256 }),
         sections: [
-          `> **User:** ${fmtUserLine(member.user)}\n> **Channel:** ${fmtChannelLine(newCh)}\n> **Users:** ${fmtUserCount(newCh)}`,
+          `> **User:** ${fmtUserLine(member.user)}\n> **Channel:** <#${newCh.id}> · Users: ${fmtUserCount(newCh)}`,
           `\`\`\`ini\nUser    = ${member.id}\nChannel = ${newCh.id}\n\`\`\``,
         ],
         footer: 'Voice Log',
@@ -551,12 +600,18 @@ async function logVoiceEvent(oldState, newState) {
 
     // Leave
     if (oldState.channelId && !newState.channelId && oldCh) {
+      const audit = await fetchRecentAuditEntry(guild, AuditLogEvent.MemberDisconnect, null, 5_000);
+      const meta = [
+        `> **User:** ${fmtUserLine(member.user)}`,
+        `> **Channel:** <#${oldCh.id}> · Users: ${fmtUserCount(oldCh)}`,
+      ];
+      if (audit?.executor) meta.push(`> **Disconnected by:** ${fmtUserLine(audit.executor)}`);
       const container = buildContainer({
         color: COLORS.DANGER,
         header: '## Voice Left',
         thumbnailUrl: member.user?.displayAvatarURL({ size: 256 }),
         sections: [
-          `> **User:** ${fmtUserLine(member.user)}\n> **Channel:** ${fmtChannelLine(oldCh)}\n> **Users:** ${fmtUserCount(oldCh)}`,
+          meta.join('\n'),
           `\`\`\`ini\nUser    = ${member.id}\nChannel = ${oldCh.id}\n\`\`\``,
         ],
         footer: 'Voice Log',
@@ -570,8 +625,8 @@ async function logVoiceEvent(oldState, newState) {
       const audit = await fetchRecentAuditEntry(guild, AuditLogEvent.MemberMove, null, 5_000);
       const meta = [
         `> **User:** ${fmtUserLine(member.user)}`,
-        `> **From:** ${fmtChannelLine(oldCh)} (${fmtUserCount(oldCh)})`,
-        `> **To:** ${fmtChannelLine(newCh)} (${fmtUserCount(newCh)})`,
+        `> **From:** <#${oldCh.id}> · ${fmtUserCount(oldCh)}`,
+        `> **To:** <#${newCh.id}> · ${fmtUserCount(newCh)}`,
       ];
       if (audit?.executor) meta.push(`> **Moved by:** ${fmtUserLine(audit.executor)}`);
 
@@ -589,17 +644,23 @@ async function logVoiceEvent(oldState, newState) {
       return;
     }
 
-    // Server Mute / Deafen change
+    // Server Mute / Deafen / Streaming / Camera change
     const muteChanged = oldState.serverMute !== newState.serverMute;
     const deafChanged = oldState.serverDeaf !== newState.serverDeaf;
-    if (muteChanged || deafChanged) {
+    const streamChanged = oldState.streaming !== newState.streaming;
+    const videoChanged = oldState.selfVideo !== newState.selfVideo;
+    if (muteChanged || deafChanged || streamChanged || videoChanged) {
       const changes = [];
       if (muteChanged) changes.push(newState.serverMute ? 'Server Muted' : 'Server Unmuted');
       if (deafChanged) changes.push(newState.serverDeaf ? 'Server Deafened' : 'Server Undeafened');
-      const audit = await fetchRecentAuditEntry(guild, AuditLogEvent.MemberUpdate, member.id, 5_000);
+      if (streamChanged) changes.push(newState.streaming ? 'Go Live ON' : 'Go Live OFF');
+      if (videoChanged) changes.push(newState.selfVideo ? 'Camera ON' : 'Camera OFF');
+      const audit = (muteChanged || deafChanged)
+        ? await fetchRecentAuditEntry(guild, AuditLogEvent.MemberUpdate, member.id, 5_000)
+        : null;
       const meta = [
         `> **User:** ${fmtUserLine(member.user)}`,
-        `> **Channel:** ${fmtChannelLine(newCh || oldCh)}`,
+        `> **Channel:** ${newCh || oldCh ? `<#${(newCh || oldCh).id}>` : 'Unknown'}`,
         `> **Change:** \`${changes.join(' · ')}\``,
       ];
       if (audit?.executor) meta.push(`> **By:** ${fmtUserLine(audit.executor)}`);
@@ -692,6 +753,14 @@ async function logChannelEvent(type, channel, oldChannel = null) {
         diffs.push(`Slowmode: \`${oldChannel.rateLimitPerUser || 0}s\` → \`${channel.rateLimitPerUser || 0}s\``);
       }
       if (oldChannel.nsfw !== channel.nsfw) diffs.push(`NSFW: \`${Boolean(oldChannel.nsfw)}\` → \`${Boolean(channel.nsfw)}\``);
+      if (oldChannel.parentId !== channel.parentId) diffs.push('Category changed');
+      if (oldChannel.userLimit !== channel.userLimit) diffs.push(`User Limit: \`${oldChannel.userLimit || 0}\` → \`${channel.userLimit || 0}\``);
+      if (oldChannel.bitrate !== channel.bitrate) diffs.push(`Bitrate: \`${Math.round((oldChannel.bitrate || 0) / 1000)}kbps\` → \`${Math.round((channel.bitrate || 0) / 1000)}kbps\``);
+      const oldOw = oldChannel.permissionOverwrites?.cache?.size;
+      const newOw = channel.permissionOverwrites?.cache?.size;
+      if (typeof oldOw === 'number' && typeof newOw === 'number' && oldOw !== newOw) {
+        diffs.push(`Permissions: \`${oldOw}\` → \`${newOw}\` overwrite(s)`);
+      }
       if (diffs.length === 0) return;
       lines.push(`> **Changes:** ${diffs.join(' · ')}`);
     }

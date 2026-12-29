@@ -570,3 +570,18 @@ CREATE TABLE IF NOT EXISTS discord_bot.mod_cases (
 
 CREATE INDEX IF NOT EXISTS idx_discord_mod_cases_guild
   ON discord_bot.mod_cases (guild_id, case_number DESC);
+
+CREATE TABLE IF NOT EXISTS discord_bot.message_cache (
+  message_id VARCHAR(32) PRIMARY KEY,
+  guild_id VARCHAR(32) NOT NULL,
+  channel_id VARCHAR(32) NOT NULL,
+  author_id VARCHAR(32) NOT NULL,
+  author_tag VARCHAR(100) NOT NULL,
+  author_avatar TEXT,
+  content TEXT,
+  attachments JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_discord_message_cache_guild_created
+  ON discord_bot.message_cache (guild_id, created_at DESC);

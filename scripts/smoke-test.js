@@ -510,6 +510,7 @@ async function runSmokeTest() {
     'suggestions',
     'counting_state',
     'birthdays',
+    'message_cache',
   ]) {
     assert.ok(schemaSql.includes(`discord_bot.${table}`), `schema.sql missing discord_bot.${table}`);
   }
@@ -865,6 +866,37 @@ async function runSmokeTest() {
   assert.equal(catClone3?.categoryRef, 'Community staff');
   assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah mute semua di <#500000000000000001>')?.action, 'voice_mute_all');
   assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah server info')?.action, 'server_info');
+  // v3.33.0: logs_set all bug fix, logs_toggle/status/test, precedence, messageCache round-trip
+  const logAllOrder = staffCmds.parseStaffOrderLocal(
+    '<@999999999999999999> tolong set in logger di channel <#600000000000000001> dengan category all (menerima semua log)',
+    { client: { user: { id: '999999999999999999' } } }
+  );
+  assert.equal(logAllOrder?.action, 'logs_set');
+  assert.equal(logAllOrder?.category, 'all');
+  assert.equal(logAllOrder?.channelId, '600000000000000001');
+  const logToggle = staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah matikan log voice');
+  assert.equal(logToggle?.action, 'logs_toggle');
+  assert.equal(logToggle?.category, 'voice');
+  assert.equal(logToggle?.enabled, false);
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah status logger')?.action, 'logs_status');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah test log')?.action, 'logs_test');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah setel lagu Hangman')?.action, 'music_play');
+  const msgCacheMod = require('../src/features/messageCache');
+  const cachedSnap = msgCacheMod.cacheMessage({
+    id: '910000000000000001',
+    guild: { id: '920000000000000001' },
+    channel: { id: '930000000000000001' },
+    author: { id: '940000000000000001', username: 'april', tag: 'april', bot: false, displayAvatarURL: () => 'https://example.com/a.png' },
+    content: 'pesan rahasia sebelum dihapus',
+    attachments: new Map(),
+    createdTimestamp: Date.now(),
+  });
+  assert.equal(cachedSnap?.content, 'pesan rahasia sebelum dihapus');
+  const hydratedSnap = await msgCacheMod.hydrateMessage({ id: '910000000000000001', guild: { id: '920000000000000001' }, channel: { id: '930000000000000001' } });
+  assert.equal(hydratedSnap?.authorId, '940000000000000001');
+  assert.equal(hydratedSnap?.content, 'pesan rahasia sebelum dihapus');
+  assert.equal(hydratedSnap?.fromCache, true);
+  msgCacheMod.evictMessageCache('910000000000000001');
   assert.equal(staffCmds.isStaffMember({ permissions: new PermissionsBitField() }), false);
   assert.equal(staffCmds.isStaffMember({ permissions: new PermissionsBitField(PermissionsBitField.Flags.ManageGuild) }), true);
 
@@ -1301,7 +1333,7 @@ async function runSmokeTest() {
   assert.equal(json.guilds, 1);
   await new Promise((resolve) => srv.close(resolve));
 
-  console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 30 tables, Components V2, bilingual context-index, voice 0.19`);
+  console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 
 runSmokeTest().catch((err) => {

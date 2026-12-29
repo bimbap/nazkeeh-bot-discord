@@ -33,7 +33,8 @@ const { handleWordchainMessage } = require('../features/wordchain');
 const { handleMusicRequestMessage } = require('../features/musicRequestChannel');
 const { handleTtsChannelMessage } = require('../features/tts');
 const { handleStaffOrderMessage, isStaffOrderTrigger } = require('../features/staffCommands');
-const { logHoneypotTrigger, logModAction } = require('../features/auditLog');
+const { isLogChannelOrIgnored, logHoneypotTrigger, logModAction } = require('../features/auditLog');
+const { cacheMessage } = require('../features/messageCache');
 const { processHighlights, recordChannelActivity } = require('../features/highlights');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
 
@@ -335,6 +336,9 @@ module.exports = {
     let settings = null;
     try {
       settings = await getCachedGuildSettings(message.guild.id);
+      if (!isLogChannelOrIgnored(settings, message.channel.id)) {
+        cacheMessage(message);
+      }
 
       // Honeypot trap channel (opt-in; skips staff)
       if (settings?.honeypot_channel_id && message.channel.id === settings.honeypot_channel_id) {
