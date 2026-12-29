@@ -144,6 +144,70 @@ function listVoiceChannelNames(guild, limit = 6) {
     .join(', ');
 }
 
+function listCategoryNames(guild, limit = 6) {
+  if (!guild?.channels?.cache) return '';
+  return [...guild.channels.cache.values()]
+    .filter((c) => c.type === ChannelType.GuildCategory)
+    .slice(0, limit)
+    .map((c) => `\`${c.name}\``)
+    .join(', ');
+}
+
+function mapPermissionOverwrites(channel) {
+  if (!channel?.permissionOverwrites?.cache) return undefined;
+  return [...channel.permissionOverwrites.cache.values()].map((ow) => ({
+    id: ow.id,
+    type: ow.type,
+    allow: ow.allow.bitfield,
+    deny: ow.deny.bitfield,
+  }));
+}
+
+async function cloneCategoryFull(guild, sourceCat, { newName, actorTag }) {
+  const createdCat = await guild.channels.create({
+    name: String(newName || sourceCat.name).trim().slice(0, 95),
+    type: ChannelType.GuildCategory,
+    permissionOverwrites: mapPermissionOverwrites(sourceCat),
+    reason: `Cloned category by ${actorTag}`,
+  });
+
+  const allChildren = [...guild.channels.cache.values()]
+    .filter((ch) => ch.parentId === sourceCat.id && ch.type !== ChannelType.GuildCategory)
+    .sort((a, b) => (a.rawPosition ?? a.position ?? 0) - (b.rawPosition ?? b.position ?? 0));
+  const capped = allChildren.length > 25;
+  const targets = allChildren.slice(0, 25);
+
+  let clonedCount = 0;
+  let failedCount = 0;
+  for (const child of targets) {
+    const opts = {
+      name: child.name,
+      type: child.type,
+      parent: createdCat.id,
+      permissionOverwrites: mapPermissionOverwrites(child),
+      reason: `Cloned from ${sourceCat.name} by ${actorTag}`,
+    };
+    if (typeof child.topic === 'string') opts.topic = child.topic;
+    if (typeof child.nsfw === 'boolean') opts.nsfw = child.nsfw;
+    if (typeof child.rateLimitPerUser === 'number') opts.rateLimitPerUser = child.rateLimitPerUser;
+    if (child.type === ChannelType.GuildVoice || child.type === ChannelType.GuildStageVoice) {
+      if (typeof child.userLimit === 'number') opts.userLimit = child.userLimit;
+      if (typeof child.bitrate === 'number') opts.bitrate = child.bitrate;
+    }
+    const ok = await guild.channels.create(opts).then(() => true).catch(() => false);
+    if (ok) clonedCount += 1;
+    else failedCount += 1;
+  }
+
+  return {
+    category: createdCat,
+    clonedCount,
+    failedCount,
+    totalChildren: allChildren.length,
+    capped,
+  };
+}
+
 async function resolveMemberList(guild, parsed, message) {
   const refs = [];
   if (Array.isArray(parsed.targetUserIds) && parsed.targetUserIds.length > 0) {
@@ -215,7 +279,7 @@ async function executeStaffOrder(message, parsed, context = {}) {
       sections: [
         '**Moderation:** `warn`, `warn list/clear`, `timeout`, `untimeout`, `kick`, `softban`, `tempban`, `ban` *(confirm)*, `unban`, `purge`, `slowmode`, `lock`/`unlock`, `nick`',
         '**Voice Mod:** `pindahin @user ke #VC`, `pindahin semua`, `mute/unmute semua di #VC`, `kick vc @user`, `mute/unmute vc @user`, `deafen/undeafen @user`',
-        '**Channels:** `buat channel/vc/kategori <nama>`, `edit channel #ch ...`, `clone channel #ch`, `hapus channel #ch` *(confirm)*',
+        '**Channels:** `buat channel/vc/kategori <nama>`, `edit channel #ch ...`, `clone channel/kategori <nama>`, `hapus channel #ch` *(confirm)*',
         '**Roles:** `buat role <nama> warna <warna> hoist`, `edit role @role ...`, `align role @A di atas/bawah @B`, `hapus role @role` *(confirm)*, `kasih/cabut role @role @user`',
         '**Core & Music:** `giveaway`, `poll`, `announce`, `say`, `logs`, `chatter mode`, `prefix`, `tag`, `remind`, `play/skip/pause/stop/vol/shuffle/loop/queue`, `tts`',
         '**Games, Fun & Info:** `trivia`, `tf`, `scramble`, `hangman`, `guess`, `wyr`, `ttt`, `connect4`, `minesweeper`, `game stats/lb`, `8ball`, `flip`, `color`, `snipe`, `server info`, `user info`',
@@ -354,12 +418,43 @@ async function executeStaffOrder(message, parsed, context = {}) {
     return respond(shouldMute ? 'Voice Mute All' : 'Voice Unmute All', `Berhasil ${shouldMute ? 'mute' : 'unmute'} \`${updated}\` member di <#${targetVc.id}>${skipped ? ` (\`${skipped}\` dilewati)` : ''}.`);
   }
 
-  // --- Channel Clone ---
+  // --- Full Category Clone (category + all child channels + permissions) ---
+  if (action === 'category_clone') {
+    const deny = requirePerm(PermissionFlagsBits.ManageChannels, 'Manage Channels') || requireBotPerm(PermissionFlagsBits.ManageChannels, 'Manage Channels');
+    if (deny) return respond('Permission Denied', deny, COLORS.DANGER);
+    const sourceCat = resolveGuildChannel(guild, parsed.categoryRef, [ChannelType.GuildCategory], { message });
+    if (!sourceCat || sourceCat.type !== ChannelType.GuildCategory) {
+      const available = listCategoryNames(guild, 6);
+      const hint = available ? `\n**Kategori tersedia:** ${available}` : '';
+      return respond('Category Not Found', `Kategori \`${parsed.categoryRef || ''}\` nggak ditemukan.${hint}`, COLORS.WARNING);
+    }
+    const res = await cloneCategoryFull(guild, sourceCat, { newName: parsed.newName, actorTag: message.author.tag });
+    if (context.state) context.state.lastCreatedChannelId = res.category.id;
+    const capNote = res.capped ? ' *(maks 25 channel per clone)*' : '';
+    const failNote = res.failedCount ? ` · \`${res.failedCount}\` gagal` : '';
+    return respond(
+      'Category Cloned',
+      `**Category:** \`${res.category.name}\` (<#${res.category.id}>)\n**Cloned channels:** \`${res.clonedCount}/${res.totalChildren}\`${failNote}${capNote}\n**Permissions:** Copied from \`${sourceCat.name}\`.`
+    );
+  }
+
+  // --- Channel Clone (auto-delegates to full category clone if target is a category) ---
   if (action === 'channel_clone') {
     const deny = requirePerm(PermissionFlagsBits.ManageChannels, 'Manage Channels') || requireBotPerm(PermissionFlagsBits.ManageChannels, 'Manage Channels');
     if (deny) return respond('Permission Denied', deny, COLORS.DANGER);
     const sourceCh = resolveGuildChannel(guild, parsed.channelRef || message.channel.id, null, { message });
-    if (!sourceCh?.clone) return respond('Channel Not Found', 'Channel yang mau di-clone nggak ditemukan.', COLORS.WARNING);
+    if (!sourceCh) return respond('Channel Not Found', 'Channel yang mau di-clone nggak ditemukan.', COLORS.WARNING);
+    if (sourceCh.type === ChannelType.GuildCategory) {
+      const res = await cloneCategoryFull(guild, sourceCh, { newName: parsed.newName, actorTag: message.author.tag });
+      if (context.state) context.state.lastCreatedChannelId = res.category.id;
+      const capNote = res.capped ? ' *(maks 25 channel per clone)*' : '';
+      const failNote = res.failedCount ? ` · \`${res.failedCount}\` gagal` : '';
+      return respond(
+        'Category Cloned',
+        `**Category:** \`${res.category.name}\` (<#${res.category.id}>)\n**Cloned channels:** \`${res.clonedCount}/${res.totalChildren}\`${failNote}${capNote}\n**Permissions:** Copied from \`${sourceCh.name}\`.`
+      );
+    }
+    if (!sourceCh.clone) return respond('Channel Not Found', 'Channel ini nggak bisa di-clone.', COLORS.WARNING);
     const cloned = await sourceCh.clone({
       name: parsed.newName ? String(parsed.newName).slice(0, 95) : undefined,
       reason: `Cloned by ${message.author.tag}`,

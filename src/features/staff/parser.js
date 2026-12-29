@@ -13,7 +13,7 @@ const SUPPORTED_STAFF_ACTIONS = [
   // Voice Moderation
   'voice_move', 'voice_kick', 'voice_mute', 'voice_unmute', 'voice_deafen', 'voice_undeafen', 'voice_mute_all', 'voice_unmute_all',
   // Channel Management
-  'channel_create', 'channel_edit', 'channel_delete', 'channel_clone',
+  'channel_create', 'channel_edit', 'channel_delete', 'channel_clone', 'category_clone',
   // Role Management & Alignment
   'role_create', 'role_edit', 'role_align', 'role_delete', 'role_add', 'role_remove',
   // Full Moderation
@@ -585,7 +585,21 @@ function parseStaffOrderLocal(rawText, message = null) {
     }
   }
 
-  // 5. Channel CRUD & Clone
+  // 5. Channel & Category CRUD / Clone
+  if (/\b(?:clone|duplikat|salin)\s+(?:kategori|category)\b/i.test(cmd)) {
+    const m = cmd.match(/\b(?:clone|duplikat|salin)\s+(?:kategori|category)\s+(.+?)(?:\s+(?:jadi|nama|namanya|as|to)\s+(.+))?$/i);
+    let categoryRef = (m?.[1] || '')
+      .replace(/\b(?:full|lengkap|dengan|beserta|se[- ]?channel(?:\s+channel)?|dan\s+isinya|perms?(?:nya)?|permissions?(?:nya)?|akses(?:nya)?|izin(?:nya)?|semua\s+channel)\b.*$/i, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^["'#]+|["']+$/g, '');
+    const newName = m?.[2]
+      ?.replace(/\b(?:full|lengkap|beserta|se[- ]?channel(?:\s+channel)?|dan\s+isinya|perms?(?:nya)?|permissions?(?:nya)?)\b.*$/i, '')
+      .replace(/^["'#]+|["']+$/g, '')
+      .trim()
+      .slice(0, 95) || null;
+    if (categoryRef) return { action: 'category_clone', categoryRef, newName };
+  }
   if (/\b(?:clone|duplikat|salin)\s+(?:channel|ch|vc)\b/i.test(cmd)) {
     const m = cmd.match(/\b(?:clone|duplikat|salin)\s+(?:channel|ch|vc)\s+(.+?)(?:\s+(?:jadi|nama|namanya)\s+(.+))?$/i);
     const sourceRef = channelIds[0] || m?.[1]?.trim() || message?.channel?.id;
@@ -923,6 +937,7 @@ async function parseStaffOrderWithAi(rawText, message) {
     '- channel_create: { name, channelType ("text"|"voice"|"category"|"announcement"|"forum"|"stage"), parentRef, clonePermissionsFromRef }',
     '- channel_edit: { channelRef, newName, topic, slowmodeSec, userLimit, parentRef, clonePermissionsFromRef }',
     '- channel_clone: { channelRef, newName }',
+    '- category_clone: { categoryRef, newName }',
     '- channel_delete: { channelRef }',
     '- role_create: { name, color, hoist, mentionable }',
     '- role_edit: { roleRef, newName, color, hoist, mentionable }',

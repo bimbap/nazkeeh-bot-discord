@@ -853,6 +853,16 @@ async function runSmokeTest() {
   assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah snipe')?.action, 'snipe');
   assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah flip koin')?.action, 'fun_flip');
   assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah clone channel <#600000000000000001>')?.action, 'channel_clone');
+  const catClone1 = staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah clone kategori Community staff jadi Staff Backup');
+  assert.equal(catClone1?.action, 'category_clone');
+  assert.equal(catClone1?.categoryRef, 'Community staff');
+  assert.equal(catClone1?.newName, 'Staff Backup');
+  const catClone2 = staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong duplikat category ︶︶︶ · ⚜️ Comunity Staff · ︶︶︶');
+  assert.equal(catClone2?.action, 'category_clone');
+  assert.equal(catClone2?.newName, null);
+  const catClone3 = staffCmds.parseStaffOrderLocal('<@999999999999999999> tolong clone kategori Community staff beserta channel dan permsnya');
+  assert.equal(catClone3?.action, 'category_clone');
+  assert.equal(catClone3?.categoryRef, 'Community staff');
   assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah mute semua di <#500000000000000001>')?.action, 'voice_mute_all');
   assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah server info')?.action, 'server_info');
   assert.equal(staffCmds.isStaffMember({ permissions: new PermissionsBitField() }), false);
