@@ -5,14 +5,18 @@ const {
   getMessageSnapshot,
   getMessageSnapshots,
   pruneOldMessageSnapshots,
-  upsertMessageSnapshot,
+  upsertMessageSnapshotsBatch,
 } = require('../db/repository');
 
 const MAX_RAM_ENTRIES = 2500;
+const FLUSH_INTERVAL_MS = 2_000;
+const FLUSH_BATCH_LIMIT = 50;
 const PRUNE_INTERVAL_MS = 6 * 3600_000;
 const PRUNE_INITIAL_DELAY_MS = 60_000;
 
 const ramCache = new Map();
+const pendingDbWrites = new Map();
+let flushTimer = null;
 let pruneTimerStarted = false;
 
 function formatAuthorTag(user) {
@@ -58,6 +62,34 @@ function rowToSnapshot(row) {
   };
 }
 
+async function flushPendingMessageWrites() {
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  if (pendingDbWrites.size === 0) return 0;
+  const batch = [...pendingDbWrites.values()];
+  pendingDbWrites.clear();
+  try {
+    return await upsertMessageSnapshotsBatch(batch);
+  } catch {
+    return 0;
+  }
+}
+
+function scheduleDbFlush() {
+  if (pendingDbWrites.size >= FLUSH_BATCH_LIMIT) {
+    void flushPendingMessageWrites();
+    return;
+  }
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    void flushPendingMessageWrites();
+  }, FLUSH_INTERVAL_MS);
+  if (typeof flushTimer.unref === 'function') flushTimer.unref();
+}
+
 function cacheMessage(message) {
   if (!message?.id || !message?.guild?.id || !message?.author || message.author.bot) return null;
   const snapshot = {
@@ -72,10 +104,8 @@ function cacheMessage(message) {
     createdTimestamp: message.createdTimestamp || Date.now(),
   };
   setRamEntry(snapshot);
-  upsertMessageSnapshot({
-    ...snapshot,
-    createdAt: snapshot.createdTimestamp,
-  }).catch(() => {});
+  pendingDbWrites.set(snapshot.messageId, snapshot);
+  scheduleDbFlush();
   return snapshot;
 }
 
@@ -162,6 +192,7 @@ function evictMessageCache(messageId) {
   if (!messageId) return;
   const id = String(messageId);
   ramCache.delete(id);
+  pendingDbWrites.delete(id);
   deleteMessageSnapshot(id).catch(() => {});
 }
 
@@ -188,6 +219,7 @@ module.exports = {
   cacheMessage,
   evictMessageCache,
   extractAttachments,
+  flushPendingMessageWrites,
   getRamCacheSize,
   hydrateMessage,
   hydrateMessagesBulk,

@@ -23,7 +23,7 @@ const SUPPORTED_STAFF_ACTIONS = [
   'purge', 'slowmode', 'lock', 'unlock', 'nick',
   // Core Bot & Community
   'poll_create', 'announce', 'say',
-  'logs_set', 'logs_toggle', 'logs_ignore', 'logs_status', 'logs_test',
+  'logs_set', 'logs_toggle', 'logs_ignore', 'logs_status', 'logs_test', 'logs_case', 'logs_cases', 'logs_reason',
   'chatter_mode', 'chatter_toggle', 'chatter_ai_toggle',
   'prefix_set', 'tag_set', 'tag_delete', 'reminder_create',
   'music_play', 'music_pause', 'music_skip', 'music_stop', 'music_volume', 'music_join', 'music_leave',
@@ -219,7 +219,8 @@ function isAiActionPlausible(action, rawText) {
     return /\b(?:chatter|ngobrol|ai\b|mode|santai|campur|tongkrongan|persona)\b/i.test(t);
   }
   if (action === 'prefix_set') return /\bprefix\b/i.test(t);
-  if (['logs_set', 'logs_toggle', 'logs_ignore'].includes(action)) return /\b(?:log|logs|logger)\b/i.test(t);
+  if (['logs_set', 'logs_toggle', 'logs_ignore'].includes(action)) return /\b(?:log|logs|logger|stream|cam|camera)\b/i.test(t);
+  if (['logs_case', 'logs_cases', 'logs_reason'].includes(action)) return /\b(?:case|cases|kasus)\b/i.test(t);
   if (['ban', 'tempban', 'softban', 'unban'].includes(action)) return /\b(?:ban|tempban|softban|unban)\b/i.test(t);
   if (['channel_delete', 'role_delete'].includes(action)) return /\b(?:hapus|delete|buang)\b/i.test(t);
   if (action === 'help') return /\b(?:help|list|bantuan|menu|daftar|apa\s+aja|bisa\s+apa|commands?)\b/i.test(t);
@@ -681,12 +682,24 @@ function parseStaffOrderLocal(rawText, message = null) {
     }
   }
 
-  // 7. Logs route / toggle / ignore / status / test
+  // 7. Logs route / toggle / ignore / status / test / mod cases
+  if (/\b(?:ubah|edit|ganti|update)\s+(?:alasan|reason)\s+case\s*#?(\d+)\s+(?:jadi|to|:|=)?\s*(.+)$/i.test(cmd)) {
+    const rm = cmd.match(/\b(?:ubah|edit|ganti|update)\s+(?:alasan|reason)\s+case\s*#?(\d+)\s+(?:jadi|to|:|=)?\s*(.+)$/i);
+    if (rm) return { action: 'logs_reason', caseNumber: Number.parseInt(rm[1], 10), reason: rm[2].trim().slice(0, 500) };
+  }
+  if (/\b(?:cek|lihat|list|daftar|riwayat)\s+(?:mod\s+)?cases\b/i.test(cmd)) {
+    return { action: 'logs_cases', targetUserId: targetUserId || null };
+  }
+  if (/\b(?:cek|lihat|info|show)\s+case\s*#?(\d+)\b/i.test(cmd)) {
+    const cm = cmd.match(/\b(?:cek|lihat|info|show)\s+case\s*#?(\d+)\b/i);
+    if (cm) return { action: 'logs_case', caseNumber: Number.parseInt(cm[1], 10) };
+  }
   if (/\b(?:log|logs|logger)\b/i.test(cmd)) {
     const catText = cmd
       .replace(/\b(?:di|ke|in)\s+(?:channel|ch)\s+<#\d{17,20}>/gi, ' ')
       .replace(/<#\d{17,20}>/g, ' ');
     const parseLogCategory = (txt) => {
+      if (/\b(?:voice[_\s-]*media|stream|streaming|go\s*live|camera|kamera|cam)\b/i.test(txt)) return 'voice_media';
       if (/\b(?:all|semua|default|fallback)\b/i.test(txt)) return 'all';
       if (/\b(?:pesan|message|messages|edit|delete)\b/i.test(txt)) return 'message';
       if (/\b(?:mod|moderasi|moderation|ban|kick|mute|honeypot)\b/i.test(txt)) return 'mod';
@@ -975,7 +988,7 @@ async function parseStaffOrderWithAi(rawText, message) {
     '- purge: { amount, channelId, targetUserId }',
     '- slowmode: { seconds, channelId } | lock / unlock: { channelId, reason } | nick: { targetUserId, nickname }',
     '- poll_create: { question, options[], channelId } | announce: { title, content, channelId } | say: { content, channelId }',
-    '- logs_set: { category, channelId } | logs_toggle: { category, enabled } | logs_ignore: { channelId } | logs_status: {} | logs_test: { category }',
+    '- logs_set: { category, channelId } | logs_toggle: { category ("message"|"mod"|"member"|"voice"|"server"|"voice_media"), enabled } | logs_ignore: { channelId } | logs_status: {} | logs_test: { category } | logs_case: { caseNumber } | logs_cases: { targetUserId } | logs_reason: { caseNumber, reason }',
     '- chatter_mode: { mode ("tongkrongan"|"santai"|"campur") } | chatter_toggle / chatter_ai_toggle: { enabled }',
     '- prefix_set: { prefix } | tag_set: { name, content } | tag_delete: { name } | reminder_create: { durationMinutes, message }',
     '- music_play: { query, voiceChannelRef } | music_join: { voiceChannelRef } | music_volume: { percent } | music_loop: { mode ("off"|"track"|"queue") } | music_pause/skip/stop/leave/shuffle/queue: {} | tts_say: { text, voiceChannelRef }',

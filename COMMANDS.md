@@ -7,7 +7,7 @@ Staff and admin commands are hidden automatically from members who lack the requ
 
 | Command | Options / Choices | Description |
 |---|---|---|
-| `/bot` | `menu`: `About`, `Stats`, `Features`, `Changelog` | Bot overview, live latency/uptime, capabilities, and release notes. |
+| `/bot` | `menu`: `About`, `Stats`, `Features` | Bot overview, live latency/uptime, and capabilities. |
 | `/server` | `menu`: `Info`, `Status`, `Icon`, `Roles`, `Emojis`, `Role Info`, `Member Count` · `role` | Server details, system health, role inspection, and member counts. |
 | `/user` | `menu`: `Info`, `Rank`, `Avatar`, `Banner` · `target` | Inspect a member profile, XP progress, avatar, or banner. |
 | `/myinfo` | `menu`: `Overview`, `Level`, `Roles`, `Permissions`, `Warnings`, `Media` | Personal dashboard. `Warnings` is shown privately. |
@@ -43,6 +43,7 @@ Visible only to members with the required Discord permissions.
 | `/setup` | `Manage Server` | `status`, `prefix-set`, `music-volume-set`, `welcome-set/disable`, `goodbye-set/disable`, `auditlog-set/disable`, `autorole-set/disable`, `tempvc-set/disable`, `starboard-set/disable`, `selfrole-add/remove`, `level-reward-add/remove`, `xp-ignore/unignore`, `rolepanel`, `verify-panel`, `ticket-panel` |
 | `/chatter` | `Manage Server` | `toggle`, `ambient-toggle`, `ai-toggle`, `mode`, `add`, `remove`, `list`, `tag-set`, `tag-delete` |
 | `/giveaway` | `Manage Server` | `start`, `end`, `reroll` |
+| `/logs` | `Manage Server` | `status`, `set`, `clear`, `toggle` *(incl. `voice_media`)*, `ignore`, `unignore`, `test`, `case`, `cases`, `reason` |
 
 ## Text Prefix Commands
 
@@ -54,4 +55,4 @@ Default prefix: **`n!`** *(change per server via `/setup prefix-set` or `n!prefi
 | **Profile & XP** | `myinfo [overview\|level\|roles\|permissions\|warnings\|media]`, `user` (`userinfo`) `[@user]`, `roles` (`selfroles`), `rep <@user>`, `badges [@user]`, `rank [@user]`, `lb` (`leaderboard`), `daily`, `afk [reason]`, `remind <delay> <msg>`, `tag [name]`, `snipe`, `editsnipe` |
 | **Fun & Games** | `8ball <question>`, `flip` (`coinflip`), `color [hex]`, `game [sub]`, `trivia [cat]`, `tf`, `scramble`, `hangman`, `ttt [@user]`, `wyr` |
 | **Music** | `join` (`connect`), `leave` (`dc`, `disconnect`), `play` (`p`) `<url\|query>`, `search <query>`, `pause`, `skip` (`s`), `stop`, `queue` (`q`), `np`, `vol` (`volume`) `[1-150]`, `shuffle`, `loop <off\|track\|queue>`, `autoplay` (`ap`) `[on\|off]`, `move` (`top`) `<pos>`, `remove` (`rm`) `<pos>`, `lyrics` (`ly`) `[query]`, `tts` / `speak` `<join\|text\|channel [#ch\|auto]\|unbind\|stop>` |
-| **Staff** *(permission-checked)* | `prefix [new]`, `logs`, `sync`, `@Bot perintah <aksi\|list>` *(full core: mod, voice move/mute/deaf/kick, channel CRUD, role CRUD & align, giveaway, poll, music/TTS, logs)*, `purge` (`clear`) `<1-100>`, `warn <@user> <reason>`, `warns <@user>`, `timeout` (`mute`) `<@user> <min> [reason]`, `untimeout` (`unmute`) `<@user>`, `kick <@user> [reason]`, `ban <@user> [reason]`, `softban <@user> [reason]`, `tempban <@user> <dur> [reason]`, `slowmode <0-21600>`, `lock [reason]`, `unlock`, `say <msg>`, `announce <title> \| <msg>`, `nick <@user> [nick]` |
+| **Staff** *(permission-checked)* | `prefix [new]`, `logs [status\|set\|toggle\|case\|cases\|reason\|test]`, `sync`, `@Bot perintah / tolong <aksi\|list>` *(full core: mod, voice move/mute/deaf/kick/mute-all, channel CRUD & clone, category clone, role CRUD & align, giveaway, poll, music/TTS, logs & cases, 9 games, snipe, info)*, `purge` (`clear`) `<1-100>`, `warn <@user> <reason>`, `warns <@user>`, `timeout` (`mute`) `<@user> <min> [reason]`, `untimeout` (`unmute`) `<@user>`, `kick <@user> [reason]`, `ban <@user> [reason]`, `softban <@user> [reason]`, `tempban <@user> <dur> [reason]`, `slowmode <0-21600>`, `lock [reason]`, `unlock`, `say <msg>`, `announce <title> \| <msg>`, `nick <@user> [nick]` |

@@ -5,6 +5,7 @@ const { config, requireBotCredentials } = require('./config');
 const { closePool, ensureSchema } = require('./db/pool');
 const { destroyAll } = require('./music/manager');
 const { destroyAllTts } = require('./features/tts');
+const { flushPendingMessageWrites } = require('./features/messageCache');
 const { initLavalink } = require('./music/lavalink');
 const { loadCommands, loadEvents } = require('./utils/loader');
 const { startHealthServer } = require('./utils/healthServer');
@@ -29,6 +30,7 @@ async function shutdown(client, signal) {
   } catch {
     // Ignore destroy errors
   }
+  await flushPendingMessageWrites().catch(() => {});
   await closePool().catch(() => {});
   process.exit(0);
 }
@@ -45,6 +47,7 @@ async function main() {
       GatewayIntentBits.GuildMembers,
       GatewayIntentBits.GuildModeration,
       GatewayIntentBits.GuildInvites,
+      GatewayIntentBits.GuildEmojisAndStickers,
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.GuildMessageReactions,
       GatewayIntentBits.GuildVoiceStates,

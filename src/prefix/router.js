@@ -8,16 +8,27 @@ const {
   createReminder,
   createTempBan,
   getEarnedLevelRoles,
+  getModCase,
+  getModCasesByTarget,
+  getRecentModCases,
   getSelfRoles,
   getTag,
   getTags,
   getWarningCount,
   setAfk,
   setCommandPrefix,
+  setLogCategoryChannel,
+  setLogCategoryEnabled,
+  setLogVoiceMediaEnabled,
+  updateModCaseReason,
 } = require('../db/repository');
 const { buildSelfRoleSelect } = require('../commands/roles');
 const { buildBotContainer, buildBotMenu } = require('../commands/bot');
-const { buildLogsStatusContainer } = require('../commands/logs');
+const {
+  buildCaseDetailContainer,
+  buildCasesListContainer,
+  buildLogsStatusContainer,
+} = require('../commands/logs');
 const { buildHelpPayload } = require('../commands/help');
 const {
   buildChannelsContainer,
@@ -37,7 +48,7 @@ const { getDeletedSnipe, getEditedSnipe } = require('../features/snipe');
 const { handleGamePrefixCommand } = require('./games');
 const { handleMusicPrefixCommand } = require('./music');
 const { invalidateChatterCache } = require('../social/cache');
-const { logModAction } = require('../features/auditLog');
+const { LOG_CATEGORIES, LOG_CATEGORY_LABELS, logModAction, sendLogTest } = require('../features/auditLog');
 const { checkModHierarchy } = require('../utils/permissions');
 const { parseDurationMs } = require('../utils/format');
 const { COLORS, buildContainer, v2Payload } = require('../ui/v2');
@@ -151,14 +162,96 @@ async function handlePrefixCommand(message, settings) {
 
   if (command === 'logs' || command === 'log') {
     if (!message.member?.permissions?.has(PermissionFlagsBits.ManageGuild)) {
-      await message.reply({ content: 'You need **Manage Server** permission to view log settings.', allowedMentions: { repliedUser: false } }).catch(() => {});
+      await message.reply({ content: 'You need **Manage Server** permission to manage logs.', allowedMentions: { repliedUser: false } }).catch(() => {});
       return true;
     }
-    const container = await buildLogsStatusContainer(guild);
-    await message.reply({
-      ...v2Payload({ container }),
-      allowedMentions: { repliedUser: false },
-    }).catch(() => {});
+    const sub = (args[0] || 'status').toLowerCase();
+    if (sub === 'status') {
+      const container = await buildLogsStatusContainer(guild);
+      await message.reply({ ...v2Payload({ container }), allowedMentions: { repliedUser: false } }).catch(() => {});
+      return true;
+    }
+    if (sub === 'set') {
+      const cat = (args[1] || '').toLowerCase();
+      const ch = message.mentions.channels.first() || (args[2] ? guild.channels.cache.get(String(args[2]).replace(/[<#>]/g, '')) : null);
+      if (!['all', ...LOG_CATEGORIES].includes(cat) || !ch?.isTextBased?.()) {
+        await message.reply({ content: `Usage: \`${prefix}logs set <all|message|mod|member|voice|server> <#channel>\``, allowedMentions: { repliedUser: false } }).catch(() => {});
+        return true;
+      }
+      await setLogCategoryChannel(guild.id, cat, ch.id);
+      invalidateChatterCache(guild.id);
+      const label = cat === 'all' ? 'Default Fallback' : LOG_CATEGORY_LABELS[cat];
+      await message.reply({ content: `**${label}** logs routed to <#${ch.id}>.`, allowedMentions: { repliedUser: false } }).catch(() => {});
+      return true;
+    }
+    if (sub === 'toggle') {
+      const cat = (args[1] || '').toLowerCase();
+      const stateRaw = (args[2] || '').toLowerCase();
+      const enabled = ['on', 'true', '1', 'enable'].includes(stateRaw) ? true : ['off', 'false', '0', 'disable'].includes(stateRaw) ? false : null;
+      if (![...LOG_CATEGORIES, 'voice_media'].includes(cat) || enabled === null) {
+        await message.reply({ content: `Usage: \`${prefix}logs toggle <message|mod|member|voice|server|voice_media> <on|off>\``, allowedMentions: { repliedUser: false } }).catch(() => {});
+        return true;
+      }
+      if (cat === 'voice_media') {
+        await setLogVoiceMediaEnabled(guild.id, enabled);
+        invalidateChatterCache(guild.id);
+        await message.reply({ content: `**Voice Media (Stream/Cam)** logs are now **${enabled ? 'ON' : 'OFF'}**.`, allowedMentions: { repliedUser: false } }).catch(() => {});
+        return true;
+      }
+      await setLogCategoryEnabled(guild.id, cat, enabled);
+      invalidateChatterCache(guild.id);
+      await message.reply({ content: `**${LOG_CATEGORY_LABELS[cat]}** logs are now **${enabled ? 'ON' : 'OFF'}**.`, allowedMentions: { repliedUser: false } }).catch(() => {});
+      return true;
+    }
+    if (sub === 'case') {
+      const num = Number.parseInt(String(args[1] || '').replace(/^#/, ''), 10);
+      if (!Number.isFinite(num) || num <= 0) {
+        await message.reply({ content: `Usage: \`${prefix}logs case <number>\``, allowedMentions: { repliedUser: false } }).catch(() => {});
+        return true;
+      }
+      const row = await getModCase(guild.id, num);
+      await message.reply({ ...v2Payload({ container: buildCaseDetailContainer(row) }), allowedMentions: { repliedUser: false } }).catch(() => {});
+      return true;
+    }
+    if (sub === 'cases') {
+      const target = args[1] ? await resolveTargetUser(message, args[1]) : null;
+      const rows = target
+        ? await getModCasesByTarget(guild.id, target.id, 10)
+        : await getRecentModCases(guild.id, 10);
+      const title = target ? `Mod Cases — ${target.username}` : 'Recent Mod Cases';
+      await message.reply({ ...v2Payload({ container: buildCasesListContainer(rows, title) }), allowedMentions: { repliedUser: false } }).catch(() => {});
+      return true;
+    }
+    if (sub === 'reason') {
+      const num = Number.parseInt(String(args[1] || '').replace(/^#/, ''), 10);
+      const newReason = args.slice(2).join(' ').trim();
+      if (!Number.isFinite(num) || num <= 0 || !newReason) {
+        await message.reply({ content: `Usage: \`${prefix}logs reason <number> <new reason>\``, allowedMentions: { repliedUser: false } }).catch(() => {});
+        return true;
+      }
+      const updated = await updateModCaseReason(guild.id, num, newReason);
+      await message.reply({
+        ...(updated ? v2Payload({ container: buildCaseDetailContainer(updated) }) : { content: `Case \`#${num}\` not found.` }),
+        allowedMentions: { repliedUser: false },
+      }).catch(() => {});
+      return true;
+    }
+    if (sub === 'test') {
+      const cat = (args[1] || 'all').toLowerCase();
+      const validCat = cat === 'all' || LOG_CATEGORIES.includes(cat) ? cat : 'all';
+      const { sent, skipped } = await sendLogTest(guild, validCat);
+      const lines = [];
+      if (sent.length > 0) lines.push(`**Sent:** ${sent.join(', ')}`);
+      if (skipped.length > 0) lines.push(`**Skipped:** \`${skipped.join(', ')}\``);
+      const container = buildContainer({
+        color: sent.length > 0 ? COLORS.SUCCESS : COLORS.WARNING,
+        header: '## Logger Test Results',
+        sections: [lines.join('\n') || 'No active log channels configured.'],
+      });
+      await message.reply({ ...v2Payload({ container }), allowedMentions: { repliedUser: false } }).catch(() => {});
+      return true;
+    }
+    await message.reply({ content: `Usage: \`${prefix}logs [status|set|toggle|case|cases|reason|test]\``, allowedMentions: { repliedUser: false } }).catch(() => {});
     return true;
   }
 

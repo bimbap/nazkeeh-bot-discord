@@ -265,84 +265,19 @@ async function createModCase(guildId, { action, moderatorId = null, targetId = n
   return res.rows[0] || null;
 }
 
-async function upsertMessageSnapshot({
-  messageId,
-  guildId,
-  channelId,
-  authorId,
-  authorTag,
-  authorAvatar = null,
-  content = '',
-  attachments = [],
-  createdAt = null,
-}) {
-  if (!messageId || !guildId || !channelId || !authorId) return null;
-  await query(
-    `INSERT INTO discord_bot.message_cache (
-       message_id, guild_id, channel_id, author_id, author_tag, author_avatar, content, attachments, created_at
-     )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, COALESCE($9::timestamptz, NOW()))
-     ON CONFLICT (message_id) DO UPDATE SET
-       content = EXCLUDED.content,
-       attachments = EXCLUDED.attachments,
-       author_tag = EXCLUDED.author_tag,
-       author_avatar = EXCLUDED.author_avatar`,
-    [
-      String(messageId),
-      String(guildId),
-      String(channelId),
-      String(authorId),
-      String(authorTag || 'Unknown').slice(0, 100),
-      authorAvatar ? String(authorAvatar) : null,
-      typeof content === 'string' ? content.slice(0, 2000) : '',
-      JSON.stringify(Array.isArray(attachments) ? attachments.slice(0, 5) : []),
-      createdAt ? new Date(createdAt).toISOString() : null,
-    ]
-  );
-  return true;
-}
-
-async function getMessageSnapshot(messageId) {
-  if (!messageId) return null;
-  const res = await query(
-    `SELECT message_id, guild_id, channel_id, author_id, author_tag, author_avatar, content, attachments, created_at
-     FROM discord_bot.message_cache
-     WHERE message_id = $1`,
-    [String(messageId)]
-  );
-  return res.rows[0] || null;
-}
-
-async function getMessageSnapshots(messageIds) {
-  const ids = Array.isArray(messageIds) ? messageIds.filter(Boolean).map(String) : [];
-  if (ids.length === 0) return [];
-  const res = await query(
-    `SELECT message_id, guild_id, channel_id, author_id, author_tag, author_avatar, content, attachments, created_at
-     FROM discord_bot.message_cache
-     WHERE message_id = ANY($1::varchar[])`,
-    [ids]
-  );
-  return res.rows;
-}
-
-async function deleteMessageSnapshot(messageId) {
-  if (!messageId) return false;
-  const res = await query(
-    `DELETE FROM discord_bot.message_cache WHERE message_id = $1`,
-    [String(messageId)]
-  );
-  return (res.rowCount || 0) > 0;
-}
-
-async function pruneOldMessageSnapshots(days = 7) {
-  const d = Math.min(30, Math.max(1, Math.floor(Number(days) || 7)));
-  const res = await query(
-    `DELETE FROM discord_bot.message_cache
-     WHERE created_at < NOW() - ($1::int * INTERVAL '1 day')`,
-    [d]
-  );
-  return res.rowCount || 0;
-}
+const {
+  getModCase,
+  getModCasesByTarget,
+  getRecentModCases,
+  updateModCaseReason,
+  setLogVoiceMediaEnabled,
+  upsertMessageSnapshot,
+  upsertMessageSnapshotsBatch,
+  getMessageSnapshot,
+  getMessageSnapshots,
+  deleteMessageSnapshot,
+  pruneOldMessageSnapshots,
+} = require('./logsRepository');
 
 async function setAutoRole(guildId, roleId) {
   const res = await query(
@@ -1564,6 +1499,7 @@ const ALLOWED_GUILD_COLUMNS = new Set([
   'voice_xp_enabled',
   'ai_chatter_enabled',
   'chatter_mode',
+  'log_voice_media_enabled',
 ]);
 
 async function upsertGuildColumn(guildId, column, value) {
@@ -2389,7 +2325,13 @@ module.exports = {
   recordGameResult,
   getUserGameStats,
   getGameLeaderboard,
+  getModCase,
+  getModCasesByTarget,
+  getRecentModCases,
+  updateModCaseReason,
+  setLogVoiceMediaEnabled,
   upsertMessageSnapshot,
+  upsertMessageSnapshotsBatch,
   getMessageSnapshot,
   getMessageSnapshots,
   deleteMessageSnapshot,

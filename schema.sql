@@ -585,3 +585,6 @@ CREATE TABLE IF NOT EXISTS discord_bot.message_cache (
 
 CREATE INDEX IF NOT EXISTS idx_discord_message_cache_guild_created
   ON discord_bot.message_cache (guild_id, created_at DESC);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS log_voice_media_enabled BOOLEAN NOT NULL DEFAULT FALSE;

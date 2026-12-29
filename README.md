@@ -9,14 +9,14 @@
 <h1 align="center">Nazkeeh Guard</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v3.33.0-5865F2" alt="Version v3.33.0" />
+  <img src="https://img.shields.io/badge/Version-v3.34.0-5865F2" alt="Version v3.34.0" />
   <img src="https://img.shields.io/badge/Discord.js-v14-5865F2" alt="Discord.js v14" />
   <img src="https://img.shields.io/badge/Node.js-20%2B-339933" alt="Node.js 20+" />
   <img src="https://img.shields.io/badge/AI_Persona-Gemini-4285F4" alt="AI Persona Gemini" />
 </p>
 
 <p align="center">
-  <strong>Latest Release:</strong> <code>v3.33.0</code>
+  <strong>Latest Release:</strong> <code>v3.34.0</code>
 </p>
 
 A community Discord bot focused on voice playback, permission-gated moderation, leveling, interactive events, and bilingual (Indonesian / English) context-aware replies.
@@ -24,7 +24,8 @@ A community Discord bot focused on voice playback, permission-gated moderation, 
 ## Capabilities
 
 - **Voice, Music & Neural TTS** — Native **`@discordjs/opus` 128kbps single-pass Raw 48kHz PCM** audio engine (opt-in **Lavalink v4.2+** via `LAVALINK_ENABLED=true`), multi-platform playback (**Spotify**, **Apple Music**, **YT Music**, **SoundCloud**, **JOOX**, **Deezer**, **YouTube**), up to **200** playlist tracks, **Neural TTS** (`/speak` / `n!tts` / `n!speak`, **TikTok Neural TTS** default Indonesian male + Google TTS HTTP fallback, auto-binds to the active VC built-in text chat & queues TTS while music plays), separate paginated **Lyrics** card, live **Player + Queue** card with numbered **Recently Played** history & **Queue Finished** card, `+ Add Song` modal, queue controls, opt-in **Autoplay**, optional `#music-request` channel, 25-result paginated search picker, and 3-minute idle stay confirmation.
-- **Moderation & Auto-Mod** — `24` mod subcommands (warns, escalation, purge, softban, tempban, voice mod, lock/unlock, announce, broadcast), member `/report` system with staff Acknowledge/Dismiss buttons, opt-in auto-mod filters (invites, mentions, anti-spam flood, blocked words), and honeypot trap.
+- **Moderation, Server Logger & Mod Cases** — `24` mod subcommands (warns, escalation, purge, softban, tempban, voice mod, lock/unlock, announce, broadcast), member `/report` system with staff Acknowledge/Dismiss buttons, opt-in auto-mod filters (invites, mentions, anti-spam flood, blocked words), honeypot trap, and multi-channel **Server Logger** (`/logs` / `n!logs`: `status`, `set`, `clear`, `toggle` incl. opt-in `voice_media`, `ignore`/`unignore`, `test`, persistent **Mod Cases** `case`/`cases`/`reason`, batched `message_cache`, delta-tracked Audit Log attribution, plus guild/thread/emoji events).
+- **Staff Natural-Language Core Engine** — `@Bot perintah` / `@Bot tolong` executes **60+ actions** via deterministic local parser + guarded optional Gemini planner (smart entity resolution for self/replied/fuzzy names, multi-user & chained multi-step plans, full `category_clone` & `voice_mute_all` with 30s confirmations, plus all 9 mini-games, fun, snipe, and server/user info).
 - **Leveling & Community** — Message & opt-in voice XP, **Weekend 2x XP**, **GG Rewards**, leaderboards, daily streaks, role rewards, `/social` (**Reputation**, **Marriage**, **Badges**), anonymous `/confess`, daily **QOTD**, **Member Anniversaries**, starboard, self-assignable roles, multi join auto-roles, role persist, suggestions, birthdays, weekly recaps, and server tags.
 - **Events & Utilities** — Polls, restart-safe giveaways, personal reminders, keyword DM highlights, deleted/edited snipe, **9 interactive mini-games** (Trivia `110+` bank, True/False `50+`, Word Scramble `120+`, Hangman, Number Guess, WYR `60+`, Tic-Tac-Toe, Connect 4, Minesweeper) with persistent win streaks & leaderboards, opt-in **Word Chain**, AFK status, welcome/goodbye cards, verification, tickets, and temporary voice channels.
 - **Bilingual Persona** — Hybrid **Gemini AI persona** (`gemini-3.5-flash-lite`, optional via `GEMINI_API_KEY` + `/chatter ai-toggle`) with switchable **`/chatter mode`** (`tongkrongan` / `santai` / `campur`), reading recent channel context on mention/reply (including `@OFF` direct replies), with automatic fallback to the 2020–2026 ID/EN context-index (stays silent on unmatched text).

@@ -9,18 +9,18 @@ Discord Gateway (WSS) + Voice (UDP / DAVE E2EE)
    PM2 Process: discord-bot (cap 256M)
    Node.js 20+ (tested on Node 24 LTS)
    ├── src/index.js           Boot, schema check, event/command loader
-   ├── src/events/*           11 Discord Gateway handlers
-   ├── src/commands/*         29 slash command modules
+   ├── src/events/*           27 Discord Gateway handlers
+   ├── src/commands/*         30 slash command modules
    ├── src/prefix/router.js   Customizable text prefix router (default: n!)
    ├── src/music/manager.js   yt-dlp search picker + SoundCloud fallback + ffmpeg OggOpus
    ├── src/social/*           Hybrid Gemini AI persona, bilingual ID/EN context index + legacy archive, 30s guild cache
-   ├── src/features/*         Auto-mod, highlights, snipe, games, scheduler, reminders, starboard, polls, giveaways
+   ├── src/features/*         Audit logger, message cache, staff command engine, auto-mod, highlights, snipe, games, scheduler
    ├── src/ui/*               Components V2 builders & theme tokens
-   └── src/db/*               pg.Pool (max: 3, SSL-safe) + repository
+   └── src/db/*               pg.Pool (max: 3, SSL-safe) + repository + logsRepository
                    │
                    ▼
    PostgreSQL 17 (isolated schema: discord_bot.*)
-   29 tables — zero collision with public.* sibling services
+   31 tables — zero collision with public.* sibling services
 ```
 
 ## Isolated Database Schema (`discord_bot.*`)
@@ -30,7 +30,7 @@ Discord Gateway (WSS) + Voice (UDP / DAVE E2EE)
 | **Core & Config** | `guild_settings`, `warnings`, `custom_replies`, `afk_users`, `temp_voice_channels` |
 | **Leveling & Roles** | `user_levels` *(incl. weekly & voice XP)*, `level_roles`, `xp_ignored_channels`, `self_roles`, `autoroles`, `pending_autoroles`, `persisted_roles` |
 | **Community & Events** | `polls`, `giveaways`, `reminders`, `tags`, `starboard_entries`, `tickets`, `suggestions`, `counting_state`, `wordchain_state`, `birthdays`, `confessions`, `reputations`, `marriages`, `game_stats` |
-| **Automation & Mod** | `highlights`, `temp_bans`, `auto_messages` |
+| **Automation, Logs & Mod** | `highlights`, `temp_bans`, `auto_messages`, `mod_cases`, `message_cache` |
 
 ## Background Schedulers (`src/features/scheduler.js`)
 
@@ -48,7 +48,8 @@ A single `30s` polling mutex drives delayed auto-roles (`pending_autoroles`), te
 - **Module Layout (v3.26.0):**
   - `src/music/`: `manager.js` (queue state & lifecycle), `search.js` (yt-dlp/Deezer/Apple lookup, scoring, playlist parsing), `stream.js` (process-group spawning, Raw PCM pipeline, calibrated volume), `platforms.js` (Spotify/Apple/Deezer/JOOX URL resolvers), `lavalink.js` (opt-in Lavalink client).
   - `src/interactions/`: `music.js` (player buttons/selects/modals & lyrics), `games.js` (all 9 mini-games buttons/modals).
-  - `src/prefix/`: `router.js` (core dispatch, info/mod/config), `music.js` (`join`/`leave`/`play`/`tts`/`lyrics`/`queue`), `games.js` (`fun`/`game`/`rep`/`badges`).
+  - `src/features/staff/`: `parser.js` (deterministic ID/EN parser, fuzzy/typo entity resolution, AI guardrails), `executors.js` (thin plan/confirm orchestrator), `handlers/{shared,channelRole,moderation,community}.js` (modular domain handlers).
+  - `src/features/auditLog.js` + `src/features/messageCache.js` + `src/db/logsRepository.js`: batched `2s` LRU+Postgres message cache (`message_cache`, 7d prune), delta-tracked Audit Log attribution (`entry.id + extra.count`), `timeout`/`untimeout` case deduplication, opt-in `log_voice_media_enabled`, and persistent `mod_cases` (`case`/`cases`/`reason`).
 - **Stream Generation Guard:** `src/music/manager.js` guards every `yt-dlp`/`ffmpeg` child listener with `streamGen` and serializes `playNext()` with an `advancing` mutex + `stateChange` idle detection so stale stream failures from an earlier track can never trigger fallback playback over the current track.
 - **Streaming (Local Backup):** Single-pass **Raw 48kHz stereo 16-bit PCM** (`-af highpass=f=20,alimiter=limit=0.95 -ar 48000 -ac 2 -f s16le`) fed to `StreamType.Raw` with `inlineVolume: true` and `setVolumeLogarithmic()` — eliminates double Opus re-encoding. Never attach `ffmpeg.stdout.on('data', ...)` as it switches the stream to flowing mode before `@discordjs/voice` attaches.
 - **Lyrics:** `src/features/lyrics.js` fetches lyrics from **LRCLIB** (+ `lyrics.ovh` fallback) into a separate paginated ephemeral Components V2 card with optional Gemini Indonesian translation.

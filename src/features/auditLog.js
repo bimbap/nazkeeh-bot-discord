@@ -23,8 +23,14 @@ const CATEGORY_CHANNEL_KEY = {
 };
 
 const recentModTargets = new Map();
+const seenAuditCounts = new Map();
 const DEDUP_WINDOW_MS = 10_000;
 const NEW_ACCOUNT_WARN_MS = 7 * 24 * 3600_000;
+const COUNT_BATCHED_AUDIT_TYPES = new Set([
+  AuditLogEvent.MessageDelete,
+  AuditLogEvent.MemberMove,
+  AuditLogEvent.MemberDisconnect,
+]);
 
 function markRecentModAction(guildId, targetId, action = 'any') {
   if (!guildId || !targetId) return;
@@ -104,17 +110,36 @@ async function sendLogPayload(channel, container) {
 }
 
 async function fetchRecentAuditEntry(guild, type, targetId = null, maxAgeMs = 8_000) {
+  return fetchFreshAuditEntry(guild, type, { targetId, maxAgeMs });
+}
+
+async function fetchFreshAuditEntry(guild, type, { targetId = null, expectedChannelId = null, maxAgeMs = 6_000 } = {}) {
   try {
     if (!guild?.members?.me?.permissions?.has(PermissionFlagsBits.ViewAuditLog)) return null;
     const logs = await guild.fetchAuditLogs({ type, limit: 6 });
     const now = Date.now();
-    return (
-      logs.entries.find((entry) => {
-        if (now - entry.createdTimestamp > maxAgeMs) return false;
-        if (targetId && entry.targetId !== targetId && entry.target?.id !== targetId) return false;
-        return true;
-      }) || null
-    );
+    const match = logs.entries.find((entry) => {
+      if (now - entry.createdTimestamp > maxAgeMs) return false;
+      if (targetId && entry.targetId !== targetId && entry.target?.id !== targetId) return false;
+      if (expectedChannelId && entry.extra?.channel?.id && entry.extra.channel.id !== expectedChannelId) return false;
+      if (COUNT_BATCHED_AUDIT_TYPES.has(type)) {
+        const key = `${guild.id}:${type}:${entry.id}`;
+        const count = Number(entry.extra?.count || 1);
+        const prev = seenAuditCounts.get(key);
+        if (prev !== undefined && count <= prev) return false;
+      }
+      return true;
+    }) || null;
+
+    if (match && COUNT_BATCHED_AUDIT_TYPES.has(type)) {
+      const key = `${guild.id}:${type}:${match.id}`;
+      seenAuditCounts.set(key, Number(match.extra?.count || 1));
+      if (seenAuditCounts.size > 1000) {
+        const firstKey = seenAuditCounts.keys().next().value;
+        seenAuditCounts.delete(firstKey);
+      }
+    }
+    return match;
   } catch {
     return null;
   }
@@ -182,6 +207,8 @@ async function logModAction(
       markRecentModAction(guild.id, targetId, 'unban');
     } else if (targetId && actLower.includes('kick')) {
       markRecentModAction(guild.id, targetId, 'kick');
+    } else if (targetId && (actLower.includes('timeout') || actLower === 'mute' || actLower === 'unmute')) {
+      markRecentModAction(guild.id, targetId, 'timeout');
     }
 
     const caseNo = await safeCreateCase(guild, {
@@ -298,6 +325,14 @@ async function logMessageDelete(message, snap = null) {
     if (!logChannel) return;
 
     const authorId = message.author?.id || snap?.authorId || null;
+
+    // Suppress noisy orphan partial bot deletes when there is no cache snapshot or fresh audit entry
+    let preAudit = null;
+    if (message.partial && !snap && !message.author && !message.content) {
+      preAudit = await fetchFreshAuditEntry(message.guild, AuditLogEvent.MessageDelete, { maxAgeMs: 4_000 });
+      if (!preAudit || preAudit.target?.bot) return;
+    }
+
     const authorTag = message.author
       ? (message.author.tag && message.author.tag !== `${message.author.username}#0` ? message.author.tag : `@${message.author.username}`)
       : (snap?.authorTag && snap.authorTag !== 'Unknown' ? `@${snap.authorTag.replace(/^@/, '')}` : null);
@@ -307,9 +342,9 @@ async function logMessageDelete(message, snap = null) {
     const avatarUrl = message.author?.displayAvatarURL?.({ size: 256 }) || snap?.authorAvatar || undefined;
     const createdTs = message.createdTimestamp || snap?.createdTimestamp || null;
 
-    const audit = authorId
-      ? await fetchRecentAuditEntry(message.guild, AuditLogEvent.MessageDelete, authorId, 5_000)
-      : null;
+    const audit = preAudit || (authorId
+      ? await fetchFreshAuditEntry(message.guild, AuditLogEvent.MessageDelete, { targetId: authorId, maxAgeMs: 5_000 })
+      : null);
     const deletedBy =
       audit?.executor && audit.executor.id !== authorId
         ? fmtUserLine(audit.executor)
@@ -494,7 +529,7 @@ async function logMemberUpdate(oldMember, newMember) {
     // 1. Timeout (Mute / Unmute) — Sapphire style in mod log
     const oldTo = oldMember?.communicationDisabledUntilTimestamp || 0;
     const newTo = newMember?.communicationDisabledUntilTimestamp || 0;
-    if (oldTo !== newTo) {
+    if (oldTo !== newTo && !wasRecentlyLoggedByMod(newMember.guild.id, newMember.id, 'timeout')) {
       const modChannel = await resolveLogChannel(newMember.guild, 'mod');
       if (modChannel) {
         const applied = newTo > Date.now();
@@ -600,7 +635,7 @@ async function logVoiceEvent(oldState, newState) {
 
     // Leave
     if (oldState.channelId && !newState.channelId && oldCh) {
-      const audit = await fetchRecentAuditEntry(guild, AuditLogEvent.MemberDisconnect, null, 5_000);
+      const audit = await fetchFreshAuditEntry(guild, AuditLogEvent.MemberDisconnect, { maxAgeMs: 5_000 });
       const meta = [
         `> **User:** ${fmtUserLine(member.user)}`,
         `> **Channel:** <#${oldCh.id}> · Users: ${fmtUserCount(oldCh)}`,
@@ -622,7 +657,7 @@ async function logVoiceEvent(oldState, newState) {
 
     // Move
     if (oldState.channelId && newState.channelId && oldState.channelId !== newState.channelId && oldCh && newCh) {
-      const audit = await fetchRecentAuditEntry(guild, AuditLogEvent.MemberMove, null, 5_000);
+      const audit = await fetchFreshAuditEntry(guild, AuditLogEvent.MemberMove, { expectedChannelId: newCh.id, maxAgeMs: 5_000 });
       const meta = [
         `> **User:** ${fmtUserLine(member.user)}`,
         `> **From:** <#${oldCh.id}> · ${fmtUserCount(oldCh)}`,
@@ -644,11 +679,13 @@ async function logVoiceEvent(oldState, newState) {
       return;
     }
 
-    // Server Mute / Deafen / Streaming / Camera change
+    // Server Mute / Deafen / Streaming / Camera change (stream/cam opt-in via log_voice_media_enabled)
     const muteChanged = oldState.serverMute !== newState.serverMute;
     const deafChanged = oldState.serverDeaf !== newState.serverDeaf;
-    const streamChanged = oldState.streaming !== newState.streaming;
-    const videoChanged = oldState.selfVideo !== newState.selfVideo;
+    const settings = await getCachedGuildSettings(guild.id).catch(() => null);
+    const mediaEnabled = Boolean(settings?.log_voice_media_enabled);
+    const streamChanged = mediaEnabled && oldState.streaming !== newState.streaming;
+    const videoChanged = mediaEnabled && oldState.selfVideo !== newState.selfVideo;
     if (muteChanged || deafChanged || streamChanged || videoChanged) {
       const changes = [];
       if (muteChanged) changes.push(newState.serverMute ? 'Server Muted' : 'Server Unmuted');
@@ -890,12 +927,99 @@ async function sendLogTest(guild, category = 'all') {
   return { sent, skipped };
 }
 
+async function logGuildUpdate(oldGuild, newGuild) {
+  if (!newGuild) return;
+  try {
+    const logChannel = await resolveLogChannel(newGuild, 'server');
+    if (!logChannel) return;
+    const diffs = [];
+    if (oldGuild?.name !== newGuild.name) diffs.push(`Name: \`${oldGuild?.name || '-'}\` → \`${newGuild.name}\``);
+    if (oldGuild?.icon !== newGuild.icon) diffs.push('Icon updated');
+    if (oldGuild?.banner !== newGuild.banner) diffs.push('Banner updated');
+    if (oldGuild?.vanityURLCode !== newGuild.vanityURLCode) {
+      diffs.push(`Vanity: \`${oldGuild?.vanityURLCode || 'none'}\` → \`${newGuild.vanityURLCode || 'none'}\``);
+    }
+    if (oldGuild?.verificationLevel !== newGuild.verificationLevel) {
+      diffs.push(`Verification: \`${oldGuild?.verificationLevel}\` → \`${newGuild.verificationLevel}\``);
+    }
+    if (oldGuild?.afkChannelId !== newGuild.afkChannelId) {
+      diffs.push(`AFK VC: ${oldGuild?.afkChannelId ? `<#${oldGuild.afkChannelId}>` : '`none`'} → ${newGuild.afkChannelId ? `<#${newGuild.afkChannelId}>` : '`none`'}`);
+    }
+    if (diffs.length === 0) return;
+
+    const audit = await fetchRecentAuditEntry(newGuild, AuditLogEvent.GuildUpdate, newGuild.id, 6_000);
+    const lines = [`> **Changes:** ${diffs.join(' · ')}`];
+    if (audit?.executor) lines.push(`> **By:** ${fmtUserLine(audit.executor)}`);
+    const container = buildContainer({
+      color: COLORS.BRAND,
+      header: '## Server Updated',
+      thumbnailUrl: newGuild.iconURL?.({ size: 256 }),
+      sections: [lines.join('\n')],
+      footer: 'Server Log',
+    });
+    await sendLogPayload(logChannel, container);
+  } catch (error) {
+    console.error('[audit:guildUpdate]', error.message);
+  }
+}
+
+async function logThreadEvent(type, thread) {
+  const guild = thread?.guild;
+  if (!guild) return;
+  try {
+    const logChannel = await resolveLogChannel(guild, 'server', thread.parentId || null);
+    if (!logChannel) return;
+    const lines = [
+      `> **Thread:** ${type === 'delete' ? `\`${thread.name}\`` : `<#${thread.id}> (\`${thread.name}\`)`}`,
+      `> **Parent:** ${thread.parentId ? `<#${thread.parentId}>` : 'Unknown'}`,
+    ];
+    if (thread.ownerId) lines.push(`> **Owner:** <@${thread.ownerId}>`);
+    const container = buildContainer({
+      color: type === 'create' ? COLORS.SUCCESS : COLORS.DANGER,
+      header: type === 'create' ? '## Thread Created' : '## Thread Deleted',
+      sections: [lines.join('\n'), `\`\`\`ini\nThread = ${thread.id}\n\`\`\``],
+      footer: 'Server Log',
+    });
+    await sendLogPayload(logChannel, container);
+  } catch (error) {
+    console.error('[audit:thread]', error.message);
+  }
+}
+
+async function logEmojiEvent(type, emoji) {
+  const guild = emoji?.guild;
+  if (!guild) return;
+  try {
+    const logChannel = await resolveLogChannel(guild, 'server');
+    if (!logChannel) return;
+    const auditType = type === 'create' ? AuditLogEvent.EmojiCreate : AuditLogEvent.EmojiDelete;
+    const audit = await fetchRecentAuditEntry(guild, auditType, emoji.id, 6_000);
+    const lines = [
+      `> **Emoji:** \`:${emoji.name}:\` (${emoji.animated ? 'Animated' : 'Static'})`,
+    ];
+    if (audit?.executor) lines.push(`> **By:** ${fmtUserLine(audit.executor)}`);
+    const container = buildContainer({
+      color: type === 'create' ? COLORS.SUCCESS : COLORS.DANGER,
+      header: type === 'create' ? '## Emoji Created' : '## Emoji Deleted',
+      thumbnailUrl: type === 'create' ? emoji.imageURL?.({ size: 128 }) : undefined,
+      sections: [lines.join('\n'), `\`\`\`ini\nEmoji = ${emoji.id}\n\`\`\``],
+      footer: 'Server Log',
+    });
+    await sendLogPayload(logChannel, container);
+  } catch (error) {
+    console.error('[audit:emoji]', error.message);
+  }
+}
+
 module.exports = {
   LOG_CATEGORIES,
   LOG_CATEGORY_LABELS,
+  fetchFreshAuditEntry,
   isLogChannelOrIgnored,
   logBanChange,
   logChannelEvent,
+  logEmojiEvent,
+  logGuildUpdate,
   logHoneypotTrigger,
   logInviteEvent,
   logMemberJoin,
@@ -906,9 +1030,11 @@ module.exports = {
   logMessageEdit,
   logModAction,
   logRoleEvent,
+  logThreadEvent,
   logVoiceEvent,
   markRecentModAction,
   resolveLogChannel,
   resolveLogChannelId,
   sendLogTest,
+  wasRecentlyLoggedByMod,
 };

@@ -115,7 +115,7 @@ async function runSmokeTest() {
   }
 
   const events = loadEvents();
-  assert.equal(events.length, 22, `Expected 22 event handlers, got ${events.length}`);
+  assert.equal(events.length, 27, `Expected 27 event handlers, got ${events.length}`);
 
   // Single-row required choice picker check for user-facing categorized commands
   const cmdMap = new Map(commands.map((c) => [c.data.name, c.data.toJSON()]));
@@ -1332,6 +1332,32 @@ async function runSmokeTest() {
   assert.equal(json.ok, true);
   assert.equal(json.guilds, 1);
   await new Promise((resolve) => srv.close(resolve));
+
+  // v3.34.0: Pack A + B + C assertions
+  assert.ok(schemaSql.includes('log_voice_media_enabled'), 'schema.sql missing log_voice_media_enabled');
+  const logsCmd = commands.find((c) => c.data.name === 'logs');
+  assert.ok(logsCmd, '/logs command missing');
+  const logsSubs = logsCmd.data.toJSON().options.map((o) => o.name);
+  for (const sub of ['status', 'set', 'clear', 'toggle', 'ignore', 'unignore', 'test', 'case', 'cases', 'reason']) {
+    assert.ok(logsSubs.includes(sub), `/logs missing subcommand: ${sub}`);
+  }
+  assert.equal(events.length, 27, `Expected 27 event handlers, got ${events.length}`);
+  auditLogMod.markRecentModAction('g_dedup', 'u_dedup', 'timeout');
+  assert.equal(auditLogMod.wasRecentlyLoggedByMod('g_dedup', 'u_dedup', 'timeout'), true);
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah cek case #12')?.action, 'logs_case');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah cek case #12')?.caseNumber, 12);
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah list cases')?.action, 'logs_cases');
+  assert.equal(staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah ubah alasan case #5 jadi spam link')?.reason, 'spam link');
+  const vmToggle = staffCmds.parseStaffOrderLocal('<@999999999999999999> perintah nyalakan log voice_media');
+  assert.equal(vmToggle?.action, 'logs_toggle');
+  assert.equal(vmToggle?.category, 'voice_media');
+  assert.equal(vmToggle?.enabled, true);
+  assert.ok(require('../src/db/logsRepository').upsertMessageSnapshotsBatch);
+  assert.ok(require('../src/features/staff/handlers/shared').CONFIRM_REQUIRED_ACTIONS.has('category_clone'));
+  assert.ok(require('../src/features/staff/handlers/shared').CONFIRM_REQUIRED_ACTIONS.has('voice_mute_all'));
+  assert.ok(require('../src/features/staff/handlers/channelRole').executeChannelRoleAction);
+  assert.ok(require('../src/features/staff/handlers/moderation').executeModerationAction);
+  assert.ok(require('../src/features/staff/handlers/community').executeCommunityAction);
 
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
