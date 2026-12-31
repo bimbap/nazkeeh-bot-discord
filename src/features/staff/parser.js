@@ -4,7 +4,7 @@ const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const { config } = require('../../config');
 
 const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
-const FALLBACK_MODEL = 'gemini-2.0-flash-lite';
+const FALLBACK_MODEL = 'gemini-flash-lite-latest';
 
 const SUPPORTED_STAFF_ACTIONS = [
   'help',

@@ -60,7 +60,7 @@ const config = {
     secure: cleanValue(process.env.LAVALINK_SECURE).toLowerCase() === 'true',
   },
   geminiApiKey: cleanValue(process.env.GEMINI_API_KEY),
-  geminiModel: cleanValue(process.env.GEMINI_MODEL) || 'gemini-2.5-flash-lite',
+  geminiModel: cleanValue(process.env.GEMINI_MODEL) || 'gemini-3.5-flash-lite',
   db: {
     connectionString: databaseUrl,
     host: cleanValue(process.env.DB_POSTGRESDB_HOST),

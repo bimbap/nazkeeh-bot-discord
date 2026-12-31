@@ -3,7 +3,7 @@
 const { config } = require('../config');
 
 const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
-const FALLBACK_MODEL = 'gemini-2.0-flash-lite';
+const FALLBACK_MODEL = 'gemini-flash-lite-latest';
 const MAX_CONTEXT_MESSAGES = 8;
 const CONTEXT_MAX_AGE_MS = 240_000;
 const MAX_LINE_CHARS = 160;
