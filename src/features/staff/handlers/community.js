@@ -314,9 +314,10 @@ async function executeCommunityAction({
     }
     const ch = await resolveTargetTextChannel(guild, parsed.channelId, message.channel, message);
     if (!ch) return { handled: true, result: respond('Channel Not Found', 'Sebut channel tujuan ucapan hari besar ya.', COLORS.WARNING) };
-    await setHolidayChannel(guild.id, ch.id);
+    const saved = await setHolidayChannel(guild.id, ch.id, parsed.pingEveryone);
     invalidateChatterCache(guild.id);
-    return { handled: true, result: respond('Holiday Greetings Set', `Ucapan otomatis hari besar Indonesia diarahkan ke <#${ch.id}>.`) };
+    const pingActive = Boolean(saved?.holiday_ping_everyone ?? (parsed.pingEveryone === true));
+    return { handled: true, result: respond('Holiday Greetings Set', `Ucapan otomatis hari besar Indonesia diarahkan ke <#${ch.id}> (\`@everyone\`: ${pingActive ? '**ON**' : '**OFF**'}).`) };
   }
 
   if (action === 'levelup_channel_set') {

@@ -189,6 +189,7 @@ module.exports = {
         .setDescription('Enable or disable automatic Indonesian national & religious holiday greetings.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable automatic holiday announcements.').setRequired(true))
         .addChannelOption((opt) => opt.setName('channel').setDescription('Target text channel for holiday greetings.').addChannelTypes(ChannelType.GuildText))
+        .addBooleanOption((opt) => opt.setName('ping_everyone').setDescription('Optionally ping @everyone on holiday announcements (default: off).'))
     )
     .addSubcommand((sub) =>
       sub
@@ -534,9 +535,18 @@ module.exports = {
         if (!ch) { await interaction.reply({ content: 'Provide a `channel` when enabling holiday greetings.', flags: EPHEMERAL }); return; }
         const err = missingChannelPerms(ch, botMember);
         if (err) { await interaction.reply({ content: err, flags: EPHEMERAL }); return; }
-        await setHolidayChannel(guildId, ch.id);
+        const pingEveryone = interaction.options.getBoolean('ping_everyone');
+        const saved = await setHolidayChannel(guildId, ch.id, pingEveryone === null ? undefined : pingEveryone);
         invalidateChatterCache(guildId);
-        await interaction.reply({ content: `Indonesian holiday greetings will be posted automatically in ${ch}.`, flags: EPHEMERAL });
+        const pingActive = Boolean(saved?.holiday_ping_everyone ?? (pingEveryone === true));
+        const missingPingPerm = pingActive && botMember && !ch.permissionsFor(botMember)?.has(PermissionFlagsBits.MentionEveryone);
+        const warnNote = missingPingPerm
+          ? `\n⚠️ Bot currently lacks **Mention Everyone** permission in ${ch}, so \`@everyone\` will be skipped until granted.`
+          : '';
+        await interaction.reply({
+          content: `Indonesian holiday greetings will be posted automatically in ${ch} (\`@everyone\`: ${pingActive ? '**ON**' : '**OFF**'}).${warnNote}`,
+          flags: EPHEMERAL,
+        });
       } else {
         await setHolidayChannel(guildId, null);
         invalidateChatterCache(guildId);
@@ -576,7 +586,7 @@ module.exports = {
         `**Suggestions:** ${fmt(s?.suggest_channel_id)}\n**Counting:** ${fmt(s?.counting_channel_id)}\n**Word Chain:** ${fmt(s?.wordchain_channel_id)}\n**Honeypot:** ${s?.honeypot_channel_id ? `<#${s.honeypot_channel_id}> (\`${s.honeypot_action}\`)` : '`OFF`'}`,
         `**Warn Escalation:** timeout \`${s?.warn_timeout_threshold || 'OFF'}\` · kick \`${s?.warn_kick_threshold || 'OFF'}\`\n**Report Channel:** ${fmt(s?.report_channel_id)}\n**Confessions:** ${fmt(s?.confess_channel_id)}\n**QOTD:** ${fmt(s?.qotd_channel_id)}`,
         `**Booster Rewards:** ${fmt(s?.booster_channel_id)}\n**Birthdays:** ${fmt(s?.birthday_channel_id)}\n**Anniversaries:** ${fmt(s?.anniversary_channel_id)}\n**Weekly Recap:** ${fmt(s?.weekly_channel_id)}`,
-        `**Voice XP:** ${s?.voice_xp_enabled ? '`ON`' : '`OFF`'}\n**Weekend 2x XP:** ${s?.weekend_double_xp ? '`ON`' : '`OFF`'}\n**XP Boost Event:** ${boostLine}\n**GG Rewards:** ${s?.gg_rewards_enabled ? '`ON`' : '`OFF`'}\n**Level-Up Channel:** ${s?.level_up_channel_id ? `<#${s.level_up_channel_id}>` : '`Current Channel`'}\n**Indonesian Holidays:** ${fmt(s?.holiday_channel_id)}\n**Music Channel:** ${fmt(s?.music_channel_id)}`,
+        `**Voice XP:** ${s?.voice_xp_enabled ? '`ON`' : '`OFF`'}\n**Weekend 2x XP:** ${s?.weekend_double_xp ? '`ON`' : '`OFF`'}\n**XP Boost Event:** ${boostLine}\n**GG Rewards:** ${s?.gg_rewards_enabled ? '`ON`' : '`OFF`'}\n**Level-Up Channel:** ${s?.level_up_channel_id ? `<#${s.level_up_channel_id}>` : '`Current Channel`'}\n**Indonesian Holidays:** ${s?.holiday_channel_id ? `<#${s.holiday_channel_id}> (${s.holiday_ping_everyone ? '`@everyone ON`' : '`no ping`'})` : '`OFF`'}\n**Music Channel:** ${fmt(s?.music_channel_id)}`,
       ],
       footer: 'All modules default to Off until configured',
     });

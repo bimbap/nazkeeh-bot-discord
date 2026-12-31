@@ -33,6 +33,7 @@ const { handleWordchainMessage } = require('../features/wordchain');
 const { handleMusicRequestMessage } = require('../features/musicRequestChannel');
 const { handleTtsChannelMessage } = require('../features/tts');
 const { handleStaffOrderMessage, isStaffOrderTrigger } = require('../features/staffCommands');
+const { resolveHolidayChat } = require('../features/holidays');
 const { isLogChannelOrIgnored, logHoneypotTrigger, logModAction } = require('../features/auditLog');
 const { cacheMessage } = require('../features/messageCache');
 const { processHighlights, recordChannelActivity } = require('../features/highlights');
@@ -154,6 +155,10 @@ async function handleChatter(message, now, settings) {
       mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
       pruneMap(mentionCooldowns, now, 5000);
       replyText = getGenderDeflectionReply(stripped, mode);
+    } else if (resolveHolidayChat(stripped, { mode })?.exactCountdown) {
+      mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
+      pruneMap(mentionCooldowns, now, 5000);
+      replyText = resolveHolidayChat(stripped, { mode }).reply;
     } else if (willCallAi && isHeavyRequest(stripped)) {
       mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
       pruneMap(mentionCooldowns, now, 5000);

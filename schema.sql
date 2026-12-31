@@ -609,3 +609,6 @@ ALTER TABLE discord_bot.guild_settings
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS holiday_last_posted_key VARCHAR(64);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS holiday_ping_everyone BOOLEAN NOT NULL DEFAULT FALSE;

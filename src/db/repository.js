@@ -101,6 +101,7 @@ async function getGuildSettings(guildId) {
             log_voice_media_enabled, level_up_channel_id,
             xp_boost_multiplier, xp_boost_expires_at, xp_boost_label,
             ai_chatter_channel_id, holiday_channel_id, holiday_last_posted_key,
+            holiday_ping_everyone,
             updated_at
      FROM discord_bot.guild_settings
      WHERE guild_id = $1`,
@@ -1261,13 +1262,38 @@ async function setAiChatterChannel(guildId, channelId) {
   return upsertGuildColumn(guildId, 'ai_chatter_channel_id', channelId || null);
 }
 
-async function setHolidayChannel(guildId, channelId) {
-  return upsertGuildColumn(guildId, 'holiday_channel_id', channelId || null);
+async function setHolidayChannel(guildId, channelId, pingEveryone) {
+  if (!channelId) {
+    await query(
+      `INSERT INTO discord_bot.guild_settings (guild_id, holiday_channel_id, holiday_ping_everyone, updated_at)
+       VALUES ($1, NULL, FALSE, NOW())
+       ON CONFLICT (guild_id) DO UPDATE SET
+         holiday_channel_id = NULL,
+         holiday_ping_everyone = FALSE,
+         updated_at = NOW()`,
+      [guildId]
+    );
+    return null;
+  }
+  if (typeof pingEveryone === 'boolean') {
+    const res = await query(
+      `INSERT INTO discord_bot.guild_settings (guild_id, holiday_channel_id, holiday_ping_everyone, updated_at)
+       VALUES ($1, $2, $3, NOW())
+       ON CONFLICT (guild_id) DO UPDATE SET
+         holiday_channel_id = $2,
+         holiday_ping_everyone = $3,
+         updated_at = NOW()
+       RETURNING *`,
+      [guildId, channelId, pingEveryone]
+    );
+    return res.rows[0] || null;
+  }
+  return upsertGuildColumn(guildId, 'holiday_channel_id', channelId);
 }
 
 async function getHolidayGuilds() {
   const res = await query(
-    `SELECT guild_id, holiday_channel_id, holiday_last_posted_key
+    `SELECT guild_id, holiday_channel_id, holiday_last_posted_key, holiday_ping_everyone
      FROM discord_bot.guild_settings
      WHERE holiday_channel_id IS NOT NULL`
   );

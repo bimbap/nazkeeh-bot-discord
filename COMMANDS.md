@@ -39,7 +39,7 @@ Visible only to members with the required Discord permissions.
 | `/automod` | `Manage Server` | `status`, `invites`, `mentions`, `spam`, `word-add`, `word-remove` |
 | `/autorole` | `Manage Server` | `status`, `add` *(multi, delay, humans-only)*, `remove`, `persist-toggle`, `persist-clear` |
 | `/automessage` | `Manage Server` | `add`, `list`, `remove` *(repeating scheduled messages)* |
-| `/modules` | `Manage Server` | **20 subcommands:** `status`, `suggest`, `counting`, `warn-escalation-set`, `honeypot`, `booster`, `birthday`, `weekly`, `weekly-run`, `voicexp-toggle`, `music-channel`, `report-channel`, `confess`, `qotd`, `wordchain`, `anniversary`, `xp-bonuses`, `levelup-channel`, `holidays`, `holidays-upcoming` |
+| `/modules` | `Manage Server` | **20 subcommands:** `status`, `suggest`, `counting`, `warn-escalation-set`, `honeypot`, `booster`, `birthday`, `weekly`, `weekly-run`, `voicexp-toggle`, `music-channel`, `report-channel`, `confess`, `qotd`, `wordchain`, `anniversary`, `xp-bonuses`, `levelup-channel`, `holidays` *(optional `ping_everyone`)*, `holidays-upcoming` |
 | `/setup` | `Manage Server` | **18 subcommands:** `status`, `prefix-set`, `music-volume-set`, `welcome`, `goodbye`, `auditlog`, `autorole`, `tempvc`, `starboard` *(unified `enabled` toggles)*, `selfrole-add/remove`, `level-reward-add/remove`, `xp-ignore/unignore`, `rolepanel`, `verify-panel`, `ticket-panel` |
 | `/chatter` | `Manage Server` | `toggle`, `ambient-toggle`, `ai-toggle`, `ai-channel`, `mode`, `add`, `remove`, `list`, `tag-set`, `tag-delete` |
 | `/giveaway` | `Manage Server` | `start`, `end`, `reroll` |

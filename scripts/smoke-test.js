@@ -1760,6 +1760,38 @@ async function runSmokeTest() {
   const modListSubs = new Set((require('../src/commands/modules').data.toJSON().options || []).map((o) => o.name));
   assert.ok(modListSubs.has('holidays') && modListSubs.has('holidays-upcoming'), '/modules must expose holidays subcommands');
 
+  // v3.40.2: bilingual holiday cards, opt-in @everyone, local holiday chat/countdown, loanword fix & deploy hardening
+  const deploySrcV3402 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'deploy-commands.js'), 'utf8');
+  assert.ok(deploySrcV3402.includes('ipv4first'), 'deploy-commands.js must set ipv4first');
+  assert.ok(deploySrcV3402.includes('rateLimited'), 'deploy-commands.js must log REST rateLimited events');
+  assert.ok(getSettingsBlock.includes('holiday_ping_everyone'), 'getGuildSettings must select holiday_ping_everyone');
+
+  const ctxModV3402 = require('../src/social/contextIndex');
+  assert.equal(ctxModV3402.detectLanguage('game'), 'id', 'Bare loanword "game" must default to id');
+  assert.equal(ctxModV3402.detectLanguage('what game should we play'), 'en', 'Full English sentence must detect en');
+  const personaModV3402 = require('../src/social/persona');
+  const gabutReplyV3402 = personaModV3402.generateMentionReply('@bot kalo gabut enaknya ngapain?', { mode: 'tongkrongan' });
+  assert.ok(gabutReplyV3402 && !gabutReplyV3402.includes('Peluk virtual'), 'Local gabut fallback must not use cheesy "Peluk virtual"');
+
+  const holidays2027V3402 = holidaysMod.getHolidaysForYear(2027);
+  assert.ok(holidays2027V3402.length > 0, '2027 holidays list must be non-empty');
+  for (const h of holidays2027V3402) {
+    assert.ok(h.greetingId && h.greetingEn && h.reactEmoji, `Holiday ${h.id} must have greetingId, greetingEn, and reactEmoji`);
+  }
+  const nyCardPing = holidaysMod.buildHolidayCard(holidays2027V3402[0], 'Nazkeeh Squad', { pingEveryone: true });
+  assert.ok(nyCardPing.allowedMentions?.parse?.includes('everyone'), 'pingEveryone card must allow everyone mention');
+  assert.ok(!('content' in nyCardPing), 'Components V2 holiday card must not set top-level content');
+  const nyCardNoPing = holidaysMod.buildHolidayCard(holidays2027V3402[0], 'Nazkeeh Squad', { pingEveryone: false });
+  assert.deepEqual(nyCardNoPing.allowedMentions?.parse, [], 'Default holiday card must not ping everyone');
+
+  const nyCountdownV3402 = holidaysMod.resolveHolidayChat('tahun barunya kapan?', {
+    nowMs: Date.parse('2026-12-31T19:00:00+07:00'),
+  });
+  assert.equal(nyCountdownV3402?.exactCountdown, true, 'Holiday countdown query must set exactCountdown');
+  assert.ok(nyCountdownV3402?.reply.includes('2027-01-01') && nyCountdownV3402?.reply.includes('<t:'), 'Countdown reply must include 2027-01-01 and <t: timestamp');
+  const celebrateCampurV3402 = personaModV3402.generateMentionReply('@bot kamu ngerayain tahun baru gak?', { mode: 'campur' });
+  assert.ok(celebrateCampurV3402 && celebrateCampurV3402.length > 10, 'Holiday chat must work across campur mode');
+
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 

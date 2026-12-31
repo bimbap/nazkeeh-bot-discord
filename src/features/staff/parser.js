@@ -669,7 +669,13 @@ function parseStaffOrderLocal(rawText, message = null) {
   if (/\b(?:hari\s+besar|holidays?)\b/i.test(cmd)) {
     const disable = /\b(?:matikan|matiin|nonaktif(?:in|kan)?|disable|reset|off)\b/i.test(cmd);
     if (disable) return { action: 'holiday_channel_set', enabled: false, channelId: null };
-    return { action: 'holiday_channel_set', enabled: true, channelId: channelIds[0] || message?.channel?.id };
+    let pingEveryone;
+    if (/\b(?:tanpa|no|off|matikan)\s+(?:ping\s+)?@?everyone\b/i.test(cmd)) {
+      pingEveryone = false;
+    } else if (/\b(?:ping|pake|pakai|dengan|with)\s+@?everyone\b/i.test(cmd)) {
+      pingEveryone = true;
+    }
+    return { action: 'holiday_channel_set', enabled: true, channelId: channelIds[0] || message?.channel?.id, pingEveryone };
   }
   if (/\b(?:level[\s-]*up|lvl[\s-]*up)\b/i.test(cmd)) {
     const disable = /\b(?:matikan|matiin|nonaktif(?:in|kan)?|disable|reset|off)\b/i.test(cmd);

@@ -404,7 +404,8 @@ const INTENTS = [
     weak: ['pusing', 'pening', 'berat', 'bingung', 'hampa', 'sepi'],
     replies: {
       id: [
-        'Peluk virtual dulu 🤗 kalau lagi gabut, coba lempar `/poll` atau `/game` biar warga rame lagi!',
+        'Lagi gabut? Lempar `/poll` random atau gas `/game` aja biar chat rame lagi.',
+        'Kalau lagi bosen banget, masuk VC terus nyetel `/music play` atau ajak mabar aja.',
         'Capek ya? Tarik napas dulu bentar, matiin notif 10 menit, atau nyetel lagu santai lewat `/music` 🎧',
         'Wajar banget ngerasa muak sesekali. Yang penting istirahat cukup, jangan dipaksa terus ✨',
       ],
@@ -681,6 +682,15 @@ function isShortPing(normalized) {
   return words.length <= 2 && words.every((w) => CASUAL_PING_WORDS.has(w) || CASUAL_PING_WORDS.has(collapseRuns(w)));
 }
 
+const AMBIGUOUS_LOANWORDS = new Set([
+  'game', 'play', 'music', 'song', 'help', 'bot', 'bro', 'rank', 'ranked', 'lag',
+  'afk', 'meta', 'buff', 'nerf', 'patch', 'update', 'code', 'coding', 'error',
+  'bug', 'deploy', 'anime', 'movie', 'coffee', 'food', 'lol', 'lmao', 'nice',
+  'cool', 'best', 'sorry', 'thanks', 'thx', 'bye', 'brb', 'gtg', 'gm', 'gn',
+  'toxic', 'aura', 'peak', 'sigma', 'rizz', 'sus', 'mid', 'ratio', 'cute',
+  'crush', 'single', 'love',
+]);
+
 function detectLanguage(normalized) {
   const tokens = normalized.split(/[^a-z0-9]+/).filter(Boolean);
   let enScore = 0;
@@ -688,11 +698,14 @@ function detectLanguage(normalized) {
 
   for (const token of tokens) {
     const collapsed = collapseRuns(token);
-    if (EN_HINTS.has(token) || EN_HINTS.has(collapsed)) enScore += 1;
+    if (EN_HINTS.has(token) || EN_HINTS.has(collapsed)) {
+      const isLoan = AMBIGUOUS_LOANWORDS.has(token) || AMBIGUOUS_LOANWORDS.has(collapsed);
+      enScore += isLoan ? 0.5 : 1;
+    }
     if (ID_HINTS.has(token) || ID_HINTS.has(collapsed)) idScore += 1;
   }
 
-  return enScore > idScore ? 'en' : 'id';
+  return enScore >= 1 && enScore > idScore ? 'en' : 'id';
 }
 
 function pickNonRepeating(list, channelId = 'global') {

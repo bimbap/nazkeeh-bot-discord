@@ -1,6 +1,7 @@
 'use strict';
 
 const { ActivityType } = require('discord.js');
+const { getHolidayChatReply } = require('../features/holidays');
 const {
   classifyMessage,
   generateAmbientReply,
@@ -67,6 +68,8 @@ function escapeRegex(value) {
 const ADAPTIVE_BANTER_INTENTS = new Set(['roast_banter', 'dare_challenge', 'disappointed']);
 
 function generateMentionReply(rawText = '', options = {}) {
+  const holidayReply = getHolidayChatReply(rawText, { mode: options?.mode });
+  if (holidayReply) return holidayReply;
   if (options?.mode === 'santai') {
     return generateLegacyContextReply(rawText, options);
   }

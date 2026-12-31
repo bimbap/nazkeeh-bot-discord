@@ -1,5 +1,6 @@
 'use strict';
 
+const { PermissionFlagsBits } = require('discord.js');
 const {
   addVoiceXp,
   advanceAutoMessage,
@@ -318,11 +319,21 @@ async function processHolidays(client) {
       ? new Set(rawLast.slice(dateKey.length + 1).split(',').filter(Boolean))
       : new Set();
 
+    const botMember = guild.members.me;
+    const canPingEveryone = Boolean(
+      row.holiday_ping_everyone &&
+      botMember &&
+      channel.permissionsFor(botMember)?.has(PermissionFlagsBits.MentionEveryone)
+    );
+
     let updated = false;
     for (const holiday of dueHolidays) {
       if (postedSet.has(holiday.id)) continue;
-      const sent = await channel.send(buildHolidayCard(holiday, guild.name)).catch(() => null);
+      const sent = await channel.send(buildHolidayCard(holiday, guild.name, { pingEveryone: canPingEveryone })).catch(() => null);
       if (sent) {
+        if (holiday.reactEmoji) {
+          await sent.react(holiday.reactEmoji).catch(() => {});
+        }
         postedSet.add(holiday.id);
         updated = true;
       }
