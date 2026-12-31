@@ -343,9 +343,13 @@ async function fetchLyrics(rawQuery, durationSec = 0, { trackUrl = null } = {}) 
 
 async function callGeminiLyrics(systemPrompt, text, maxOutputTokens = 1024, temperature = 0.3) {
   if (!config.geminiApiKey || !text) return null;
-  const primary = config.geminiModel || 'gemini-3.5-flash-lite';
-  const fallback = 'gemini-flash-lite-latest';
-  const url = (m) => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(config.geminiApiKey)}`;
+  const primary = config.geminiModel || 'gemini-2.5-flash-lite';
+  const fallback = 'gemini-2.0-flash-lite';
+  const url = (m) => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`;
+  const headers = {
+    'Content-Type': 'application/json',
+    'x-goog-api-key': config.geminiApiKey,
+  };
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: systemPrompt }] },
     contents: [{ role: 'user', parts: [{ text }] }],
@@ -354,14 +358,14 @@ async function callGeminiLyrics(systemPrompt, text, maxOutputTokens = 1024, temp
   try {
     let res = await fetch(url(primary), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body,
       signal: AbortSignal.timeout(10_000),
     });
     if (res.status === 404 && primary !== fallback) {
       res = await fetch(url(fallback), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body,
         signal: AbortSignal.timeout(10_000),
       });

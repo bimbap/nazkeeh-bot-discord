@@ -9,14 +9,14 @@
 <h1 align="center">Nazkeeh Guard</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v3.39.1-5865F2" alt="Version v3.39.1" />
+  <img src="https://img.shields.io/badge/Version-v3.40.0-5865F2" alt="Version v3.40.0" />
   <img src="https://img.shields.io/badge/Discord.js-v14-5865F2" alt="Discord.js v14" />
   <img src="https://img.shields.io/badge/Node.js-20%2B-339933" alt="Node.js 20+" />
   <img src="https://img.shields.io/badge/AI_Persona-Gemini-4285F4" alt="AI Persona Gemini" />
 </p>
 
 <p align="center">
-  <strong>Latest Release:</strong> <code>v3.39.1</code>
+  <strong>Latest Release:</strong> <code>v3.40.0</code>
 </p>
 
 A community Discord bot focused on voice playback, permission-gated moderation, leveling, interactive events, and bilingual (Indonesian / English) context-aware replies.

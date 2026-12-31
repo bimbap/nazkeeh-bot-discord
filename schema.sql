@@ -600,3 +600,12 @@ ALTER TABLE discord_bot.guild_settings
 
 ALTER TABLE discord_bot.guild_settings
   ADD COLUMN IF NOT EXISTS xp_boost_label TEXT;
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS ai_chatter_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS holiday_channel_id VARCHAR(32);
+
+ALTER TABLE discord_bot.guild_settings
+  ADD COLUMN IF NOT EXISTS holiday_last_posted_key VARCHAR(64);

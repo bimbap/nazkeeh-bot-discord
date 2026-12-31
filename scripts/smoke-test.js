@@ -160,7 +160,7 @@ async function runSmokeTest() {
   assert.equal(musicSubs.get('move').options[0].required, true);
 
   const moduleSubs = new Map((cmdMap.get('modules').options || []).map((o) => [o.name, o]));
-  assert.equal(moduleSubs.size, 18, '/modules must expose 18 consolidated subcommands');
+  assert.equal(moduleSubs.size, 20, '/modules must expose 20 subcommands');
   assert.ok(moduleSubs.has('music-channel') && moduleSubs.has('suggest') && moduleSubs.has('counting'));
   assert.ok(moduleSubs.has('honeypot') && moduleSubs.has('booster') && moduleSubs.has('birthday') && moduleSubs.has('weekly'));
   assert.ok(moduleSubs.has('levelup-channel'));
@@ -1722,6 +1722,43 @@ async function runSmokeTest() {
   assert.ok(commHandlerSrc.includes('users: winners'), 'giveaway_reroll must restrict allowedMentions to winners');
   assert.ok(levelCmdSrc.includes('getActiveXpBoost'), '/level leaderboard must show active XP boost banner');
   assert.ok(schedSrc.includes('expireStaleXpBoosts'), 'scheduler must clean up expired XP boosts');
+
+  // v3.40.0: Gemini hardening, gender privacy guard & Indonesian holiday auto-greetings
+  const aiSrcV340 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'social', 'aiChatter.js'), 'utf8');
+  const parserSrcV340 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'features', 'staff', 'parser.js'), 'utf8');
+  const lyricsSrcV340 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'features', 'lyrics.js'), 'utf8');
+  for (const [label, src] of [['aiChatter.js', aiSrcV340], ['parser.js', parserSrcV340], ['lyrics.js', lyricsSrcV340]]) {
+    assert.ok(!src.includes('?key='), `${label} must not pass Gemini API key in URL query string`);
+    assert.ok(src.includes('x-goog-api-key'), `${label} must pass Gemini API key via x-goog-api-key header`);
+  }
+  const aiModV340 = require('../src/social/aiChatter');
+  assert.equal(aiModV340.containsUnsafeForApi('anjing lu'), true);
+  assert.equal(aiModV340.containsUnsafeForApi('ibu kota jepang apa?'), false);
+  assert.equal(aiModV340.isGenderQuestion('gender kamu apa?'), true);
+  assert.equal(aiModV340.isGenderQuestion('lu cowo apa cewe?'), true);
+  assert.equal(aiModV340.isGenderQuestion('what is your gender?'), true);
+  assert.equal(aiModV340.isGenderQuestion('halo pagi'), false);
+  for (const mode of ['tongkrongan', 'santai', 'campur']) {
+    assert.ok(aiModV340.getGenderDeflectionReply('gender kamu apa?', mode).length > 5);
+  }
+
+  const holidaysMod = require('../src/features/holidays');
+  assert.deepEqual(holidaysMod.computeGregorianEaster(2027), { month: 3, day: 28 });
+  assert.deepEqual(holidaysMod.computeGregorianEaster(2028), { month: 4, day: 16 });
+  assert.deepEqual(holidaysMod.computeGregorianEaster(2029), { month: 4, day: 1 });
+  assert.equal(holidaysMod.getHolidaysForDate('2027-01-01')[0]?.id, 'new_year');
+  assert.equal(holidaysMod.getHolidaysForDate('2027-01-01')[0]?.postHourWib, 0);
+  assert.equal(holidaysMod.getHolidaysForDate('2027-02-06')[0]?.id, 'imlek');
+  assert.ok(holidaysMod.getHolidaysForDate('2027-08-17')[0]?.name.includes('82'));
+  assert.equal(holidaysMod.getUpcomingHolidays('2026-12-31', 5)[0]?.dateKey, '2027-01-01');
+
+  assert.ok(getSettingsBlock.includes('ai_chatter_channel_id'), 'getGuildSettings must select ai_chatter_channel_id');
+  assert.ok(getSettingsBlock.includes('holiday_channel_id'), 'getGuildSettings must select holiday_channel_id');
+  assert.ok(getSettingsBlock.includes('holiday_last_posted_key'), 'getGuildSettings must select holiday_last_posted_key');
+  const chatterSubsV340 = new Set((require('../src/commands/chatter').data.toJSON().options || []).map((o) => o.name));
+  assert.ok(chatterSubsV340.has('ai-channel'), '/chatter must expose ai-channel subcommand');
+  const modListSubs = new Set((require('../src/commands/modules').data.toJSON().options || []).map((o) => o.name));
+  assert.ok(modListSubs.has('holidays') && modListSubs.has('holidays-upcoming'), '/modules must expose holidays subcommands');
 
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }

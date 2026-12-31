@@ -100,6 +100,7 @@ async function getGuildSettings(guildId) {
             log_disabled_categories, log_ignored_channels,
             log_voice_media_enabled, level_up_channel_id,
             xp_boost_multiplier, xp_boost_expires_at, xp_boost_label,
+            ai_chatter_channel_id, holiday_channel_id, holiday_last_posted_key,
             updated_at
      FROM discord_bot.guild_settings
      WHERE guild_id = $1`,
@@ -1220,6 +1221,8 @@ const ALLOWED_GUILD_COLUMNS = new Set([
   'counting_channel_id',
   'birthday_channel_id',
   'level_up_channel_id',
+  'ai_chatter_channel_id',
+  'holiday_channel_id',
   'voice_xp_enabled',
   'ai_chatter_enabled',
   'chatter_mode',
@@ -1254,6 +1257,32 @@ async function setLevelUpChannel(guildId, channelId) {
   return upsertGuildColumn(guildId, 'level_up_channel_id', channelId || null);
 }
 
+async function setAiChatterChannel(guildId, channelId) {
+  return upsertGuildColumn(guildId, 'ai_chatter_channel_id', channelId || null);
+}
+
+async function setHolidayChannel(guildId, channelId) {
+  return upsertGuildColumn(guildId, 'holiday_channel_id', channelId || null);
+}
+
+async function getHolidayGuilds() {
+  const res = await query(
+    `SELECT guild_id, holiday_channel_id, holiday_last_posted_key
+     FROM discord_bot.guild_settings
+     WHERE holiday_channel_id IS NOT NULL`
+  );
+  return res.rows;
+}
+
+async function markHolidayPosted(guildId, postedKey) {
+  await query(
+    `UPDATE discord_bot.guild_settings
+     SET holiday_last_posted_key = $2, updated_at = NOW()
+     WHERE guild_id = $1`,
+    [guildId, String(postedKey || '').slice(0, 64)]
+  );
+}
+
 const GUILD_CHANNEL_ID_COLUMNS = [
   'welcome_channel_id',
   'goodbye_channel_id',
@@ -1277,6 +1306,8 @@ const GUILD_CHANNEL_ID_COLUMNS = [
   'qotd_channel_id',
   'anniversary_channel_id',
   'level_up_channel_id',
+  'ai_chatter_channel_id',
+  'holiday_channel_id',
 ];
 
 const GUILD_CHANNEL_COLUMN_LABELS = {
@@ -1302,6 +1333,8 @@ const GUILD_CHANNEL_COLUMN_LABELS = {
   qotd_channel_id: 'QOTD',
   anniversary_channel_id: 'Anniversaries',
   level_up_channel_id: 'Level-Up Channel',
+  ai_chatter_channel_id: 'AI Chatter Channel',
+  holiday_channel_id: 'Holiday Greetings',
 };
 
 async function clearGuildChannelReferences(guildId, channelId) {
@@ -2135,6 +2168,10 @@ module.exports = {
   setWeeklyRecapConfig,
   setVoiceXpEnabled,
   setAiChatterEnabled,
+  setAiChatterChannel,
+  setHolidayChannel,
+  getHolidayGuilds,
+  markHolidayPosted,
   setChatterMode,
   setDefaultMusicVolume,
   setMusicRequestChannel,

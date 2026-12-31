@@ -21,7 +21,9 @@ const {
 const {
   classifyForbiddenChatRequest,
   generateAiReply,
+  getGenderDeflectionReply,
   getHeavyDeflectionReply,
+  isGenderQuestion,
   isHeavyRequest,
 } = require('../social/aiChatter');
 const { handlePrefixCommand } = require('../prefix/router');
@@ -140,13 +142,18 @@ async function handleChatter(message, now, settings) {
       message.member?.permissions?.has(PermissionFlagsBits.Administrator)
     );
     const forbidden = classifyForbiddenChatRequest(stripped, { isStaff });
-    const willCallAi = Boolean(config.geminiApiKey && settings?.ai_chatter_enabled !== false && stripped.length > 0);
+    const aiChannelAllowed = !settings?.ai_chatter_channel_id || settings.ai_chatter_channel_id === message.channel.id;
+    const willCallAi = Boolean(config.geminiApiKey && settings?.ai_chatter_enabled !== false && aiChannelAllowed && stripped.length > 0);
     let replyText = null;
 
     if (forbidden.blocked) {
       mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
       pruneMap(mentionCooldowns, now, 5000);
       replyText = forbidden.reply;
+    } else if (isGenderQuestion(stripped)) {
+      mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
+      pruneMap(mentionCooldowns, now, 5000);
+      replyText = getGenderDeflectionReply(stripped, mode);
     } else if (willCallAi && isHeavyRequest(stripped)) {
       mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
       pruneMap(mentionCooldowns, now, 5000);
@@ -208,7 +215,8 @@ async function handleChatter(message, now, settings) {
         ? new Date(settings.chatter_mode_switched_at).getTime()
         : 0;
       let replyText = null;
-      if (config.geminiApiKey && settings?.ai_chatter_enabled !== false) {
+      const ambientAiAllowed = !settings?.ai_chatter_channel_id || settings.ai_chatter_channel_id === message.channel.id;
+      if (config.geminiApiKey && settings?.ai_chatter_enabled !== false && ambientAiAllowed) {
         await message.channel.sendTyping().catch(() => {});
         replyText = await generateAiReply({
           message,

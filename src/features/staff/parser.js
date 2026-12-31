@@ -4,7 +4,7 @@ const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const { config } = require('../../config');
 
 const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
-const FALLBACK_MODEL = 'gemini-flash-lite-latest';
+const FALLBACK_MODEL = 'gemini-2.0-flash-lite';
 
 const SUPPORTED_STAFF_ACTIONS = [
   'help',
@@ -13,7 +13,7 @@ const SUPPORTED_STAFF_ACTIONS = [
   // Voice Moderation
   'voice_move', 'voice_kick', 'voice_mute', 'voice_unmute', 'voice_deafen', 'voice_undeafen', 'voice_mute_all', 'voice_unmute_all',
   // Channel Management
-  'channel_create', 'channel_edit', 'channel_delete', 'channel_clone', 'channel_nuke', 'category_clone', 'levelup_channel_set',
+  'channel_create', 'channel_edit', 'channel_delete', 'channel_clone', 'channel_nuke', 'category_clone', 'levelup_channel_set', 'holiday_channel_set',
   // Role Management & Alignment
   'role_create', 'role_edit', 'role_align', 'role_delete', 'role_add', 'role_remove',
   // Full Moderation
@@ -208,7 +208,7 @@ function findFuzzyMatch(pool, query, getName) {
 function hasStaffActionHint(text) {
   const str = String(text || '');
   if (/<#\d{17,20}>|<@!?\d{17,20}>|<@&\d{17,20}>/.test(str)) return true;
-  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|nuke|duplikat|salin|level[\s-]*up|levelup|xp|boost|daily|streak(?:nya|s)?|reset(?:in)?|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|nyalain|hidupin|aktifin|matiin|matikan|nonaktifin|voice\s*media|stream|kamera|camera|chatter|prefix|tag|remind|ingetin|musik|music|lagu|cari|cariin|search|setel|putar|play|replay|restart|sebelumnya|tadi|prev|previous|back|lanjutin|autoplay|lirik|lyrics|skip|next|pause|resume|jeda|stop|berhenti|keluar|cabut|minggat|leave|dc|disconnect|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
+  return /\b(?:buat|bikin|create|tambah|hapus|delete|edit|ubah|ganti|rename|clone|nuke|duplikat|salin|level[\s-]*up|levelup|hari\s+besar|holidays?|libur|xp|boost|daily|streak(?:nya|s)?|reset(?:in)?|pindah|tarik|geser|seret|move|align|atur|urut|kick|ban|tempban|softban|unban|timeout|untimeout|mute|unmute|deaf|undeaf|warn|peringat|purge|clear|bersihin|lock|unlock|kunci|slowmode|nick|role|channel|ch\b|kategori|category|vc|voice|giveaway|poll|voting|announce|pengumuman|umumin|say|bilang|log|logs|logger|nyalain|hidupin|aktifin|matiin|matikan|nonaktifin|voice\s*media|stream|kamera|camera|chatter|prefix|tag|remind|ingetin|musik|music|lagu|cari|cariin|search|setel|putar|play|replay|restart|sebelumnya|tadi|prev|previous|back|lanjutin|autoplay|lirik|lyrics|skip|next|pause|resume|jeda|stop|berhenti|keluar|cabut|minggat|leave|dc|disconnect|vol|volume|shuffle|acak|loop|ulang|queue|antrean|tts|ngomong|baca|game|trivia|hangman|scramble|wyr|would you rather|tictactoe|ttt|connect4|c4|minesweeper|tebak|true\s*false|\btf\b|8ball|eightball|flip|coinflip|koin|color|warna|snipe|editsnipe|server\s*info|user\s*info|member\s*count|list|help|menu|bantuan)\b/i.test(str);
 }
 
 function isAiActionPlausible(action, rawText) {
@@ -665,6 +665,11 @@ function parseStaffOrderLocal(rawText, message = null) {
       amount,
       reason: reasonMatch?.[1]?.trim() || 'Moderator XP adjustment',
     };
+  }
+  if (/\b(?:hari\s+besar|holidays?)\b/i.test(cmd)) {
+    const disable = /\b(?:matikan|matiin|nonaktif(?:in|kan)?|disable|reset|off)\b/i.test(cmd);
+    if (disable) return { action: 'holiday_channel_set', enabled: false, channelId: null };
+    return { action: 'holiday_channel_set', enabled: true, channelId: channelIds[0] || message?.channel?.id };
   }
   if (/\b(?:level[\s-]*up|lvl[\s-]*up)\b/i.test(cmd)) {
     const disable = /\b(?:matikan|matiin|nonaktif(?:in|kan)?|disable|reset|off)\b/i.test(cmd);
@@ -1125,17 +1130,21 @@ async function parseStaffOrderWithAi(rawText, message) {
   };
 
   try {
-    const url = (model) => `${GEMINI_BASE_URL}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.geminiApiKey)}`;
+    const url = (model) => `${GEMINI_BASE_URL}/${encodeURIComponent(model)}:generateContent`;
+    const headers = {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': config.geminiApiKey,
+    };
     let res = await fetch(url(config.geminiModel), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(8_000),
     });
     if (res.status === 404 && config.geminiModel !== FALLBACK_MODEL) {
       res = await fetch(url(FALLBACK_MODEL), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(8_000),
       });

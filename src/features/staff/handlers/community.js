@@ -17,6 +17,7 @@ const {
   setChatterEnabled,
   setChatterMode,
   setCommandPrefix,
+  setHolidayChannel,
   setLevelUpChannel,
   setLogCategoryChannel,
   setLogCategoryEnabled,
@@ -301,6 +302,21 @@ async function executeCommunityAction({
     }
     const ok = await deleteTag(guild.id, parsed.name);
     return { handled: true, result: respond(ok ? 'Tag Deleted' : 'Tag Not Found', ok ? `Tag \`${parsed.name}\` dihapus.` : 'Tag nggak ditemukan.', ok ? COLORS.SUCCESS : COLORS.WARNING) };
+  }
+
+  if (action === 'holiday_channel_set') {
+    const deny = requirePerm(PermissionFlagsBits.ManageGuild, 'Manage Server');
+    if (deny) return { handled: true, result: respond('Permission Denied', deny, COLORS.DANGER) };
+    if (parsed.enabled === false) {
+      await setHolidayChannel(guild.id, null);
+      invalidateChatterCache(guild.id);
+      return { handled: true, result: respond('Holiday Greetings Disabled', 'Ucapan otomatis hari besar Indonesia dimatikan.') };
+    }
+    const ch = await resolveTargetTextChannel(guild, parsed.channelId, message.channel, message);
+    if (!ch) return { handled: true, result: respond('Channel Not Found', 'Sebut channel tujuan ucapan hari besar ya.', COLORS.WARNING) };
+    await setHolidayChannel(guild.id, ch.id);
+    invalidateChatterCache(guild.id);
+    return { handled: true, result: respond('Holiday Greetings Set', `Ucapan otomatis hari besar Indonesia diarahkan ke <#${ch.id}>.`) };
   }
 
   if (action === 'levelup_channel_set') {

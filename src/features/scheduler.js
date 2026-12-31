@@ -11,18 +11,21 @@ const {
   getDuePendingAutoroles,
   getDueTempBans,
   getGuildsDueWeeklyRecap,
+  getHolidayGuilds,
   getQotdGuildsDue,
   getVoiceXpGuildIds,
   getWeeklyTopChatters,
   isXpChannelIgnored,
   markAnniversaryPosted,
   markBirthdayWished,
+  markHolidayPosted,
   markQotdPosted,
   markTempBanUnbanned,
   markWeeklyRecapDone,
   resetWeeklyMessages,
 } = require('../db/repository');
 const { logModAction } = require('./auditLog');
+const { buildHolidayCard, getHolidaysForDate } = require('./holidays');
 const { getEffectiveXpMultiplier, sendLevelUpAnnouncement, syncMemberLevelRoles } = require('./leveling');
 const { getWibDateKey, postQotdForGuild } = require('./qotd');
 const { getCachedGuildSettings, invalidateChatterCache } = require('../social/cache');
@@ -296,6 +299,40 @@ async function processExpiredXpBoosts(client) {
   }
 }
 
+async function processHolidays(client) {
+  const wibNow = new Date(Date.now() + 7 * 3600_000);
+  const dateKey = wibNow.toISOString().slice(0, 10);
+  const wibHour = wibNow.getUTCHours();
+  const dueHolidays = getHolidaysForDate(dateKey).filter((h) => wibHour >= h.postHourWib);
+  if (dueHolidays.length === 0) return;
+
+  const guilds = await getHolidayGuilds();
+  for (const row of guilds) {
+    const guild = client.guilds.cache.get(row.guild_id);
+    if (!guild) continue;
+    const channel = guild.channels.cache.get(row.holiday_channel_id);
+    if (!channel || !channel.isTextBased()) continue;
+
+    const rawLast = String(row.holiday_last_posted_key || '');
+    const postedSet = rawLast.startsWith(`${dateKey}:`)
+      ? new Set(rawLast.slice(dateKey.length + 1).split(',').filter(Boolean))
+      : new Set();
+
+    let updated = false;
+    for (const holiday of dueHolidays) {
+      if (postedSet.has(holiday.id)) continue;
+      const sent = await channel.send(buildHolidayCard(holiday, guild.name)).catch(() => null);
+      if (sent) {
+        postedSet.add(holiday.id);
+        updated = true;
+      }
+    }
+    if (updated) {
+      await markHolidayPosted(guild.id, `${dateKey}:${[...postedSet].join(',')}`);
+    }
+  }
+}
+
 async function runSafeJob(label, fn) {
   try {
     await fn();
@@ -319,6 +356,7 @@ function startCoreScheduler(client) {
       await runSafeJob('weeklyrecap', () => processWeeklyRecaps(client));
       await runSafeJob('qotd', () => processQotd(client));
       await runSafeJob('anniversaries', () => processAnniversaries(client));
+      await runSafeJob('holidays', () => processHolidays(client));
       await runSafeJob('xpboosts', () => processExpiredXpBoosts(client));
     } finally {
       polling = false;

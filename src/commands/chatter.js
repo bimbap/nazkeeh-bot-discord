@@ -1,6 +1,6 @@
 'use strict';
 
-const { PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
+const { ChannelType, PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
 const { config } = require('../config');
 const {
   addCustomReply,
@@ -8,6 +8,7 @@ const {
   getCustomReplies,
   getGuildSettings,
   removeCustomReply,
+  setAiChatterChannel,
   setAiChatterEnabled,
   setAmbientChatterEnabled,
   setChatterEnabled,
@@ -40,6 +41,13 @@ module.exports = {
         .setName('ai-toggle')
         .setDescription('Enable or disable AI persona replies on mention/reply.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('ON or OFF.').setRequired(true))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('ai-channel')
+        .setDescription('Restrict AI persona replies to one community channel (disable to allow all).')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('ON to restrict to a single channel, OFF for all channels.').setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Community text channel for AI replies.').addChannelTypes(ChannelType.GuildText))
     )
     .addSubcommand((sub) =>
       sub
@@ -122,6 +130,25 @@ module.exports = {
         content: `AI persona replies are now **${enabled ? 'ON' : 'OFF'}**.${keyNote}`,
         flags: EPHEMERAL,
       });
+      return;
+    }
+
+    if (sub === 'ai-channel') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      if (!enabled) {
+        await setAiChatterChannel(guildId, null);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: 'AI channel restriction cleared (active in all allowed channels).', flags: EPHEMERAL });
+        return;
+      }
+      const ch = interaction.options.getChannel('channel');
+      if (!ch) {
+        await interaction.reply({ content: 'Provide a `channel` when restricting AI chatter.', flags: EPHEMERAL });
+        return;
+      }
+      await setAiChatterChannel(guildId, ch.id);
+      invalidateChatterCache(guildId);
+      await interaction.reply({ content: `AI persona replies are now restricted to ${ch}.`, flags: EPHEMERAL });
       return;
     }
 
@@ -209,7 +236,7 @@ module.exports = {
       color: chatterOn ? COLORS.SUCCESS : COLORS.NEUTRAL,
       header: '## Chatter Config',
       sections: [
-        `**Mentions & Triggers:** ${chatterOn ? '`ON`' : '`OFF`'}\n**Ambient Greetings:** ${ambientOn ? '`ON`' : '`OFF`'}\n**AI Persona:** ${aiState}\n**Persona Mode:** \`${personaMode}\``,
+        `**Mentions & Triggers:** ${chatterOn ? '`ON`' : '`OFF`'}\n**Ambient Greetings:** ${ambientOn ? '`ON`' : '`OFF`'}\n**AI Persona:** ${aiState}\n**AI Channel:** ${settings?.ai_chatter_channel_id ? `<#${settings.ai_chatter_channel_id}>` : '`All Channels`'}\n**Persona Mode:** \`${personaMode}\``,
         listText,
       ],
       footer: `${replies.length}/50 trigger(s)`,

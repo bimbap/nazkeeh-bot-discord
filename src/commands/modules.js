@@ -9,6 +9,7 @@ const {
   setConfessChannel,
   setCountingChannel,
   setHoneypotConfig,
+  setHolidayChannel,
   setLevelUpChannel,
   setMusicRequestChannel,
   setQotdChannel,
@@ -20,6 +21,7 @@ const {
   setWordchainChannel,
   setXpBonuses,
 } = require('../db/repository');
+const { getUpcomingHolidays } = require('../features/holidays');
 const { getWibDateKey, postQotdForGuild } = require('../features/qotd');
 const {
   buildLiveNowPlayingPayload,
@@ -180,6 +182,18 @@ module.exports = {
         .setDescription('Set a dedicated channel for level-up cards (disable to post in current channel).')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable dedicated level-up channel.').setRequired(true))
         .addChannelOption((opt) => opt.setName('channel').setDescription('Target text channel for level-up cards.').addChannelTypes(ChannelType.GuildText))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('holidays')
+        .setDescription('Enable or disable automatic Indonesian national & religious holiday greetings.')
+        .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable automatic holiday announcements.').setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Target text channel for holiday greetings.').addChannelTypes(ChannelType.GuildText))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('holidays-upcoming')
+        .setDescription('Preview upcoming Indonesian holidays scheduled for auto-greeting.')
     ),
 
   async execute(interaction) {
@@ -514,6 +528,40 @@ module.exports = {
       return;
     }
 
+    if (sub === 'holidays') {
+      const enabled = interaction.options.getBoolean('enabled', true);
+      if (enabled) {
+        if (!ch) { await interaction.reply({ content: 'Provide a `channel` when enabling holiday greetings.', flags: EPHEMERAL }); return; }
+        const err = missingChannelPerms(ch, botMember);
+        if (err) { await interaction.reply({ content: err, flags: EPHEMERAL }); return; }
+        await setHolidayChannel(guildId, ch.id);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: `Indonesian holiday greetings will be posted automatically in ${ch}.`, flags: EPHEMERAL });
+      } else {
+        await setHolidayChannel(guildId, null);
+        invalidateChatterCache(guildId);
+        await interaction.reply({ content: 'Automatic holiday greetings disabled.', flags: EPHEMERAL });
+      }
+      return;
+    }
+
+    if (sub === 'holidays-upcoming') {
+      const todayKey = getWibDateKey();
+      const upcoming = getUpcomingHolidays(todayKey, 8);
+      const lines = upcoming.map((h) => {
+        const ts = Math.floor(Date.parse(`${h.dateKey}T${String(h.postHourWib).padStart(2, '0')}:00:00+07:00`) / 1000);
+        return `${h.emoji} **${h.name}** — \`${h.dateKey}\` (<t:${ts}:R>)`;
+      });
+      const container = buildContainer({
+        color: COLORS.GOLD,
+        header: '## Upcoming Indonesian Holidays',
+        sections: [lines.join('\n') || 'No holidays scheduled.'],
+        footer: 'Islamic & Lunar dates (2028+) are astronomical estimates pending SKB 3 Menteri',
+      });
+      await interaction.reply(v2Payload({ container, ephemeral: true }));
+      return;
+    }
+
     await interaction.deferReply({ flags: EPHEMERAL });
     const s = await getGuildSettings(guildId);
     const fmt = (id) => (id ? `<#${id}>` : '`OFF`');
@@ -528,7 +576,7 @@ module.exports = {
         `**Suggestions:** ${fmt(s?.suggest_channel_id)}\n**Counting:** ${fmt(s?.counting_channel_id)}\n**Word Chain:** ${fmt(s?.wordchain_channel_id)}\n**Honeypot:** ${s?.honeypot_channel_id ? `<#${s.honeypot_channel_id}> (\`${s.honeypot_action}\`)` : '`OFF`'}`,
         `**Warn Escalation:** timeout \`${s?.warn_timeout_threshold || 'OFF'}\` · kick \`${s?.warn_kick_threshold || 'OFF'}\`\n**Report Channel:** ${fmt(s?.report_channel_id)}\n**Confessions:** ${fmt(s?.confess_channel_id)}\n**QOTD:** ${fmt(s?.qotd_channel_id)}`,
         `**Booster Rewards:** ${fmt(s?.booster_channel_id)}\n**Birthdays:** ${fmt(s?.birthday_channel_id)}\n**Anniversaries:** ${fmt(s?.anniversary_channel_id)}\n**Weekly Recap:** ${fmt(s?.weekly_channel_id)}`,
-        `**Voice XP:** ${s?.voice_xp_enabled ? '`ON`' : '`OFF`'}\n**Weekend 2x XP:** ${s?.weekend_double_xp ? '`ON`' : '`OFF`'}\n**XP Boost Event:** ${boostLine}\n**GG Rewards:** ${s?.gg_rewards_enabled ? '`ON`' : '`OFF`'}\n**Level-Up Channel:** ${s?.level_up_channel_id ? `<#${s.level_up_channel_id}>` : '`Current Channel`'}\n**Music Channel:** ${fmt(s?.music_channel_id)}`,
+        `**Voice XP:** ${s?.voice_xp_enabled ? '`ON`' : '`OFF`'}\n**Weekend 2x XP:** ${s?.weekend_double_xp ? '`ON`' : '`OFF`'}\n**XP Boost Event:** ${boostLine}\n**GG Rewards:** ${s?.gg_rewards_enabled ? '`ON`' : '`OFF`'}\n**Level-Up Channel:** ${s?.level_up_channel_id ? `<#${s.level_up_channel_id}>` : '`Current Channel`'}\n**Indonesian Holidays:** ${fmt(s?.holiday_channel_id)}\n**Music Channel:** ${fmt(s?.music_channel_id)}`,
       ],
       footer: 'All modules default to Off until configured',
     });
