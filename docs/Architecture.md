@@ -8,12 +8,12 @@ Discord Gateway (WSS) + Voice (UDP / DAVE E2EE)
                    ▼
    PM2 Process: discord-bot (cap 256M)
    Node.js 20+ (tested on Node 24 LTS)
-   ├── src/index.js           Boot, schema check, event/command loader
+   ├── src/index.js           Boot (ipv4first + autoSelectFamily off), .env override, schema check, loaders
    ├── src/events/*           27 Discord Gateway handlers
    ├── src/commands/*         30 slash command modules
    ├── src/prefix/router.js   Customizable text prefix router (default: n!)
    ├── src/music/manager.js   yt-dlp search picker + SoundCloud fallback + ffmpeg OggOpus
-   ├── src/social/*           Hybrid Gemini AI persona, bilingual ID/EN context index + legacy archive, 30s guild cache
+   ├── src/social/*           Serial aiQueue, hardened Gemini AI persona, bilingual ID/EN context index + legacy archive, 30s guild cache
    ├── src/features/*         Audit logger, message cache, staff command engine, auto-mod, highlights, snipe, games, scheduler
    ├── src/ui/*               Components V2 builders & theme tokens
    └── src/db/*               pg.Pool (max: 3, SSL-safe) + repository + xpRepository + logsRepository
@@ -34,7 +34,7 @@ Discord Gateway (WSS) + Voice (UDP / DAVE E2EE)
 
 ## Background Schedulers (`src/features/scheduler.js`)
 
-A single `30s` polling mutex drives delayed auto-roles (`pending_autoroles`), tempban auto-unbans (`temp_bans`), repeating messages (`auto_messages`), daily WIB birthday wishes (`birthdays`), daily `09:00 WIB` QOTD (`src/features/qotd.js`), daily `09:00 WIB` server anniversaries, and weekly recaps (`guild_settings.weekly_*`). A separate `5m` timer awards opt-in Voice XP (`+10 XP / 5m`) in active non-AFK voice channels with `>= 2` humans.
+A single `30s` polling mutex drives delayed auto-roles (`pending_autoroles`), tempban auto-unbans (`temp_bans`), repeating messages (`auto_messages`), daily WIB birthday wishes (`birthdays`), daily `09:00 WIB` QOTD (`src/features/qotd.js`), daily `09:00 WIB` server anniversaries, **`processHolidays()`** (`HOLIDAY_POST_WINDOW_HOURS = 6`, bilingual V2 cards, auto-react, opt-in `@everyone` via V2 `textBlock`, `GuildAnnouncement` auto-`crosspost()`, `guild.channels.fetch()` fallback), **`expireStaleXpBoosts()`**, and weekly recaps (`guild_settings.weekly_*`). A separate `5m` timer awards opt-in Voice XP (`+30 XP / 5m`) in active non-AFK voice channels with `>= 2` humans.
 
 ## Connection Pool & TLS
 
@@ -51,6 +51,7 @@ A single `30s` polling mutex drives delayed auto-roles (`pending_autoroles`), te
   - `src/features/levelUpCard.js`: zero-dependency `360×124` transparent PNG level-up card renderer (`node:zlib` + bundled `assets/fonts/Outfit-ExtraBold.ttf` via `ffmpeg drawtext` w/ SDF fallback, role-colored / varied Maki palette ring).
   - `src/features/leveling.js` + `src/db/xpRepository.js`: unified tiered chat XP (`calculateChatXp`), active boost multiplier stacking (`getActiveXpBoost` / `getEffectiveXpMultiplier`), auto role grant/revoke (`syncMemberLevelRoles`), unique rotating `<@id>` tag captions (`sendLevelUpAnnouncement`), and single-source-of-truth mod services (`executeModXpChange`, `executeXpBoostChange`, `executeDailyReset`). Daily scheduled `xp_boost` expiry cleanup runs inside `scheduler.js` (`expireStaleXpBoosts`).
   - `src/features/channelNuke.js`: safe channel nuke with 30s confirm, protected-channel guards (Rules/Updates/System), exact clone, and automatic config reset via `clearGuildChannelReferences()` (also wired on manual `Events.ChannelDelete`).
+  - `src/features/holidays.js`: Indonesian national & religious holiday scheduler data (fixed holidays, `computeGregorianEaster()` for Good Friday/Easter/Ascension, and 2027–2029 SKB/astronomical movable holidays), bilingual ID+EN Components V2 cards with auto-react emojis and opt-in V2 `textBlock('@everyone')`, plus zero-API-cost `resolveHolidayChat()` / `getHolidayChatReply()` (live `<t:UNIX:R>` countdowns and recent `0–2d` greeting matching).
   - `src/features/staff/`: `parser.js` (deterministic ID/EN parser, multi-step `parseStaffPlanLocal()`, fuzzy/typo entity resolution, AI guardrails), `executors.js` (thin plan/confirm orchestrator), `handlers/{shared,channelRole,moderation,community}.js` (modular domain handlers).
   - `src/features/auditLog.js` + `src/features/messageCache.js` + `src/db/logsRepository.js`: batched `2s` LRU+Postgres message cache (`message_cache`, 7d prune) covering humans, webhooks, external bots, and self Components V2 cards; classic embed (`author`/`title`/`description`/`fields`/`footer`/`image`) & V2 text extraction with internal self-delete suppression (`markInternalBotDelete`); delta-tracked Audit Log attribution (`entry.id + extra.count`), `timeout`/`untimeout` case deduplication, opt-in `log_voice_media_enabled`, and persistent `mod_cases` (`case`/`cases`/`reason`).
 - **Stream Generation Guard:** `src/music/manager.js` guards every `yt-dlp`/`ffmpeg` child listener with `streamGen` and serializes `playNext()` with an `advancing` mutex + `stateChange` idle detection so stale stream failures from an earlier track can never trigger fallback playback over the current track.
@@ -63,6 +64,7 @@ A single `30s` polling mutex drives delayed auto-roles (`pending_autoroles`), te
 ## Caching & Persona
 
 - `src/social/cache.js` caches `guild_settings` and `custom_replies` per guild for `30s` and exposes `invalidateChatterCache(guildId)`.
-- `src/social/aiChatter.js` provides an optional **Hybrid Gemini AI Persona** (`gemini-3.5-flash-lite` via native `fetch`, auto-retry `gemini-flash-lite-latest` on 404) reading the last 5 channel messages + direct reply context, with `sanitizeAiOutput()` anti-mass-ping guard, `markModeSwitched(guildId)` context isolation to prevent tone bleed, tuned temperatures (`santai: 0.65`, `campur: 0.8`, `tongkrongan: 0.95`), and automatic fallback to rule-based matching. Controlled per server via `/chatter ai-toggle` (`ai_chatter_enabled`) and `/chatter mode` (`chatter_mode`: `tongkrongan` / `santai` / `campur`).
-- `src/social/contextIndex.js` holds the active tongkrongan-style 2020–2026 bilingual (ID/EN) slang/profanity intent dictionary (incl. `dare_challenge`, `disappointed`, `short_ping`) with per-channel anti-repeat memory and strict silence on unmatched input; `src/social/archive/contextIndex.v3.15.legacy.js` keeps the classic `santai` snapshot.
+- `src/social/aiChatter.js` provides an optional **Hybrid Gemini AI Persona** (`gemini-3.5-flash-lite` via native `fetch` with **`x-goog-api-key`** header — never `?key=`, auto-retry `gemini-flash-lite-latest` on 404) reading up to `MAX_CONTEXT_MESSAGES = 8` recent channel messages + direct reply context, with **`containsUnsafeForApi()`** pre-filter, `AI_GUILD_DAILY_LIMIT = 200`, `sanitizeAiOutput()` anti-mass-ping guard, `markModeSwitched(guildId)` context isolation, tuned temperatures (`santai: 0.50`, `campur: 0.58`, `tongkrongan: 0.65`), optional **`/chatter ai-channel`** (`ai_chatter_channel_id`), zero-API-cost **`isGenderQuestion()`** privacy guard, and automatic fallback to rule-based matching. Controlled per server via `/chatter ai-toggle` (`ai_chatter_enabled`) and `/chatter mode` (`chatter_mode`: `tongkrongan` / `santai` / `campur`).
+- `src/social/aiQueue.js` serializes Gemini requests per guild via a FIFO queue (`concurrency: 1`, `2.5s` pacing gap, max `3` pending, max `1/user`, `15s` TTL, awaited `⏳` reaction cleanup on queued mentions, `onlyIfIdle: true` for ambient greetings so casual greetings fall back instantaneously when busy).
+- `src/social/contextIndex.js` holds the active tongkrongan-style 2020–2026 bilingual (ID/EN) slang/profanity intent dictionary (incl. `dare_challenge`, `disappointed`, `short_ping`, and `AMBIGUOUS_LOANWORDS` weighting so bare loanwords like `"game"` default to Indonesian) with per-channel anti-repeat memory and strict silence on unmatched input; `src/social/archive/contextIndex.v3.15.legacy.js` keeps the classic `santai` snapshot.
 - `isBotAddressed()` in `src/events/messageCreate.js` triggers on both `@mention` and direct replies to bot messages (even with reply ping `@OFF`). Multi-word ambient greetings (`1–5` words, `<= 45` chars) also route through the active AI persona & mode fallback with `12s` per-user and `5s` per-channel burst cooldowns.

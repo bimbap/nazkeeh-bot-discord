@@ -5,6 +5,7 @@
 - Whenever `MessageFlags.IsComponentsV2` (`V2_FLAG` / `EPHEMERAL_V2`) is set, **never** include `content` or `embeds` in the same payload.
 - Always use `flags: MessageFlags.Ephemeral` (`EPHEMERAL`) instead of deprecated `ephemeral: true`.
 - Never use ASCII dash dividers (`─────`); always use native `SeparatorBuilder` via `buildContainer()`.
+- To ping `@everyone` on a Components V2 message, prepend a `TextDisplayBuilder` (`textBlock('@everyone')`) with explicit `allowedMentions: { parse: ['everyone'] }` — never use top-level `content`.
 
 ## Permission & Visibility Rules
 
@@ -20,6 +21,10 @@
 - Never attach `ffmpeg.stdout.on('data', ...)` — breaks `@discordjs/voice` `OggOpus` pipe consumption.
 - Always wait for `VoiceConnectionStatus.Ready` before playing audio.
 - Defer replies (`deferReply()`) before slow PostgreSQL queries, full guild member fetches, or multi-channel broadcasts to avoid Discord's 3-second interaction timeout.
+- Keep `dns.setDefaultResultOrder('ipv4first')` and `net.setDefaultAutoSelectFamily(false)` enabled at boot (`src/index.js`, `src/deploy-commands.js`) so Node `undici` never stalls on IPv6 in IPv4-only Linux containers.
+- Load `BOT_ENV_PATH` with `override: true` in `src/config.js` so updated `.env` values always take precedence over stale cached PM2 environments.
+- Always pass Gemini API keys via the `x-goog-api-key` HTTP header (never `?key=` URL query strings).
+- Include `ChannelType.GuildAnnouncement` alongside `ChannelType.GuildText` on text-channel slash options so News/Announcement channels are accepted.
 
 ## Repository Confidentiality
 
@@ -29,10 +34,9 @@
 
 ## Release & Version Sync Rule
 
-Whenever the bot version is bumped, update **all four** in the same commit:
+Whenever the bot version is bumped, update **all three** in the same commit:
 1. `package.json` (`"version"`)
 2. `README.md` (version badge and `**Latest Release:**` line)
-3. `src/commands/bot.js` (Changelog view)
-4. `docs/Progress.md` (Completed Releases table)
+3. `docs/Progress.md` (Completed Releases table)
 
-Whenever commands or options change, also sync `src/commands/help.js` (`CATEGORIES` + `TEXT_COMMANDS`) and `COMMANDS.md`.
+Whenever commands, options, or architecture change, also sync `src/commands/help.js` (`CATEGORIES` + `TEXT_COMMANDS`), `COMMANDS.md`, and `docs/{PRD,Architecture}.md`.
