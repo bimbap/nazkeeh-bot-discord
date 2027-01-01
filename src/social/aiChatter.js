@@ -534,7 +534,7 @@ async function generateAiReply({
       { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
     ],
     generationConfig: {
-      temperature: safeMode === 'santai' ? 0.6 : safeMode === 'campur' ? 0.72 : 0.82,
+      temperature: safeMode === 'santai' ? 0.5 : safeMode === 'campur' ? 0.58 : 0.65,
       maxOutputTokens: 120,
     },
   };

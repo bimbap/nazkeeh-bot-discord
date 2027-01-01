@@ -160,7 +160,7 @@ async function runSmokeTest() {
   assert.equal(musicSubs.get('move').options[0].required, true);
 
   const moduleSubs = new Map((cmdMap.get('modules').options || []).map((o) => [o.name, o]));
-  assert.equal(moduleSubs.size, 20, '/modules must expose 20 subcommands');
+  assert.equal(moduleSubs.size, 21, '/modules must expose 21 subcommands');
   assert.ok(moduleSubs.has('music-channel') && moduleSubs.has('suggest') && moduleSubs.has('counting'));
   assert.ok(moduleSubs.has('honeypot') && moduleSubs.has('booster') && moduleSubs.has('birthday') && moduleSubs.has('weekly'));
   assert.ok(moduleSubs.has('levelup-channel'));
@@ -1808,6 +1808,92 @@ async function runSmokeTest() {
   const giveawayJsonV3404 = require('../src/commands/giveaway').data.toJSON();
   const giveawayChOptV3404 = giveawayJsonV3404.options.find((o) => o.name === 'start')?.options?.find((o) => o.name === 'channel');
   assert.ok(giveawayChOptV3404?.channel_types?.includes(5), '/giveaway start channel must accept GuildAnnouncement');
+
+  // v3.40.5: serial AI queue, holiday post window/preview, crosspost, nuke flag reset & Gemini temp tuning
+  const aiQueueV3405 = require('../src/social/aiQueue');
+  aiQueueV3405._resetAiQueuesForTest();
+  const orderV3405 = [];
+  let queuedFlagV3405 = false;
+  const p1V3405 = aiQueueV3405.enqueueAiTask({
+    guildId: 'g-v3405',
+    userId: 'u1',
+    minGapMs: 40,
+    maxPending: 2,
+    ttlMs: 500,
+    run: async () => { orderV3405.push('u1-start'); await new Promise((r) => setTimeout(r, 60)); orderV3405.push('u1-end'); return 'r1'; },
+  });
+  const dupV3405 = await aiQueueV3405.enqueueAiTask({
+    guildId: 'g-v3405',
+    userId: 'u1',
+    minGapMs: 40,
+    maxPending: 2,
+    ttlMs: 500,
+    run: async () => 'dup',
+  });
+  assert.equal(dupV3405.status, 'user_pending', 'Same user must not enqueue duplicate AI task');
+  const p2V3405 = aiQueueV3405.enqueueAiTask({
+    guildId: 'g-v3405',
+    userId: 'u2',
+    minGapMs: 40,
+    maxPending: 2,
+    ttlMs: 500,
+    onQueued: () => { queuedFlagV3405 = true; },
+    run: async () => { orderV3405.push('u2'); return 'r2'; },
+  });
+  const p3V3405 = aiQueueV3405.enqueueAiTask({
+    guildId: 'g-v3405',
+    userId: 'u3',
+    minGapMs: 40,
+    maxPending: 2,
+    ttlMs: 500,
+    run: async () => 'r3',
+  });
+  const overflowV3405 = await aiQueueV3405.enqueueAiTask({
+    guildId: 'g-v3405',
+    userId: 'u4',
+    minGapMs: 40,
+    maxPending: 2,
+    ttlMs: 500,
+    run: async () => 'r4',
+  });
+  assert.equal(overflowV3405.status, 'full', 'AI queue must reject tasks beyond maxPending');
+  const [res1V3405, res2V3405, res3V3405] = await Promise.all([p1V3405, p2V3405, p3V3405]);
+  assert.equal(res1V3405.result, 'r1');
+  assert.equal(res2V3405.result, 'r2');
+  assert.equal(res3V3405.result, 'r3');
+  assert.equal(queuedFlagV3405, true, 'Second concurrent task must trigger onQueued');
+  assert.deepEqual(orderV3405, ['u1-start', 'u1-end', 'u2'], 'AI queue must execute serially');
+
+  // TTL expiry check
+  aiQueueV3405._resetAiQueuesForTest();
+  let expiredRanV3405 = false;
+  const ttlFirstV3405 = aiQueueV3405.enqueueAiTask({
+    guildId: 'g-ttl',
+    userId: 'a',
+    minGapMs: 40,
+    ttlMs: 500,
+    run: async () => { await new Promise((r) => setTimeout(r, 70)); return 'ok'; },
+  });
+  const ttlSecondV3405 = aiQueueV3405.enqueueAiTask({
+    guildId: 'g-ttl',
+    userId: 'b',
+    minGapMs: 40,
+    ttlMs: 15,
+    run: async () => { expiredRanV3405 = true; return 'late'; },
+  });
+  await ttlFirstV3405;
+  const ttlResV3405 = await ttlSecondV3405;
+  assert.equal(ttlResV3405.status, 'expired', 'Stale queued AI task must expire past TTL');
+  assert.equal(expiredRanV3405, false, 'Expired AI task must not invoke run()');
+
+  const schedModV3405 = require('../src/features/scheduler');
+  assert.equal(schedModV3405.HOLIDAY_POST_WINDOW_HOURS, 6, 'scheduler must enforce 6h holiday post window');
+  assert.ok(schedSrc.includes('crosspost'), 'scheduler must auto-crosspost GuildAnnouncement holiday cards');
+  assert.ok(modJsonV3404.options.some((o) => o.name === 'holidays-preview'), '/modules must expose holidays-preview');
+  assert.ok(modJsonV3404.options.length <= 25, '/modules must stay within 25 subcommands');
+  const repoSrcV3405 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'db', 'repository.js'), 'utf8');
+  assert.ok(repoSrcV3405.includes('holiday_ping_everyone = CASE WHEN holiday_channel_id = $2 THEN FALSE ELSE holiday_ping_everyone END'), 'clearGuildChannelReferences must reset holiday_ping_everyone');
+  assert.ok(aiSrcV340.includes("safeMode === 'santai' ? 0.5 : safeMode === 'campur' ? 0.58 : 0.65"), 'aiChatter must use tuned temperatures');
 
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }

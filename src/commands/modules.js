@@ -21,7 +21,7 @@ const {
   setWordchainChannel,
   setXpBonuses,
 } = require('../db/repository');
-const { getUpcomingHolidays } = require('../features/holidays');
+const { buildHolidayCard, getHolidaysForYear, getUpcomingHolidays } = require('../features/holidays');
 const { getWibDateKey, postQotdForGuild } = require('../features/qotd');
 const {
   buildLiveNowPlayingPayload,
@@ -35,7 +35,7 @@ const {
 const { getActiveXpBoost } = require('../features/leveling');
 const { runWeeklyRecapForGuild } = require('../features/scheduler');
 const { invalidateChatterCache } = require('../social/cache');
-const { COLORS, EPHEMERAL, buildContainer, v2Payload } = require('../ui/v2');
+const { COLORS, EPHEMERAL, EPHEMERAL_V2, buildContainer, v2Payload } = require('../ui/v2');
 
 function roleBlocked(role, guildId, botMember) {
   return role.managed || role.id === guildId || Boolean(botMember && role.position >= botMember.roles.highest.position);
@@ -195,6 +195,27 @@ module.exports = {
       sub
         .setName('holidays-upcoming')
         .setDescription('Preview upcoming Indonesian holidays scheduled for auto-greeting.')
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('holidays-preview')
+        .setDescription('Privately preview how a holiday greeting card looks (no ping sent).')
+        .addStringOption((opt) =>
+          opt
+            .setName('holiday')
+            .setDescription('Specific holiday to preview (defaults to next upcoming).')
+            .addChoices(
+              { name: 'Tahun Baru Masehi', value: 'new_year' },
+              { name: 'Tahun Baru Imlek', value: 'imlek' },
+              { name: 'Hari Suci Nyepi', value: 'nyepi' },
+              { name: 'Hari Raya Idul Fitri', value: 'idul_fitri' },
+              { name: 'Hari Raya Paskah', value: 'easter' },
+              { name: 'Hari Raya Idul Adha', value: 'idul_adha' },
+              { name: 'Hari Raya Waisak', value: 'waisak' },
+              { name: 'HUT Kemerdekaan RI', value: 'independence' },
+              { name: 'Hari Raya Natal', value: 'christmas' }
+            )
+        )
     ),
 
   async execute(interaction) {
@@ -569,6 +590,33 @@ module.exports = {
         footer: 'Islamic & Lunar dates (2028+) are astronomical estimates pending SKB 3 Menteri',
       });
       await interaction.reply(v2Payload({ container, ephemeral: true }));
+      return;
+    }
+
+    if (sub === 'holidays-preview') {
+      const todayKey = getWibDateKey();
+      const requestedId = interaction.options.getString('holiday');
+      let target = null;
+      if (requestedId) {
+        const year = Number.parseInt(todayKey.slice(0, 4), 10) || 2027;
+        const combined = [...getHolidaysForYear(year), ...getHolidaysForYear(year + 1)];
+        target =
+          combined.find((h) => h.id === requestedId && h.dateKey >= todayKey) ||
+          combined.find((h) => h.id === requestedId) ||
+          null;
+      } else {
+        target = getUpcomingHolidays(todayKey, 1)[0] || null;
+      }
+      if (!target) {
+        await interaction.reply({ content: 'Holiday not found in schedule.', flags: EPHEMERAL });
+        return;
+      }
+      const card = buildHolidayCard(target, interaction.guild.name, { pingEveryone: false });
+      await interaction.reply({
+        ...card,
+        flags: EPHEMERAL_V2,
+        allowedMentions: { parse: [] },
+      });
       return;
     }
 

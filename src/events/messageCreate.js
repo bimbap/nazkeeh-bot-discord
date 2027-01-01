@@ -26,6 +26,7 @@ const {
   isGenderQuestion,
   isHeavyRequest,
 } = require('../social/aiChatter');
+const { enqueueAiTask } = require('../social/aiQueue');
 const { handlePrefixCommand } = require('../prefix/router');
 const { enforceAutomod } = require('../features/automod');
 const { handleCountingMessage } = require('../features/counting');
@@ -166,18 +167,47 @@ async function handleChatter(message, now, settings) {
     } else if (willCallAi) {
       mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
       pruneMap(mentionCooldowns, now, 5000);
-      await message.channel.sendTyping().catch(() => {});
-      replyText = await generateAiReply({
-        message,
-        botName: message.client.user?.username || 'Nazkeeh Guard',
-        mode,
-        modeSwitchedAtMs,
+      let queuedReacted = false;
+      const queued = await enqueueAiTask({
+        guildId: message.guild.id,
+        userId: message.author.id,
+        onQueued: () => {
+          queuedReacted = true;
+          message.react('⏳').catch(() => {});
+        },
+        onStart: () => {
+          message.channel.sendTyping().catch(() => {});
+        },
+        run: () =>
+          generateAiReply({
+            message,
+            botName: message.client.user?.username || 'Nazkeeh Guard',
+            mode,
+            modeSwitchedAtMs,
+          }),
       });
-      if (!replyText) {
+      if (queuedReacted) {
+        message.reactions.cache.get('⏳')?.users.remove(message.client.user.id).catch(() => {});
+      }
+      if (queued.status === 'user_pending') return;
+      if (queued.status === 'full' || queued.status === 'expired') {
         replyText = generateMentionReply(message.content, {
           channelId: message.channel.id,
           mode,
         });
+        if (!replyText) {
+          replyText = mode === 'santai'
+            ? 'Bentar ya, lagi rame yang manggil — coba tag lagi sebentar lagi!'
+            : 'Sabar bro lagi antri nih, tag lagi bentar ya.';
+        }
+      } else {
+        replyText = queued.result;
+        if (!replyText) {
+          replyText = generateMentionReply(message.content, {
+            channelId: message.channel.id,
+            mode,
+          });
+        }
       }
       if (!replyText) return;
     } else {

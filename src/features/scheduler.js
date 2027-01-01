@@ -1,6 +1,6 @@
 'use strict';
 
-const { PermissionFlagsBits } = require('discord.js');
+const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const {
   addVoiceXp,
   advanceAutoMessage,
@@ -300,11 +300,15 @@ async function processExpiredXpBoosts(client) {
   }
 }
 
+const HOLIDAY_POST_WINDOW_HOURS = 6;
+
 async function processHolidays(client) {
   const wibNow = new Date(Date.now() + 7 * 3600_000);
   const dateKey = wibNow.toISOString().slice(0, 10);
   const wibHour = wibNow.getUTCHours();
-  const dueHolidays = getHolidaysForDate(dateKey).filter((h) => wibHour >= h.postHourWib);
+  const dueHolidays = getHolidaysForDate(dateKey).filter(
+    (h) => wibHour >= h.postHourWib && wibHour <= h.postHourWib + HOLIDAY_POST_WINDOW_HOURS
+  );
   if (dueHolidays.length === 0) return;
 
   const guilds = await getHolidayGuilds();
@@ -333,6 +337,9 @@ async function processHolidays(client) {
       if (sent) {
         if (holiday.reactEmoji) {
           await sent.react(holiday.reactEmoji).catch(() => {});
+        }
+        if (channel.type === ChannelType.GuildAnnouncement && typeof sent.crosspost === 'function') {
+          await sent.crosspost().catch(() => {});
         }
         postedSet.add(holiday.id);
         updated = true;
@@ -380,6 +387,7 @@ function startCoreScheduler(client) {
 }
 
 module.exports = {
+  HOLIDAY_POST_WINDOW_HOURS,
   runWeeklyRecapForGuild,
   startCoreScheduler,
 };

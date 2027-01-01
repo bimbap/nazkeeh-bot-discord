@@ -1387,6 +1387,7 @@ async function clearGuildChannelReferences(guildId, channelId) {
         (col) => `${col} = CASE WHEN ${col} = $2 THEN NULL ELSE ${col} END`
       );
       assignments.push(`music_channel_message_id = CASE WHEN music_channel_id = $2 THEN NULL ELSE music_channel_message_id END`);
+      assignments.push(`holiday_ping_everyone = CASE WHEN holiday_channel_id = $2 THEN FALSE ELSE holiday_ping_everyone END`);
       const params = [guildId, cid];
       if (hadIgnored) {
         const filtered = ignoredList.filter((id) => id !== cid);
