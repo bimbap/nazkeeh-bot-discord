@@ -1,5 +1,12 @@
 'use strict';
 
+const dns = require('node:dns');
+const net = require('node:net');
+dns.setDefaultResultOrder('ipv4first');
+if (typeof net.setDefaultAutoSelectFamily === 'function') {
+  net.setDefaultAutoSelectFamily(false);
+}
+
 const { Client, Collection, GatewayIntentBits, Partials } = require('discord.js');
 const { config, requireBotCredentials } = require('./config');
 const { closePool, ensureSchema } = require('./db/pool');
@@ -55,6 +62,11 @@ async function main() {
     ],
     partials: [Partials.Message, Partials.Channel, Partials.Reaction],
     allowedMentions: { parse: ['users'], repliedUser: false },
+    rest: { timeout: 15_000, retries: 2 },
+  });
+
+  client.rest.on('rateLimited', (info) => {
+    console.warn(`[rest] Rate limited on ${info.route} (${info.timeToReset}ms, global=${info.global})`);
   });
 
   client.commands = new Collection();

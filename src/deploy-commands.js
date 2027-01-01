@@ -1,7 +1,11 @@
 'use strict';
 
 const dns = require('dns');
+const net = require('node:net');
 dns.setDefaultResultOrder('ipv4first');
+if (typeof net.setDefaultAutoSelectFamily === 'function') {
+  net.setDefaultAutoSelectFamily(false);
+}
 
 const { REST, Routes } = require('discord.js');
 const { config, requireBotCredentials } = require('./config');

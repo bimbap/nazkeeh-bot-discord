@@ -10,7 +10,7 @@ const BOT_ENV_PATH = path.join(BOT_ROOT, '.env');
 const SHARED_DB_ENV_PATH = path.join(REPO_ROOT, 'database', '.env');
 
 if (fs.existsSync(BOT_ENV_PATH)) {
-  dotenv.config({ path: BOT_ENV_PATH, override: false });
+  dotenv.config({ path: BOT_ENV_PATH, override: true });
 }
 
 if (fs.existsSync(SHARED_DB_ENV_PATH)) {

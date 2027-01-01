@@ -599,10 +599,12 @@ module.exports = {
       return;
     }
 
+    const receivedAgeMs = Date.now() - interaction.createdTimestamp;
+    const execStartedAt = Date.now();
     try {
       await command.execute(interaction);
     } catch (error) {
-      console.error(`[cmd:${interaction.commandName}]`, error);
+      console.error(`[cmd:${interaction.commandName}] (receivedAge=${receivedAgeMs}ms, exec=${Date.now() - execStartedAt}ms)`, error);
       const payload = { content: 'Something went wrong while running that command.', flags: EPHEMERAL };
       if (interaction.replied || interaction.deferred) {
         await interaction.followUp(payload).catch(() => {});

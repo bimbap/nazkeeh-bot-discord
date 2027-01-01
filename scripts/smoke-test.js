@@ -1792,6 +1792,15 @@ async function runSmokeTest() {
   const celebrateCampurV3402 = personaModV3402.generateMentionReply('@bot kamu ngerayain tahun baru gak?', { mode: 'campur' });
   assert.ok(celebrateCampurV3402 && celebrateCampurV3402.length > 10, 'Holiday chat must work across campur mode');
 
+  // v3.40.3: IPv4-first / disable autoSelectFamily & bot .env override over stale PM2 env
+  const indexSrcV3403 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'index.js'), 'utf8');
+  assert.ok(indexSrcV3403.includes('ipv4first'), 'index.js must set ipv4first');
+  assert.ok(indexSrcV3403.includes('setDefaultAutoSelectFamily'), 'index.js must disable autoSelectFamily');
+  assert.ok(indexSrcV3403.includes('rateLimited'), 'index.js must log REST rateLimited events');
+  assert.ok(deploySrcV3402.includes('setDefaultAutoSelectFamily'), 'deploy-commands.js must disable autoSelectFamily');
+  const configSrcV3403 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'config.js'), 'utf8');
+  assert.ok(/dotenv\.config\(\{\s*path:\s*BOT_ENV_PATH,\s*override:\s*true\s*\}\)/.test(configSrcV3403), 'config.js must load BOT_ENV_PATH with override: true');
+
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 

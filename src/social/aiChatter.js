@@ -545,7 +545,16 @@ async function generateAiReply({
       res = await callGemini(FALLBACK_MODEL, payload, timeoutMs);
     }
     if (!res.ok) {
-      console.warn(`[ai] Gemini HTTP ${res.status} — falling back to contextIndex`);
+      let detail = '';
+      try {
+        const errJson = await res.json();
+        const errStatus = errJson?.error?.status || '';
+        const errMsg = String(errJson?.error?.message || '').replace(/\s+/g, ' ').trim();
+        detail = [errStatus, errMsg].filter(Boolean).join(': ').slice(0, 120);
+      } catch {
+        // Ignore non-JSON error body
+      }
+      console.warn(`[ai] Gemini HTTP ${res.status}${detail ? ` (${detail})` : ''} — falling back to contextIndex`);
       return null;
     }
     const raw = await extractText(res);
