@@ -20,6 +20,7 @@ const {
 } = require('../social/persona');
 const {
   classifyForbiddenChatRequest,
+  containsUnsafeForApi,
   generateAiReply,
   getGenderDeflectionReply,
   getHeavyDeflectionReply,
@@ -145,7 +146,13 @@ async function handleChatter(message, now, settings) {
     );
     const forbidden = classifyForbiddenChatRequest(stripped, { isStaff });
     const aiChannelAllowed = !settings?.ai_chatter_channel_id || settings.ai_chatter_channel_id === message.channel.id;
-    const willCallAi = Boolean(config.geminiApiKey && settings?.ai_chatter_enabled !== false && aiChannelAllowed && stripped.length > 0);
+    const willCallAi = Boolean(
+      config.geminiApiKey &&
+      settings?.ai_chatter_enabled !== false &&
+      aiChannelAllowed &&
+      stripped.length > 0 &&
+      !containsUnsafeForApi(stripped)
+    );
     let replyText = null;
 
     if (forbidden.blocked) {
@@ -167,13 +174,12 @@ async function handleChatter(message, now, settings) {
     } else if (willCallAi) {
       mentionCooldowns.set(mKey, now + MENTION_COOLDOWN_MS);
       pruneMap(mentionCooldowns, now, 5000);
-      let queuedReacted = false;
+      let reactPromise = null;
       const queued = await enqueueAiTask({
         guildId: message.guild.id,
         userId: message.author.id,
         onQueued: () => {
-          queuedReacted = true;
-          message.react('⏳').catch(() => {});
+          reactPromise = message.react('⏳').catch(() => null);
         },
         onStart: () => {
           message.channel.sendTyping().catch(() => {});
@@ -186,8 +192,13 @@ async function handleChatter(message, now, settings) {
             modeSwitchedAtMs,
           }),
       });
-      if (queuedReacted) {
-        message.reactions.cache.get('⏳')?.users.remove(message.client.user.id).catch(() => {});
+      if (reactPromise) {
+        const reactObj = await reactPromise;
+        if (reactObj) {
+          await reactObj.users.remove(message.client.user.id).catch(() => {});
+        } else {
+          await message.reactions.cache.get('⏳')?.users.remove(message.client.user.id).catch(() => {});
+        }
       }
       if (queued.status === 'user_pending') return;
       if (queued.status === 'full' || queued.status === 'expired') {
@@ -251,15 +262,26 @@ async function handleChatter(message, now, settings) {
         : 0;
       let replyText = null;
       const ambientAiAllowed = !settings?.ai_chatter_channel_id || settings.ai_chatter_channel_id === message.channel.id;
-      if (config.geminiApiKey && settings?.ai_chatter_enabled !== false && ambientAiAllowed) {
-        await message.channel.sendTyping().catch(() => {});
-        replyText = await generateAiReply({
-          message,
-          botName: message.client.user?.username || 'Nazkeeh Guard',
-          mode,
-          isAmbientGreeting: true,
-          modeSwitchedAtMs,
+      if (config.geminiApiKey && settings?.ai_chatter_enabled !== false && ambientAiAllowed && !containsUnsafeForApi(message.content)) {
+        const ambientQueued = await enqueueAiTask({
+          guildId: message.guild.id,
+          userId: message.author.id,
+          maxPending: 1,
+          onStart: () => {
+            message.channel.sendTyping().catch(() => {});
+          },
+          run: () =>
+            generateAiReply({
+              message,
+              botName: message.client.user?.username || 'Nazkeeh Guard',
+              mode,
+              isAmbientGreeting: true,
+              modeSwitchedAtMs,
+            }),
         });
+        if (ambientQueued.status === 'ok' && ambientQueued.result) {
+          replyText = ambientQueued.result;
+        }
       }
       if (!replyText) {
         replyText = generateAmbientReply(message.content, `${message.author}`, message.channel.id, mode);

@@ -20,7 +20,7 @@ const userAiHits = new Map();
 
 const UNSAFE_API_TEXT_RE = /\b(?:anjing|anjg|bangsat|bgst|kontol|kntl|memek|mmk|ngentot|ngentod|entot|jancok|jancuk|cok|bajingan|keparat|perek|lonte|pelacur|tolol|goblok|gblk|bego|idiot|bacot|nyocot|fuck|fucking|shit|bitch|cunt|whore|slut|retard|kys|kill\s+yourself|nigg(?:a|er)|faggot|porn|bokep|hentai|nsfw)\b/i;
 
-const GENDER_QUESTION_RE = /\b(?:gender|jenis\s+kelamin|kelamin)\b|\b(?:cowo(?:k)?|cewe(?:k)?)\s+(?:apa|atau|kah|sih)\s+(?:cewe(?:k)?|cowo(?:k)?)\b|\b(?:laki(?:-?laki)?|perempuan|pria|wanita)\s+(?:apa|atau)\s+(?:perempuan|laki(?:-?laki)?|wanita|pria)\b|\b(?:kamu|lu|lo|elu|kau|bot(?:nya|\s+ini)?)\s+(?:itu\s+|tuh\s+)?(?:cowo(?:k)?|cewe(?:k)?|laki(?:-?laki)?|perempuan|pria|wanita|male|female|boy|girl)\b|\bare\s+you\s+(?:a\s+)?(?:boy|girl|male|female|man|woman|guy)\b|\bwhat(?:'s|\s+is)\s+your\s+gender\b|\byour\s+pronouns?\b/i;
+const GENDER_QUESTION_RE = /\b(?:gender|jenis\s+kelamin|kelamin)\b|\b(?:cowo(?:k)?|cewe(?:k)?)\s+(?:apa|atau|kah|sih)\s+(?:cewe(?:k)?|cowo(?:k)?)\b|\b(?:laki(?:-?laki)?|perempuan|pria|wanita)\s+(?:apa|atau)\s+(?:perempuan|laki(?:-?laki)?|wanita|pria)\b|\b(?:kamu|lu|lo|elu|kau|bot(?:nya|\s+ini)?)\s+(?:itu\s+|tuh\s+)?(?:cowo(?:k)?|cewe(?:k)?|laki(?:-?laki)?|perempuan|pria|wanita|male|female|boy|girl)\b|\bare\s+you\s+(?:a\s+)?(?:boy|girl|male|female|man|woman|guy)\b|\b(?:male|boy|man)\s+or\s+(?:female|girl|woman)\b|\b(?:female|girl|woman)\s+or\s+(?:male|boy|man)\b|\bwhat(?:'s|\s+is)\s+your\s+gender\b|\byour\s+pronouns?\b/i;
 
 function containsUnsafeForApi(rawText) {
   return UNSAFE_API_TEXT_RE.test(String(rawText || ''));

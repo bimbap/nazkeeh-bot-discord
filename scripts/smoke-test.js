@@ -1895,6 +1895,19 @@ async function runSmokeTest() {
   assert.ok(repoSrcV3405.includes('holiday_ping_everyone = CASE WHEN holiday_channel_id = $2 THEN FALSE ELSE holiday_ping_everyone END'), 'clearGuildChannelReferences must reset holiday_ping_everyone');
   assert.ok(aiSrcV340.includes("safeMode === 'santai' ? 0.5 : safeMode === 'campur' ? 0.58 : 0.65"), 'aiChatter must use tuned temperatures');
 
+  // v3.40.6: Round 13 QA fixes
+  const recentNyV3406 = holidaysMod.resolveHolidayChat('selamat tahun baru!', {
+    nowMs: Date.parse('2027-01-02T10:00:00+07:00'),
+  });
+  assert.equal(recentNyV3406?.holiday?.dateKey, '2027-01-01', 'Recent New Year greeting on Jan 2 must match 2027-01-01');
+  assert.ok(!recentNyV3406?.reply.includes('2028'), 'Recent New Year greeting must not jump to 2028');
+  assert.equal(aiModV340.isGenderQuestion('male or female?'), true);
+  assert.equal(aiModV340.isGenderQuestion('girl or boy?'), true);
+  const msgSrcV3406 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'events', 'messageCreate.js'), 'utf8');
+  assert.ok(msgSrcV3406.includes('!containsUnsafeForApi(stripped)'), 'willCallAi must skip unsafe banter before entering aiQueue');
+  assert.ok(msgSrcV3406.includes('await reactPromise'), 'hourglass reaction cleanup must await reactPromise');
+  assert.ok(msgSrcV3406.includes('maxPending: 1'), 'ambient AI greeting must go through enqueueAiTask with maxPending: 1');
+
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 

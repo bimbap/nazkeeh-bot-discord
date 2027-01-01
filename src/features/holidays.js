@@ -587,10 +587,21 @@ const HOLIDAY_KEYWORD_RULES = [
   { id: 'isra_mikraj', re: /\b(?:isra\s+mi['’]?raj(?:nya)?|isra\s+mikraj(?:nya)?)\b/i },
 ];
 
-function findHolidayMatchById(targetId, fromDateKey) {
+function findHolidayMatchById(targetId, fromDateKey, { allowRecentDays = 0 } = {}) {
   const startYear = Number.parseInt(String(fromDateKey || '').slice(0, 4), 10) || 2027;
-  const combined = [...getHolidaysForYear(startYear), ...getHolidaysForYear(startYear + 1)];
+  const combined = allowRecentDays > 0
+    ? [...getHolidaysForYear(startYear - 1), ...getHolidaysForYear(startYear), ...getHolidaysForYear(startYear + 1)]
+    : [...getHolidaysForYear(startYear), ...getHolidaysForYear(startYear + 1)];
   const matchesId = (h) => h.id === targetId || (targetId === 'isra_mikraj' && h.id.startsWith('isra_mikraj'));
+  if (allowRecentDays > 0) {
+    const fromMs = Date.parse(`${fromDateKey}T00:00:00+07:00`);
+    const recentMatch = combined.find((h) => {
+      if (!matchesId(h)) return false;
+      const diffDays = Math.round((Date.parse(`${h.dateKey}T00:00:00+07:00`) - fromMs) / 86_400_000);
+      return diffDays >= -allowRecentDays && diffDays <= 0;
+    });
+    if (recentMatch) return recentMatch;
+  }
   return (
     combined.find((h) => matchesId(h) && h.dateKey >= fromDateKey) ||
     combined.find((h) => matchesId(h)) ||
@@ -628,7 +639,9 @@ function resolveHolidayChat(rawText, { mode = 'tongkrongan', nowMs = Date.now() 
 
   const holiday = isGenericUpcoming && !matchedId
     ? getUpcomingHolidays(todayKey, 1)[0]
-    : findHolidayMatchById(matchedId, todayKey);
+    : findHolidayMatchById(matchedId, todayKey, {
+      allowRecentDays: isGreeting && !isCountdownQuery ? 2 : 0,
+    });
   if (!holiday) return null;
 
   const unixTs = getHolidayUnixTs(holiday);
