@@ -47,7 +47,7 @@ module.exports = {
         .setName('ai-channel')
         .setDescription('Restrict AI persona replies to one community channel (disable to allow all).')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('ON to restrict to a single channel, OFF for all channels.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Community text channel for AI replies.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Community text channel for AI replies.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
     )
     .addSubcommand((sub) =>
       sub

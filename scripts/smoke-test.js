@@ -1801,6 +1801,14 @@ async function runSmokeTest() {
   const configSrcV3403 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'config.js'), 'utf8');
   assert.ok(/dotenv\.config\(\{\s*path:\s*BOT_ENV_PATH,\s*override:\s*true\s*\}\)/.test(configSrcV3403), 'config.js must load BOT_ENV_PATH with override: true');
 
+  // v3.40.4: allow ChannelType.GuildAnnouncement (5) on text-channel slash options
+  const modJsonV3404 = require('../src/commands/modules').data.toJSON();
+  const holidaysOptV3404 = modJsonV3404.options.find((o) => o.name === 'holidays')?.options?.find((o) => o.name === 'channel');
+  assert.ok(holidaysOptV3404?.channel_types?.includes(0) && holidaysOptV3404?.channel_types?.includes(5), '/modules holidays channel must accept GuildText and GuildAnnouncement');
+  const giveawayJsonV3404 = require('../src/commands/giveaway').data.toJSON();
+  const giveawayChOptV3404 = giveawayJsonV3404.options.find((o) => o.name === 'start')?.options?.find((o) => o.name === 'channel');
+  assert.ok(giveawayChOptV3404?.channel_types?.includes(5), '/giveaway start channel must accept GuildAnnouncement');
+
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
 

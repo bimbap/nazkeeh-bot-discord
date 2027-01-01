@@ -63,7 +63,7 @@ module.exports = {
         .setName('welcome')
         .setDescription('Enable or disable welcome messages.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable or disable welcome messages.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel (required when enabling).').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel (required when enabling).').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
         .addStringOption((opt) => opt.setName('message').setDescription('Supports {user}, {server}, {memberCount}.'))
     )
     .addSubcommand((sub) =>
@@ -71,7 +71,7 @@ module.exports = {
         .setName('goodbye')
         .setDescription('Enable or disable goodbye messages.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable or disable goodbye messages.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel (required when enabling).').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel (required when enabling).').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
         .addStringOption((opt) => opt.setName('message').setDescription('Supports {user}, {server}, {memberCount}.'))
     )
     .addSubcommand((sub) =>
@@ -79,7 +79,7 @@ module.exports = {
         .setName('auditlog')
         .setDescription('Enable or disable audit log channel.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable or disable audit logging.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel (required when enabling).').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel (required when enabling).').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
     )
     .addSubcommand((sub) =>
       sub
@@ -101,7 +101,7 @@ module.exports = {
         .setName('starboard')
         .setDescription('Enable or disable starboard for starred messages.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable or disable starboard.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Starboard channel (required when enabling).').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Starboard channel (required when enabling).').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
         .addIntegerOption((opt) => opt.setName('threshold').setDescription('Stars needed (1-25, default 3).').setMinValue(1).setMaxValue(25))
     )
     .addSubcommand((sub) =>
@@ -134,19 +134,19 @@ module.exports = {
       sub
         .setName('xp-ignore')
         .setDescription('Exclude a channel from earning XP.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
     )
     .addSubcommand((sub) =>
       sub
         .setName('xp-unignore')
         .setDescription('Re-enable XP earning in a channel.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Text channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
     )
     .addSubcommand((sub) =>
       sub
         .setName('rolepanel')
         .setDescription('Post a button role panel (1-5 roles).')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Destination channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Destination channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
         .addStringOption((opt) => opt.setName('title').setDescription('Panel title.').setRequired(true))
         .addRoleOption((opt) => opt.setName('role1').setDescription('Role 1.').setRequired(true))
         .addRoleOption((opt) => opt.setName('role2').setDescription('Role 2.'))
@@ -159,7 +159,7 @@ module.exports = {
       sub
         .setName('verify-panel')
         .setDescription('Post a 1-click verification button panel.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Destination channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Destination channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
         .addRoleOption((opt) => opt.setName('role').setDescription('Verified member role.').setRequired(true))
         .addStringOption((opt) => opt.setName('title').setDescription('Optional panel title.'))
         .addStringOption((opt) => opt.setName('description').setDescription('Optional panel description.'))
@@ -168,7 +168,7 @@ module.exports = {
       sub
         .setName('ticket-panel')
         .setDescription('Post a support ticket panel and save ticket settings.')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Destination channel.').addChannelTypes(ChannelType.GuildText).setRequired(true))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Destination channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
         .addChannelOption((opt) => opt.setName('category').setDescription('Category for ticket channels.').addChannelTypes(ChannelType.GuildCategory))
         .addRoleOption((opt) => opt.setName('support_role').setDescription('Support staff role.'))
         .addStringOption((opt) => opt.setName('title').setDescription('Optional panel title.'))

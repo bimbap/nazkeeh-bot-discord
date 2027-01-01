@@ -195,20 +195,20 @@ module.exports = {
             .setName('slowmode')
             .setDescription('Set channel slowmode delay (0 disables slowmode).')
             .addIntegerOption((opt) => opt.setName('seconds').setDescription('Delay in seconds (0-21600).').setMinValue(0).setMaxValue(21600).setRequired(true))
-            .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText))
+            .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
         )
         .addSubcommand((sub) =>
           sub
             .setName('lock')
             .setDescription('Lock a channel so @everyone cannot send messages.')
-            .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText))
+            .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
             .addStringOption((opt) => opt.setName('reason').setDescription('Reason shown in lock notice.'))
         )
         .addSubcommand((sub) =>
           sub
             .setName('unlock')
             .setDescription('Unlock a previously locked channel.')
-            .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText))
+            .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel (defaults to current).').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
             .addStringOption((opt) => opt.setName('reason').setDescription('Optional reason.'))
         )
     )

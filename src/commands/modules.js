@@ -62,14 +62,14 @@ module.exports = {
         .setName('suggest')
         .setDescription('Enable or disable Suggestion Box.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Suggestions channel.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Suggestions channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
     )
     .addSubcommand((sub) =>
       sub
         .setName('counting')
         .setDescription('Enable or disable Counting Game.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Counting channel.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Counting channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
     )
     .addSubcommand((sub) =>
       sub
@@ -84,7 +84,7 @@ module.exports = {
         .setName('honeypot')
         .setDescription('Enable or disable the spam-trap Honeypot channel.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Trap channel.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Trap channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
         .addStringOption((opt) =>
           opt
             .setName('action')
@@ -101,7 +101,7 @@ module.exports = {
         .setName('booster')
         .setDescription('Enable or disable booster thank-you rewards.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Announcement channel.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Announcement channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
         .addRoleOption((opt) => opt.setName('role').setDescription('Optional bonus role for boosters.'))
         .addStringOption((opt) => opt.setName('message').setDescription('Template: {user} {server}'))
     )
@@ -110,14 +110,14 @@ module.exports = {
         .setName('birthday')
         .setDescription('Enable or disable daily birthday wishes.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Birthday channel.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Birthday channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
     )
     .addSubcommand((sub) =>
       sub
         .setName('weekly')
         .setDescription('Enable or disable Weekly Recap & Member of the Week role.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Recap channel.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Recap channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
         .addRoleOption((opt) => opt.setName('role').setDescription('Optional Member of the Week role.'))
     )
     .addSubcommand((sub) => sub.setName('weekly-run').setDescription('Post Weekly Recap immediately and reset weekly counters.'))
@@ -132,27 +132,27 @@ module.exports = {
         .setName('music-channel')
         .setDescription('Enable or disable the dedicated #music-request channel.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Music request channel.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Music request channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
     )
     .addSubcommand((sub) =>
       sub
         .setName('report-channel')
         .setDescription('Set or clear the channel for /report submissions (omit channel to clear).')
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Staff report channel.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Staff report channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
     )
     .addSubcommand((sub) =>
       sub
         .setName('confess')
         .setDescription('Enable or disable anonymous /confess submissions.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Confessions channel.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Confessions channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
     )
     .addSubcommand((sub) =>
       sub
         .setName('qotd')
         .setDescription('Enable or disable daily Question of the Day (09:00 WIB).')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('QOTD channel.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('QOTD channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
         .addBooleanOption((opt) => opt.setName('run_now').setDescription('Post today\'s question immediately.'))
     )
     .addSubcommand((sub) =>
@@ -160,14 +160,14 @@ module.exports = {
         .setName('wordchain')
         .setDescription('Enable or disable Word Chain game in a channel.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Word Chain channel.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Word Chain channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
     )
     .addSubcommand((sub) =>
       sub
         .setName('anniversary')
         .setDescription('Enable or disable daily member join anniversary wishes.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('On or off.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Anniversary channel.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Anniversary channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
     )
     .addSubcommand((sub) =>
       sub
@@ -181,14 +181,14 @@ module.exports = {
         .setName('levelup-channel')
         .setDescription('Set a dedicated channel for level-up cards (disable to post in current channel).')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable dedicated level-up channel.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Target text channel for level-up cards.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Target text channel for level-up cards.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
     )
     .addSubcommand((sub) =>
       sub
         .setName('holidays')
         .setDescription('Enable or disable automatic Indonesian national & religious holiday greetings.')
         .addBooleanOption((opt) => opt.setName('enabled').setDescription('Enable automatic holiday announcements.').setRequired(true))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Target text channel for holiday greetings.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Target text channel for holiday greetings.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
         .addBooleanOption((opt) => opt.setName('ping_everyone').setDescription('Optionally ping @everyone on holiday announcements (default: off).'))
     )
     .addSubcommand((sub) =>

@@ -26,7 +26,7 @@ module.exports = {
         .addIntegerOption((opt) => opt.setName('minutes').setDescription('Duration (1-10080 min).').setMinValue(1).setMaxValue(10080).setRequired(true))
         .addStringOption((opt) => opt.setName('prize').setDescription('Prize.').setRequired(true))
         .addIntegerOption((opt) => opt.setName('winners').setDescription('Winner count (1-10).').setMinValue(1).setMaxValue(10))
-        .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel.').addChannelTypes(ChannelType.GuildText))
+        .addChannelOption((opt) => opt.setName('channel').setDescription('Target channel.').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
     )
     .addSubcommand((sub) =>
       sub
