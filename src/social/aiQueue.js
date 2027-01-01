@@ -92,9 +92,18 @@ function enqueueAiTask({
   maxPending = AI_QUEUE_MAX_PENDING,
   minGapMs = AI_QUEUE_MIN_GAP_MS,
   ttlMs = AI_QUEUE_TTL_MS,
+  onlyIfIdle = false,
 }) {
   const state = getGuildState(guildId);
   const uid = String(userId || '');
+
+  const willWait =
+    state.running ||
+    (state.lastFinishedAt > 0 && Date.now() - state.lastFinishedAt < minGapMs);
+
+  if (onlyIfIdle && willWait) {
+    return Promise.resolve({ status: 'busy', result: null });
+  }
 
   if (uid && (state.activeUserId === uid || state.queue.some((item) => item.userId === uid))) {
     return Promise.resolve({ status: 'user_pending', result: null });
@@ -103,10 +112,6 @@ function enqueueAiTask({
   if (state.queue.length >= maxPending) {
     return Promise.resolve({ status: 'full', result: null });
   }
-
-  const willWait =
-    state.running ||
-    (state.lastFinishedAt > 0 && Date.now() - state.lastFinishedAt < minGapMs);
 
   return new Promise((resolve) => {
     state.queue.push({

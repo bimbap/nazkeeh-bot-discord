@@ -266,7 +266,7 @@ async function handleChatter(message, now, settings) {
         const ambientQueued = await enqueueAiTask({
           guildId: message.guild.id,
           userId: message.author.id,
-          maxPending: 1,
+          onlyIfIdle: true,
           onStart: () => {
             message.channel.sendTyping().catch(() => {});
           },

@@ -315,7 +315,8 @@ async function processHolidays(client) {
   for (const row of guilds) {
     const guild = client.guilds.cache.get(row.guild_id);
     if (!guild) continue;
-    const channel = guild.channels.cache.get(row.holiday_channel_id);
+    const channel = guild.channels.cache.get(row.holiday_channel_id)
+      || await guild.channels.fetch(row.holiday_channel_id).catch(() => null);
     if (!channel || !channel.isTextBased()) continue;
 
     const rawLast = String(row.holiday_last_posted_key || '');

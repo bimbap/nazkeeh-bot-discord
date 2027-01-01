@@ -1906,7 +1906,29 @@ async function runSmokeTest() {
   const msgSrcV3406 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'events', 'messageCreate.js'), 'utf8');
   assert.ok(msgSrcV3406.includes('!containsUnsafeForApi(stripped)'), 'willCallAi must skip unsafe banter before entering aiQueue');
   assert.ok(msgSrcV3406.includes('await reactPromise'), 'hourglass reaction cleanup must await reactPromise');
-  assert.ok(msgSrcV3406.includes('maxPending: 1'), 'ambient AI greeting must go through enqueueAiTask with maxPending: 1');
+  assert.ok(msgSrcV3406.includes('onlyIfIdle: true'), 'ambient AI greeting must use onlyIfIdle: true');
+
+  // v3.40.7: Round 14 final polish
+  aiQueueV3405._resetAiQueuesForTest();
+  let idleSkippedRanV3407 = false;
+  const idleBusyFirstV3407 = aiQueueV3405.enqueueAiTask({
+    guildId: 'g-idle-v3407',
+    userId: 'u1',
+    minGapMs: 30,
+    run: async () => { await new Promise((r) => setTimeout(r, 50)); return 'first'; },
+  });
+  const idleBusySecondV3407 = await aiQueueV3405.enqueueAiTask({
+    guildId: 'g-idle-v3407',
+    userId: 'u2',
+    minGapMs: 30,
+    onlyIfIdle: true,
+    run: async () => { idleSkippedRanV3407 = true; return 'second'; },
+  });
+  assert.equal(idleBusySecondV3407.status, 'busy', 'onlyIfIdle task must return busy immediately while queue is active');
+  assert.equal(idleSkippedRanV3407, false, 'onlyIfIdle skipped task must not invoke run()');
+  await idleBusyFirstV3407;
+  const schedSrcV3407 = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'features', 'scheduler.js'), 'utf8');
+  assert.ok(schedSrcV3407.includes('guild.channels.fetch(row.holiday_channel_id)'), 'processHolidays must fall back to guild.channels.fetch');
 
   console.log(`SMOKE_TEST_PASS: ${commands.length} command groups, ${events.length} events, 31 tables, Components V2, bilingual context-index, voice 0.19`);
 }
